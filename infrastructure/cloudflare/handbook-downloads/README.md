@@ -3,7 +3,7 @@
 This Cloudflare Worker sits in front of the handbook PDFs and the handbook API on `hillmanchan.com`. It runs only on these two routes:
 
 - `hillmanchan.com/downloads/ai-engineer-handbook/*`
-- `hillmanchan.com/api/handbook/*` (only the Stripe webhook; there is no read API or admin page)
+- `hillmanchan.com/api/handbook/*` (the "Customise" checkout and the Stripe webhook; there is no read API or admin page)
 
 The rest of the site does not go through it.
 
@@ -22,11 +22,27 @@ Every successful whole-file download is stored in D1. A row holds the time, the 
 
 ### Payments
 
+#### Customise checkout
+
+`POST /api/handbook/checkout` with `{"amount": 35, "reference": "ai-engineer__p02__en"}` opens a Stripe Checkout Session for exactly that many Hong Kong dollars and returns `{"url": "https://checkout.stripe.com/..."}`. The download pop-up sends the reader there.
+
+A Payment Link cannot do this. Its address cannot carry an amount, and Hong Kong accounts cannot let customers choose a price, so the old "Customise" link sold HK$1 units with the quantity set to 50. Readers saw HK$50 and nothing more.
+
+- The amount must be a whole number from HK$5 to HK$5,000, or the Worker answers `400`.
+- Each visitor gets 10 checkouts a minute (`CHECKOUT_LIMIT`), then `429`.
+- The session is sold under the product `HANDBOOK_SUPPORT_PRODUCT` and tagged `metadata.source = handbook`, so the webhook below records it. The system-design webhook (`sa-webhook`) skips sessions with that tag.
+- Stripe sends the reader back to `/handbook/<slug>?thanks=1`, the same as the Payment Links.
+- With no `STRIPE_SECRET_KEY` the Worker answers `503`, and the pop-up says so. A Stripe error is a `502`, and its details stay in the Worker logs.
+
+`STRIPE_SECRET_KEY` should be a restricted key on the Hillman Projects account with only **Checkout Sessions: Write**.
+
+#### Webhook
+
 `POST /api/handbook/stripe-webhook` receives Stripe `checkout.session.completed` events. The Stripe webhook endpoint is `we_1UfQxl9Pqr2DwjwZJhzF1Uf0` on the Hillman Projects account.
 
-The Worker checks the Stripe signature. It records a payment only if it is paid and came from one of the handbook's Payment Links. A session counts as a handbook payment if it has `metadata.source = handbook`, or if its link is listed in `HANDBOOK_PAYMENT_LINKS`.
+The Worker checks the Stripe signature. It records a payment only if it is paid and came from the handbook: a Payment Link or a Customise checkout. A session counts as a handbook payment if it has `metadata.source = handbook`, or if its link is listed in `HANDBOOK_PAYMENT_LINKS`.
 
-The site adds `client_reference_id=<slug>__pNN__<zh|en>` to the checkout link, so each payment records which part and language it came with.
+The site adds `client_reference_id=<slug>__pNN__<zh|en>` to every checkout, so each payment records which part and language it came with.
 
 ## Checking the numbers
 
@@ -63,7 +79,7 @@ npx wrangler d1 execute hillmanchan-handbook --remote --file schema.sql   # sche
 npx wrangler tail                                              # live logs
 ```
 
-The secrets are `IP_SALT` and `STRIPE_WEBHOOK_SECRET`.
+The secrets are `IP_SALT`, `STRIPE_WEBHOOK_SECRET` and `STRIPE_SECRET_KEY` (set each with `npx wrangler secret put <NAME>`).
 
 To add another handbook:
 

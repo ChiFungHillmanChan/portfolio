@@ -1,12 +1,15 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { StrictMode } from 'react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import HandbookIndexPage from './HandbookIndexPage';
 import HandbookPage from './HandbookPage';
 import handbook from '../data/handbook';
 import handbooks from '../data/handbooks';
-import supportLinks, { isStripeCheckoutUrl } from '../data/supportLinks';
-import { hasSupported, rememberPendingDownload } from '../handbookSupport';
+import supportLinks, { isHandbookCheckout, isStripeCheckoutUrl } from '../data/supportLinks';
+import * as handbookSupport from '../handbookSupport';
+
+const { hasSupported, rememberPendingDownload } = handbookSupport;
 
 const SLUG = 'ai-engineer';
 const PENDING_KEY = 'handbook-pending-download';
@@ -32,16 +35,19 @@ const Address = () => {
   return <output data-testid="address">{pathname}{search}</output>;
 };
 
-const renderAt = (entry = '/handbook/ai-engineer') =>
-  render(
-    <MemoryRouter initialEntries={[entry]}>
-      <Routes>
-        <Route path="/handbook" element={<HandbookIndexPage />} />
-        <Route path="/handbook/:slug" element={<HandbookPage />} />
-      </Routes>
-      <Address />
-    </MemoryRouter>,
-  );
+const routes = (entry) => (
+  <MemoryRouter initialEntries={[entry]}>
+    <Routes>
+      <Route path="/handbook" element={<HandbookIndexPage />} />
+      <Route path="/handbook/:slug" element={<HandbookPage />} />
+    </Routes>
+    <Address />
+  </MemoryRouter>
+);
+const renderAt = (entry = '/handbook/ai-engineer') => render(routes(entry));
+// StrictMode as in src/index.js: in development React mounts, unmounts and remounts each
+// component, so an effect that only works on a single mount fails here as it would in the app.
+const renderStrictAt = (entry = '/handbook/ai-engineer') => render(<StrictMode>{routes(entry)}</StrictMode>);
 
 const configuredTiers = supportLinks.handbookTiers;
 const configuredCustom = supportLinks.handbookCustom;
@@ -49,9 +55,14 @@ const configuredHandbooks = [...handbooks];
 let openSpy;
 let autoDownloads;
 let autoDownloadSpy;
+let checkoutSpy;
+const realFetch = global.fetch;
 beforeEach(() => {
   window.localStorage.clear();
   openSpy = jest.spyOn(window, 'open').mockImplementation(() => null);
+  // Leaving for Stripe is recorded instead of navigating (jsdom cannot navigate).
+  checkoutSpy = jest.spyOn(handbookSupport, 'goToCheckout').mockImplementation(() => {});
+  global.fetch = jest.fn(() => Promise.reject(new Error('fetch not stubbed in this test')));
   // A download the page starts by itself calls click() on a link it made; a person's click does not.
   autoDownloads = [];
   autoDownloadSpy = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function recordClick() {
@@ -64,6 +75,8 @@ afterEach(() => {
   handbooks.splice(0, handbooks.length, ...configuredHandbooks);
   openSpy.mockRestore();
   autoDownloadSpy.mockRestore();
+  checkoutSpy.mockRestore();
+  global.fetch = realFetch;
 });
 
 describe('handbook catalogue', () => {
@@ -217,22 +230,18 @@ describe('handbook page', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  test.each(RELEASED)('Part %i: each paid amount goes to its Stripe checkout and remembers that part', async (number) => {
+  test.each(RELEASED)('Part %i: each fixed amount goes to its Stripe checkout and remembers that part', async (number) => {
     renderAt();
     const part = handbook.parts.find((entry) => entry.number === number);
     const dialog = await openDialog(part);
-    const paid = [
-      ...configuredTiers.map((tier) => [`HK$${tier.amount}`, tier.url]),
-      ['Customise', configuredCustom.url],
-    ];
 
-    for (const [label, url] of paid) {
-      await userEvent.click(within(dialog).getByRole('radio', { name: label }));
+    for (const tier of configuredTiers) {
+      await userEvent.click(within(dialog).getByRole('radio', { name: `HK$${tier.amount}` }));
       expect(within(dialog).getAllByRole('radio').filter((option) => option.getAttribute('aria-checked') === 'true'))
         .toHaveLength(1);
       const pay = within(dialog).getByRole('link', { name: 'Support and download' });
       const checkout = new URL(pay.getAttribute('href'));
-      expect(`${checkout.origin}${checkout.pathname}`).toBe(url);
+      expect(`${checkout.origin}${checkout.pathname}`).toBe(tier.url);
       expect(checkout.searchParams.get('client_reference_id')).toBe(`${SLUG}__p${pad(number)}__zh`);
       expect(pay).not.toHaveAttribute('target');
       expect(pay).not.toHaveAttribute('download');
@@ -247,12 +256,172 @@ describe('handbook page', () => {
     expect(hasSupported(SLUG)).toBe(false);
   });
 
-  test('Customise explains that the amount is set on Stripe, from the smallest amount it accepts', async () => {
-    renderAt();
-    const dialog = await openDialog(released[0]);
+  describe('Customise', () => {
+    const STRIPE_URL = 'https://checkout.stripe.com/c/pay/cs_live_abc';
+    const answer = (status, body) => {
+      global.fetch.mockImplementation(() => Promise.resolve({
+        ok: status >= 200 && status < 300,
+        status,
+        json: () => (typeof body === 'string' ? Promise.reject(new SyntaxError('not JSON')) : Promise.resolve(body)),
+      }));
+    };
+    const chooseCustomise = async (part = released[0]) => {
+      renderStrictAt();
+      const dialog = await openDialog(part);
+      await userEvent.click(within(dialog).getByRole('radio', { name: 'Customise' }));
+      return { dialog, amount: within(dialog).getByRole('textbox', { name: 'Your amount in HK$' }) };
+    };
+    const payButton = (dialog) => within(dialog).getByRole('button', { name: /Support and download|Opening Stripe/ });
 
-    await userEvent.click(within(dialog).getByRole('radio', { name: 'Customise' }));
-    expect(dialog).toHaveTextContent(`each unit is HK$1 (from HK$${configuredCustom.minimum})`);
+    test('choosing Customise shows an amount box, focused, and asks for HK$5 to HK$5,000', async () => {
+      const { dialog, amount } = await chooseCustomise();
+
+      expect(amount).toHaveFocus();
+      expect(amount).toHaveValue('');
+      expect(amount).toHaveAttribute('inputmode', 'numeric');
+      expect(dialog).toHaveTextContent('Type any whole amount from HK$5 to HK$5,000.');
+      expect(payButton(dialog)).toBeDisabled();
+      expect(within(dialog).queryByRole('link')).not.toBeInTheDocument();
+    });
+
+    test('the amount box is only shown for Customise', async () => {
+      renderAt();
+      const dialog = await openDialog(released[0]);
+      expect(within(dialog).queryByRole('textbox')).not.toBeInTheDocument();
+      await userEvent.click(within(dialog).getByRole('radio', { name: 'Customise' }));
+      expect(within(dialog).getByRole('textbox')).toBeInTheDocument();
+      await userEvent.click(within(dialog).getByRole('radio', { name: 'HK$10' }));
+      expect(within(dialog).queryByRole('textbox')).not.toBeInTheDocument();
+    });
+
+    test('only digits can be typed, and amounts outside HK$5 to HK$5,000 cannot be paid', async () => {
+      const { dialog, amount } = await chooseCustomise();
+
+      userEvent.type(amount, '3a5.5');
+      expect(amount).toHaveValue('355');
+      expect(payButton(dialog)).toBeEnabled();
+
+      for (const [typed, enabled] of [['4', false], ['5', true], ['5000', true], ['5001', false], ['0', false]]) {
+        userEvent.clear(amount);
+        userEvent.type(amount, typed);
+        expect(amount).toHaveValue(typed);
+        if (enabled) {
+          expect(payButton(dialog)).toBeEnabled();
+          expect(amount).not.toHaveAttribute('aria-invalid', 'true');
+        } else {
+          expect(payButton(dialog)).toBeDisabled();
+          expect(amount).toHaveAttribute('aria-invalid', 'true');
+          expect(dialog).toHaveTextContent('Choose a whole amount from HK$5 to HK$5,000.');
+        }
+      }
+      expect(global.fetch).not.toHaveBeenCalled();
+    });
+
+    test.each(RELEASED)('Part %i: the typed amount opens Stripe checkout for exactly that amount', async (number) => {
+      answer(200, { url: STRIPE_URL });
+      const part = handbook.parts.find((entry) => entry.number === number);
+      const { dialog, amount } = await chooseCustomise(part);
+
+      userEvent.type(amount, '35');
+      expect(dialog).toHaveTextContent('You will pay HK$35 on Stripe’s secure checkout');
+      await userEvent.click(payButton(dialog));
+
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+      const [url, init] = global.fetch.mock.calls[0];
+      expect(url).toBe('/api/handbook/checkout');
+      expect(init.method).toBe('POST');
+      expect(init.headers).toEqual({ 'content-type': 'application/json' });
+      expect(JSON.parse(init.body)).toEqual({ amount: 35, reference: `${SLUG}__p${pad(number)}__zh` });
+      await waitFor(() => expect(checkoutSpy).toHaveBeenCalledWith(STRIPE_URL));
+      expect(JSON.parse(window.localStorage.getItem(PENDING_KEY))).toMatchObject({ slug: SLUG, number });
+      expect(payButton(dialog)).toHaveTextContent('Opening Stripe…');
+      expect(payButton(dialog)).toBeDisabled();
+      expect(openSpy).not.toHaveBeenCalled();
+      expect(autoDownloads).toEqual([]);
+      expect(hasSupported(SLUG)).toBe(false);
+    });
+
+    test('pressing Enter in the amount box pays too', async () => {
+      answer(200, { url: STRIPE_URL });
+      const { amount } = await chooseCustomise();
+
+      userEvent.type(amount, '120{enter}');
+      await waitFor(() => expect(checkoutSpy).toHaveBeenCalledWith(STRIPE_URL));
+      expect(JSON.parse(global.fetch.mock.calls[0][1].body).amount).toBe(120);
+    });
+
+    test('the English edition sends the English reference', async () => {
+      answer(200, { url: STRIPE_URL });
+      renderStrictAt();
+      await chooseEnglish();
+      const dialog = await openDialog(released[1]);
+      await userEvent.click(within(dialog).getByRole('radio', { name: 'Customise' }));
+      userEvent.type(within(dialog).getByRole('textbox'), '50');
+      await userEvent.click(payButton(dialog));
+
+      await waitFor(() => expect(checkoutSpy).toHaveBeenCalled());
+      expect(JSON.parse(global.fetch.mock.calls[0][1].body).reference).toBe(`${SLUG}__p02__en`);
+    });
+
+    test.each([
+      ['the server explains', () => answer(429, { error: 'Too many attempts. Please wait a minute and try again.' }), 'Too many attempts. Please wait a minute and try again.'],
+      ['the server is unreachable', () => global.fetch.mockImplementation(() => Promise.reject(new TypeError('Failed to fetch'))), 'Stripe checkout could not be opened.'],
+      ['the answer is not JSON', () => answer(404, '<html>'), 'Stripe checkout could not be opened.'],
+      ['the address is not Stripe checkout', () => answer(200, { url: 'https://evil.example/pay' }), 'Stripe checkout could not be opened.'],
+    ])('when %s, the reader stays, sees why, and can try again or download free', async (_, fail, message) => {
+      fail();
+      const { dialog, amount } = await chooseCustomise();
+
+      userEvent.type(amount, '35');
+      await userEvent.click(payButton(dialog));
+
+      expect(await within(dialog).findByRole('alert')).toHaveTextContent(message);
+      expect(checkoutSpy).not.toHaveBeenCalled();
+      expect(window.localStorage.getItem(PENDING_KEY)).toBeNull();
+      expect(payButton(dialog)).toHaveTextContent('Support and download');
+      expect(payButton(dialog)).toBeEnabled();
+      expect(dialog).toHaveTextContent('choose HK$0 to download for free');
+
+      answer(200, { url: STRIPE_URL });
+      await userEvent.click(payButton(dialog));
+      await waitFor(() => expect(checkoutSpy).toHaveBeenCalledWith(STRIPE_URL));
+      expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
+    });
+
+    test('cancelling while checkout opens never leaves for Stripe', async () => {
+      let reply;
+      global.fetch.mockImplementation(() => new Promise((resolve) => { reply = resolve; }));
+      const { dialog, amount } = await chooseCustomise();
+
+      userEvent.type(amount, '35');
+      await userEvent.click(payButton(dialog));
+      expect(payButton(dialog)).toBeDisabled();
+      within(dialog).getAllByRole('radio').forEach((option) => expect(option).toBeDisabled());
+      await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+      await act(async () => reply({ ok: true, status: 200, json: () => Promise.resolve({ url: STRIPE_URL }) }));
+      expect(checkoutSpy).not.toHaveBeenCalled();
+      expect(window.localStorage.getItem(PENDING_KEY)).toBeNull();
+    });
+
+    test('coming back with the browser Back button lets the reader try again', async () => {
+      answer(200, { url: STRIPE_URL });
+      const { dialog, amount } = await chooseCustomise();
+
+      userEvent.type(amount, '35');
+      await userEvent.click(payButton(dialog));
+      await waitFor(() => expect(checkoutSpy).toHaveBeenCalled());
+      expect(payButton(dialog)).toBeDisabled();
+
+      act(() => {
+        const restored = new Event('pageshow');
+        restored.persisted = true;
+        window.dispatchEvent(restored);
+      });
+      expect(payButton(dialog)).toBeEnabled();
+      expect(payButton(dialog)).toHaveTextContent('Support and download');
+    });
   });
 
   test('the pop-up closes with Cancel or Escape without downloading or paying', async () => {
@@ -268,17 +437,25 @@ describe('handbook page', () => {
     expect(openSpy).not.toHaveBeenCalled();
   });
 
-  test('every configured amount, and Customise, is a distinct Stripe checkout link', () => {
-    const urls = [...configuredTiers.map((tier) => tier.url), configuredCustom.url];
+  test('every fixed amount is a distinct Stripe checkout link, and Customise uses the site’s own checkout', () => {
+    const urls = configuredTiers.map((tier) => tier.url);
 
     expect(configuredTiers.map((tier) => tier.amount)).toEqual([10, 20]);
-    expect(configuredCustom.minimum).toBe(5);
     expect(new Set(urls).size).toBe(urls.length);
     urls.forEach((url) => expect(isStripeCheckoutUrl(url)).toBe(true));
+    expect(configuredCustom).toEqual({ checkout: '/api/handbook/checkout', minimum: 5, maximum: 5000 });
+    expect(isHandbookCheckout(configuredCustom.checkout)).toBe(true);
   });
 
-  test('a Customise link that does not point at Stripe checkout is left out', async () => {
-    supportLinks.handbookCustom = { url: 'https://buy.stripe.com.example.net/abc', minimum: 5 };
+  test('only Stripe’s hosted checkout counts as a place to pay', () => {
+    expect(isStripeCheckoutUrl('https://buy.stripe.com/abc')).toBe(true);
+    expect(isStripeCheckoutUrl('https://checkout.stripe.com/c/pay/cs_live_abc')).toBe(true);
+    ['http://checkout.stripe.com/c/pay/x', 'https://checkout.stripe.com.example.net/x', 'https://evil.example/checkout.stripe.com',
+      'javascript:alert(1)', '/api/handbook/checkout', undefined].forEach((url) => expect(isStripeCheckoutUrl(url)).toBe(false));
+  });
+
+  test('a Customise checkout that is not the site’s own handbook API is left out', async () => {
+    supportLinks.handbookCustom = { checkout: 'https://evil.example/api/handbook/checkout', minimum: 5, maximum: 5000 };
     renderAt();
     const dialog = await openDialog(released[0]);
 
@@ -291,7 +468,7 @@ describe('handbook page', () => {
       { amount: 20, url: 'http://buy.stripe.com/abc' },
       { amount: 50, url: 'not a url' },
     ];
-    supportLinks.handbookCustom = { url: 'javascript:alert(1)', minimum: 5 };
+    supportLinks.handbookCustom = { checkout: 'javascript:alert(1)', minimum: 5, maximum: 5000 };
     renderAt();
 
     // With nothing to offer there is no pop-up: each released part is a plain download link.

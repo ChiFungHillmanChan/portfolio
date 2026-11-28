@@ -47,6 +47,11 @@ export function takePendingDownload(slug, now = Date.now()) {
   }
 }
 
+// Leaves the page for Stripe's checkout. Kept here so tests can stand in for the navigation.
+export function goToCheckout(url) {
+  window.location.assign(url);
+}
+
 export function markSupported(slug) {
   write(`${SUPPORTED}:${slug}`, '1');
 }
