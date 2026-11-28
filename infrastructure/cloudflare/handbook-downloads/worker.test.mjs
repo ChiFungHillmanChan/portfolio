@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import test from 'node:test';
-import worker, { parseDownload, paymentFrom, verifyStripe } from './worker.mjs';
+import worker, { checkoutRequest, checkoutSessionFields, parseDownload, paymentFrom, verifyStripe } from './worker.mjs';
 
 const PDF = 'https://hillmanchan.com/downloads/ai-engineer-handbook/AI_Engineer_Handbook_02_LLM_RAG_EN.pdf';
 const ctx = () => {
@@ -135,4 +135,110 @@ test('the webhook records a signed handbook payment once and rejects unsigned ca
   assert.deepEqual(await good.json(), { received: true, recorded: true });
   assert.match(env.DB.runs[0].sql, /INSERT OR IGNORE INTO payments/);
   assert.deepEqual(env.DB.runs[0].args.slice(2, 7), ['ai-engineer', 2, 'en', 2000, 'HKD']);
+});
+
+const CHECKOUT = 'https://hillmanchan.com/api/handbook/checkout';
+const checkoutEnv = (extra) => ({ STRIPE_SECRET_KEY: 'rk_test_x', HANDBOOK_SUPPORT_PRODUCT: 'prod_support', CHECKOUT_LIMIT: limiter(() => true), ...extra });
+const ask = (body, headers = {}) => new Request(CHECKOUT, {
+  method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body), headers: { 'content-type': 'application/json', 'cf-connecting-ip': '192.0.2.7', ...headers },
+});
+const stripeReturns = (t, status, body) => t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } }));
+
+test('a checkout request needs a whole amount from HK$5 to HK$5000 and a handbook part reference', () => {
+  assert.deepEqual(checkoutRequest({ amount: 35, reference: 'ai-engineer__p02__en' }), { amount: 35, reference: 'ai-engineer__p02__en', slug: 'ai-engineer' });
+  assert.equal(checkoutRequest({ amount: 5, reference: 'ai-engineer__p00__zh' }).amount, 5);
+  assert.equal(checkoutRequest({ amount: 5000, reference: 'ai-engineer__p10__zh' }).amount, 5000);
+  for (const amount of [4, 5001, 0, -10, 12.5, '35', null, undefined, Number.NaN, Infinity]) {
+    assert.equal(checkoutRequest({ amount, reference: 'ai-engineer__p02__en' }), null, `amount ${String(amount)}`);
+  }
+  for (const reference of [undefined, '', 'ai-engineer', 'other-book__p02__en', 'ai-engineer__p2__en', 'ai-engineer__p02__fr', 'x"; DROP TABLE']) {
+    assert.equal(checkoutRequest({ amount: 35, reference }), null, `reference ${String(reference)}`);
+  }
+  assert.equal(checkoutRequest(null), null);
+  assert.equal(checkoutRequest('35'), null);
+});
+
+test('the Stripe session charges exactly the amount typed, once, and comes back to the handbook page', () => {
+  const fields = checkoutSessionFields({ amount: 35, reference: 'ai-engineer__p02__en', slug: 'ai-engineer' }, 'prod_support');
+  assert.equal(fields.mode, 'payment');
+  assert.equal(fields['line_items[0][quantity]'], '1');
+  assert.equal(fields['line_items[0][price_data][currency]'], 'hkd');
+  assert.equal(fields['line_items[0][price_data][unit_amount]'], '3500');
+  assert.equal(fields['line_items[0][price_data][product]'], 'prod_support');
+  assert.equal(fields.success_url, 'https://hillmanchan.com/handbook/ai-engineer?thanks=1');
+  assert.equal(fields.cancel_url, 'https://hillmanchan.com/handbook/ai-engineer');
+  assert.equal(fields.client_reference_id, 'ai-engineer__p02__en');
+  // The webhooks tell handbook payments apart by this tag.
+  assert.equal(fields['metadata[source]'], 'handbook');
+  assert.equal(fields['payment_intent_data[metadata][source]'], 'handbook');
+  assert.ok(Object.values(fields).every((value) => typeof value === 'string'));
+});
+
+test('checkout creates a Stripe session with the secret key and returns its address', async (t) => {
+  const stripe = stripeReturns(t, 200, { id: 'cs_test_1', url: 'https://checkout.stripe.com/c/pay/cs_test_1' });
+  const response = await worker.fetch(ask({ amount: 35, reference: 'ai-engineer__p02__en' }), checkoutEnv(), ctx());
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { url: 'https://checkout.stripe.com/c/pay/cs_test_1' });
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.equal(stripe.mock.callCount(), 1);
+  const [url, init] = stripe.mock.calls[0].arguments;
+  assert.equal(url, 'https://api.stripe.com/v1/checkout/sessions');
+  assert.equal(init.method, 'POST');
+  assert.equal(init.headers.authorization, 'Bearer rk_test_x');
+  const sent = new URLSearchParams(init.body);
+  assert.equal(sent.get('line_items[0][price_data][unit_amount]'), '3500');
+  assert.equal(sent.get('client_reference_id'), 'ai-engineer__p02__en');
+});
+
+test('an amount outside HK$5 to HK$5000, or a body that is not JSON, is refused without calling Stripe', async (t) => {
+  const stripe = stripeReturns(t, 200, { url: 'https://checkout.stripe.com/c/pay/x' });
+  for (const body of [{ amount: 4, reference: 'ai-engineer__p02__en' }, { amount: 99999, reference: 'ai-engineer__p02__en' }, { amount: 35 }, 'not json']) {
+    const response = await worker.fetch(ask(body), checkoutEnv(), ctx());
+    assert.equal(response.status, 400);
+    assert.match((await response.json()).error, /HK\$5 to HK\$5,000/);
+  }
+  assert.equal(stripe.mock.callCount(), 0);
+});
+
+test('only POST opens a checkout', async (t) => {
+  const stripe = stripeReturns(t, 200, { url: 'https://checkout.stripe.com/c/pay/x' });
+  const response = await worker.fetch(new Request(CHECKOUT), checkoutEnv(), ctx());
+  assert.equal(response.status, 404);
+  assert.equal(stripe.mock.callCount(), 0);
+});
+
+test('too many checkouts from one visitor get 429', async (t) => {
+  const stripe = stripeReturns(t, 200, { url: 'https://checkout.stripe.com/c/pay/x' });
+  const env = checkoutEnv({ CHECKOUT_LIMIT: limiter(() => false) });
+  const response = await worker.fetch(ask({ amount: 35, reference: 'ai-engineer__p02__en' }), env, ctx());
+  assert.equal(response.status, 429);
+  assert.equal(stripe.mock.callCount(), 0);
+  assert.deepEqual(env.CHECKOUT_LIMIT.calls, ['192.0.2.7']);
+});
+
+test('with no Stripe key configured, checkout says it is unavailable', async (t) => {
+  const stripe = stripeReturns(t, 200, { url: 'https://checkout.stripe.com/c/pay/x' });
+  const response = await worker.fetch(ask({ amount: 35, reference: 'ai-engineer__p02__en' }), checkoutEnv({ STRIPE_SECRET_KEY: undefined }), ctx());
+  assert.equal(response.status, 503);
+  assert.equal(stripe.mock.callCount(), 0);
+});
+
+test('a Stripe error, an unreachable Stripe, or an address that is not Stripe checkout is a 502', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const order = { amount: 35, reference: 'ai-engineer__p02__en' };
+  const cases = [
+    () => new Response(JSON.stringify({ error: { message: 'Invalid API Key provided: rk_test_x' } }), { status: 401 }),
+    () => { throw new Error('network down'); },
+    () => new Response(JSON.stringify({ url: 'https://evil.example/c/pay/x' }), { status: 200 }),
+    () => new Response('<html>', { status: 200 }),
+  ];
+  for (const answer of cases) {
+    t.mock.method(globalThis, 'fetch', async () => answer());
+    const response = await worker.fetch(ask(order), checkoutEnv(), ctx());
+    assert.equal(response.status, 502);
+    const body = await response.json();
+    assert.equal(body.url, undefined);
+    assert.ok(!JSON.stringify(body).includes('rk_test_x'), 'Stripe error details never reach the reader');
+  }
 });

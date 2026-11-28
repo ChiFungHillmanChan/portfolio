@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import handbooks, { pdfUrl, releasedParts } from '../data/handbooks';
-import supportLinks, { isStripeCheckoutUrl } from '../data/supportLinks';
+import supportLinks, { isHandbookCheckout, isStripeCheckoutUrl } from '../data/supportLinks';
 import {
-  hasSupported, markSupported, readLanguage, rememberLanguage, rememberPendingDownload, takePendingDownload,
+  goToCheckout, hasSupported, markSupported, readLanguage, rememberLanguage, rememberPendingDownload, takePendingDownload,
 } from '../handbookSupport';
 
 const partNumber = (part) => String(part.number).padStart(2, '0');
@@ -120,12 +120,70 @@ const optionClass = (selected) => `rounded-lg border px-3 py-3 text-center font-
   ? 'border-gray-800 bg-gray-800 text-white dark:border-white dark:bg-white dark:text-gray-900'
   : 'border-gray-300 dark:border-gray-500 text-gray-800 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-700'}`;
 const disabledAction = 'block w-full rounded-lg px-6 py-3 text-center font-semibold cursor-not-allowed bg-gray-200 text-gray-500 dark:bg-gray-700 dark:text-gray-400';
+const optionDisabled = 'disabled:cursor-not-allowed disabled:opacity-60';
+
+const CHECKOUT_FAILED = 'Stripe checkout could not be opened. Please try again in a moment.';
+
+// The amount typed under "Customise": a whole number within the range, or null.
+const typedAmount = (typed, custom) => {
+  if (!custom || !/^\d+$/.test(typed)) return null;
+  const amount = Number(typed);
+  return amount >= custom.minimum && amount <= custom.maximum ? amount : null;
+};
+
+// Asks the handbook Worker to open a Stripe Checkout for the typed amount. Resolves to the
+// checkout address, or throws an Error whose message can be shown to the reader.
+const openCustomCheckout = async (custom, amount, reference) => {
+  let response;
+  try {
+    response = await fetch(custom.checkout, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ amount, reference }),
+    });
+  } catch {
+    throw new Error(CHECKOUT_FAILED);
+  }
+  const answer = await response.json().catch(() => null);
+  if (response.ok && answer && isStripeCheckoutUrl(answer.url)) return answer.url;
+  throw new Error(answer && typeof answer.error === 'string' ? answer.error : CHECKOUT_FAILED);
+};
 
 // The pop-up shown before a download. The reader picks an amount first, and zero is one of
 // the amounts, so the download is never gated: zero gives the same file without paying.
 const DownloadDialog = ({ part, language, href, reference, tiers, custom, currencySymbol, onPay, onClose }) => {
   const [choice, setChoice] = useState(null);
+  const [typed, setTyped] = useState('');
+  const [opening, setOpening] = useState(false);
+  const [problem, setProblem] = useState(null);
+  const amountRef = useRef(null);
+  // Cleared when the pop-up closes, so a checkout that answers after Cancel is never followed.
+  // Set again on every mount: in development StrictMode mounts, unmounts and remounts.
+  const open = useRef(false);
+  useEffect(() => {
+    open.current = true;
+    return () => { open.current = false; };
+  }, []);
+  // Back from Stripe with the browser's Back button, the page can be restored exactly as it was
+  // left ("Opening Stripe…"); let the reader try again.
+  useEffect(() => {
+    const restored = (event) => { if (event.persisted) setOpening(false); };
+    window.addEventListener('pageshow', restored);
+    return () => window.removeEventListener('pageshow', restored);
+  }, []);
+  useEffect(() => {
+    if (choice === 'custom') amountRef.current?.focus();
+  }, [choice]);
+
+  const money = (amount) => `${currencySymbol}${amount.toLocaleString('en-GB')}`;
+  const amount = typedAmount(typed, custom);
+  const range = custom ? `${money(custom.minimum)} to ${money(custom.maximum)}` : '';
   const checkout = 'You will go to Stripe’s secure checkout, so your card details never reach this site. Your download starts as soon as you come back.';
+  const customHint = () => {
+    if (typed === '') return `Type any whole amount from ${range}.`;
+    if (amount === null) return `Choose a whole amount from ${range}.`;
+    return `You will pay ${money(amount)} on Stripe’s secure checkout, so your card details never reach this site. Your download starts as soon as you come back.`;
+  };
   const options = [
     { key: 'free', label: `${currencySymbol}0`, hint: 'No payment. Your download starts straight away.' },
     ...tiers.map((tier) => ({
@@ -134,14 +192,29 @@ const DownloadDialog = ({ part, language, href, reference, tiers, custom, curren
       url: tier.url,
       hint: checkout,
     })),
-    ...(custom ? [{
-      key: 'custom',
-      label: 'Customise',
-      url: custom.url,
-      hint: `You set your own amount on Stripe’s secure checkout page: change the quantity, where each unit is ${currencySymbol}1 (from ${currencySymbol}${custom.minimum}). Your download starts as soon as you come back.`,
-    }] : []),
+    ...(custom ? [{ key: 'custom', label: 'Customise', hint: customHint() }] : []),
   ];
   const chosen = options.find((option) => option.key === choice);
+
+  const choose = (key) => {
+    setChoice(key);
+    setProblem(null);
+  };
+  const payCustom = async () => {
+    if (amount === null || opening) return;
+    setOpening(true);
+    setProblem(null);
+    try {
+      const url = await openCustomCheckout(custom, amount, reference);
+      if (!open.current) return;
+      onPay();
+      goToCheckout(url);
+    } catch (error) {
+      if (!open.current) return;
+      setProblem(error.message);
+      setOpening(false);
+    }
+  };
 
   return (
     <Modal titleId="download-dialog-title" onClose={onClose}>
@@ -164,25 +237,81 @@ const DownloadDialog = ({ part, language, href, reference, tiers, custom, curren
             type="button"
             role="radio"
             aria-checked={choice === option.key}
-            onClick={() => setChoice(option.key)}
-            className={optionClass(choice === option.key)}
+            disabled={opening}
+            onClick={() => choose(option.key)}
+            className={`${optionClass(choice === option.key)} ${optionDisabled}`}
           >
             {option.label}
           </button>
         ))}
       </div>
-      <p aria-live="polite" className="text-xs text-gray-500 dark:text-gray-400 mb-6">
+
+      {choice === 'custom' && (
+        <div className="mb-3">
+          <label htmlFor="support-amount" className="sr-only">Your amount in {currencySymbol}</label>
+          <div className={`flex items-center rounded-lg border bg-white dark:bg-gray-900 focus-within:ring-2 focus-within:ring-gray-800 dark:focus-within:ring-white ${typed !== '' && amount === null
+            ? 'border-red-600 dark:border-red-400'
+            : 'border-gray-300 dark:border-gray-500'}`}
+          >
+            <span aria-hidden="true" className="pl-4 pr-1 font-semibold text-gray-500 dark:text-gray-400">{currencySymbol}</span>
+            <input
+              id="support-amount"
+              ref={amountRef}
+              type="text"
+              inputMode="numeric"
+              autoComplete="off"
+              placeholder="Amount"
+              value={typed}
+              readOnly={opening}
+              aria-invalid={typed !== '' && amount === null}
+              aria-describedby="support-hint"
+              onChange={(event) => {
+                setTyped(event.target.value.replace(/\D/g, '').slice(0, 6));
+                setProblem(null);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  payCustom();
+                }
+              }}
+              // 16px text: anything smaller makes iOS zoom the page when the box is focused.
+              className="w-full min-w-0 rounded-r-lg bg-transparent py-3 pr-4 text-base font-semibold text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 outline-none"
+            />
+          </div>
+        </div>
+      )}
+
+      <p id="support-hint" aria-live="polite" className={`text-xs mb-6 ${choice === 'custom' && typed !== '' && amount === null
+        ? 'text-red-700 dark:text-red-300'
+        : 'text-gray-500 dark:text-gray-400'}`}
+      >
         {chosen ? chosen.hint : `Choose an amount to download. ${currencySymbol}0 is perfectly fine.`}
       </p>
+      {problem && (
+        <p role="alert" className="-mt-4 mb-6 rounded-lg bg-red-50 dark:bg-red-900/30 px-3 py-2 text-sm text-red-800 dark:text-red-200">
+          {problem} Or choose {currencySymbol}0 to download for free.
+        </p>
+      )}
 
       {!chosen && (
         <button type="button" disabled className={disabledAction}>Download</button>
       )}
-      {chosen && !chosen.url && (
+      {chosen && chosen.key === 'free' && (
         <a href={href} download={part.file} onClick={onClose} className={primaryAction}>Download</a>
       )}
       {chosen && chosen.url && (
         <a href={withReference(chosen.url, reference)} rel="noreferrer" onClick={onPay} className={primaryAction}>Support and download</a>
+      )}
+      {chosen && chosen.key === 'custom' && (
+        <button
+          type="button"
+          disabled={amount === null || opening}
+          onClick={payCustom}
+          className={amount === null || opening ? disabledAction : primaryAction}
+        >
+          {opening ? 'Opening Stripe…' : 'Support and download'}
+        </button>
       )}
       <button type="button" onClick={onClose} className={quietAction}>
         Cancel
@@ -275,7 +404,8 @@ const HandbookPage = () => {
   const { currencySymbol } = supportLinks;
   // A tier that does not point at Stripe's hosted checkout is never offered.
   const tiers = supportLinks.handbookTiers.filter((option) => isStripeCheckoutUrl(option.url));
-  const custom = supportLinks.handbookCustom && isStripeCheckoutUrl(supportLinks.handbookCustom.url)
+  // "Customise" only ever asks the site's own checkout endpoint.
+  const custom = supportLinks.handbookCustom && isHandbookCheckout(supportLinks.handbookCustom.checkout)
     ? supportLinks.handbookCustom
     : null;
   // With no way to pay there is nothing to ask, so the pop-up is skipped.

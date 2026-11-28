@@ -3,11 +3,13 @@
  *
  * - /downloads/<folder>/*.pdf: rate limited per visitor, then served from the Cloudflare cache
  *   (origin: CloudFront -> S3). Each successful download is recorded in D1.
+ * - /api/handbook/checkout: opens a Stripe Checkout for the amount a reader typed under "Customise".
  * - /api/handbook/stripe-webhook: Stripe checkout.session.completed events for the handbook's
- *   support links, recorded in D1.
+ *   support payments, recorded in D1.
  *
- * Bindings (wrangler.jsonc): DB (D1), DOWNLOAD_LIMIT, REQUEST_LIMIT (rate limiting).
- * Secrets: IP_SALT, STRIPE_WEBHOOK_SECRET. There is no read API: query D1 with wrangler (see README).
+ * Bindings (wrangler.jsonc): DB (D1), DOWNLOAD_LIMIT, REQUEST_LIMIT, CHECKOUT_LIMIT (rate limiting).
+ * Secrets: IP_SALT, STRIPE_WEBHOOK_SECRET, STRIPE_SECRET_KEY. There is no read API: query D1 with
+ * wrangler (see README).
  */
 
 // Download folder -> the handbook's slug on the site (/handbook/<slug>).
@@ -18,6 +20,11 @@ const FILE = /^AI_Engineer_Handbook_(\d{2})_[A-Za-z_]+?(_EN)?\.pdf$/;
 const REPEAT_MS = 30 * 60 * 1000;
 const STRIPE_TOLERANCE_S = 300;
 const REFERENCE = /^([a-z0-9-]+)__p(\d{2})__(zh|en)$/;
+const SITE = 'https://hillmanchan.com';
+// "Customise": the reader types a whole number of Hong Kong dollars in this range.
+export const SUPPORT_MIN = 5;
+export const SUPPORT_MAX = 5000;
+const AMOUNT_RULE = `Choose a whole amount from HK$${SUPPORT_MIN} to HK$${SUPPORT_MAX.toLocaleString('en-GB')}.`;
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -133,6 +140,82 @@ export function paymentFrom(event, handbookLinks) {
   };
 }
 
+// A reader's "Customise" request: { amount: whole HK$, reference: "<slug>__pNN__<lang>" }, or null.
+export function checkoutRequest(body) {
+  if (!body || typeof body !== 'object') return null;
+  const { amount, reference } = body;
+  if (!Number.isInteger(amount) || amount < SUPPORT_MIN || amount > SUPPORT_MAX) return null;
+  const match = REFERENCE.exec(typeof reference === 'string' ? reference : '');
+  if (!match || !Object.values(HANDBOOKS).includes(match[1])) return null;
+  return { amount, reference, slug: match[1] };
+}
+
+// The form fields for Stripe's POST /v1/checkout/sessions. Payment Links cannot take an amount
+// in their address (and Hong Kong accounts cannot let customers choose a price), so the Worker
+// opens a Checkout Session for exactly the amount typed. It mirrors the handbook's Payment Links:
+// metadata.source = handbook lets both webhooks tell it apart from course purchases.
+export function checkoutSessionFields({ amount, reference, slug }, product) {
+  const page = `${SITE}/handbook/${slug}`;
+  return {
+    mode: 'payment',
+    submit_type: 'pay',
+    'line_items[0][quantity]': '1',
+    'line_items[0][price_data][currency]': 'hkd',
+    'line_items[0][price_data][unit_amount]': String(amount * 100),
+    'line_items[0][price_data][product]': product,
+    success_url: `${page}?thanks=1`,
+    cancel_url: page,
+    client_reference_id: reference,
+    'metadata[source]': 'handbook',
+    'metadata[tier]': 'custom',
+    'payment_intent_data[description]': 'AI Engineer Handbook optional support (one-off, own amount)',
+    'payment_intent_data[statement_descriptor_suffix]': 'HANDBOOK',
+    'payment_intent_data[metadata][source]': 'handbook',
+    'custom_text[submit][message]': 'Optional one-off contribution. The handbook is free to download whether or not you pay.',
+  };
+}
+
+// Stripe's hosted checkout pages are the only place a reader is ever sent to pay.
+const isStripeCheckout = (url) => {
+  try {
+    const { protocol, hostname } = new URL(url);
+    return protocol === 'https:' && hostname === 'checkout.stripe.com';
+  } catch {
+    return false;
+  }
+};
+
+async function checkout(request, env) {
+  if (!env.STRIPE_SECRET_KEY || !env.HANDBOOK_SUPPORT_PRODUCT) {
+    return json({ error: 'Checkout is not available right now. The download is still free.' }, 503);
+  }
+  if (!(await allowed(env.CHECKOUT_LIMIT, request.headers.get('cf-connecting-ip') || 'unknown'))) {
+    return json({ error: 'Too many attempts. Please wait a minute and try again.' }, 429);
+  }
+  const order = checkoutRequest(await request.json().catch(() => null));
+  if (!order) return json({ error: AMOUNT_RULE }, 400);
+
+  const failed = () => json({ error: 'Stripe checkout could not be opened. Please try again in a moment.' }, 502);
+  let response;
+  try {
+    response = await fetch('https://api.stripe.com/v1/checkout/sessions', {
+      method: 'POST',
+      headers: { authorization: `Bearer ${env.STRIPE_SECRET_KEY}`, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams(checkoutSessionFields(order, env.HANDBOOK_SUPPORT_PRODUCT)).toString(),
+    });
+  } catch (error) {
+    console.error('stripe unreachable', error && error.message);
+    return failed();
+  }
+  const session = await response.json().catch(() => null);
+  if (!response.ok || !session || !isStripeCheckout(session.url)) {
+    // Stripe's message stays in the logs; the reader only sees that it did not work.
+    console.error('stripe checkout failed', response.status, session && session.error && session.error.message);
+    return failed();
+  }
+  return json({ url: session.url });
+}
+
 async function stripeWebhook(request, env, now) {
   const body = await request.text();
   if (!(await verifyStripe(body, request.headers.get('stripe-signature'), env.STRIPE_WEBHOOK_SECRET, now))) {
@@ -154,6 +237,7 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const now = Date.now();
+    if (url.pathname === '/api/handbook/checkout' && request.method === 'POST') return checkout(request, env);
     if (url.pathname === '/api/handbook/stripe-webhook' && request.method === 'POST') return stripeWebhook(request, env, now);
     if (url.pathname.startsWith('/api/handbook/')) return json({ error: 'Not found' }, 404);
     const item = parseDownload(url.pathname);
