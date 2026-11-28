@@ -10,7 +10,8 @@ import { hasSupported, rememberPendingDownload } from '../handbookSupport';
 
 const SLUG = 'ai-engineer';
 const PENDING_KEY = 'handbook-pending-download';
-const RELEASED = [1, 2, 3, 4, 5];
+const RELEASED = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+const pad = (number) => String(number).padStart(2, '0');
 const released = handbook.parts.filter((part) => part.released);
 // Every file a reader can download straight away: the intro booklet (Part 00) and the released parts.
 const downloadable = [handbook.intro, ...released];
@@ -75,7 +76,7 @@ describe('handbook catalogue', () => {
     expect(links).toHaveLength(1);
     expect(links[0]).toHaveAttribute('href', '/handbook/ai-engineer');
     expect(links[0]).toHaveTextContent('AI 軟件工程師完整學習手冊');
-    expect(links[0]).toHaveTextContent('5 of 10 parts available now');
+    expect(links[0]).toHaveTextContent('All 10 parts available');
     expect(links[0]).toHaveTextContent('目標：成為 Software Engineer 或 AI Engineer 之路');
     expect(pdfLinks()).toHaveLength(0);
   });
@@ -105,13 +106,10 @@ describe('handbook page', () => {
     upcoming.forEach((part) => expect(part).not.toHaveProperty('version'));
   });
 
-  test('only Parts 01 to 05 are released, and unreleased parts carry no file', () => {
+  test('all ten parts are released, and each has a file', () => {
     expect(released.map((part) => part.number)).toEqual(RELEASED);
+    expect(upcoming).toEqual([]);
     released.forEach((part) => expect(part.file).toMatch(/\.pdf$/));
-    upcoming.forEach((part) => {
-      expect(part).not.toHaveProperty('file');
-      expect(part).not.toHaveProperty('bytes');
-    });
   });
 
   test('shows the contents: every part with every topic title', () => {
@@ -157,19 +155,15 @@ describe('handbook page', () => {
     expect(details).toHaveClass('hidden');
   });
 
-  test('released parts can be downloaded and the rest say coming soon', () => {
+  test('every part can be downloaded and none says coming soon', () => {
     renderAt();
 
     released.forEach((part) => {
       expect(within(partCard(part)).getByRole('button', { name: /^Download Part/ })).toBeInTheDocument();
-      expect(within(partCard(part)).queryByText('Coming soon')).not.toBeInTheDocument();
     });
-    upcoming.forEach((part) => {
-      expect(within(partCard(part)).getByText('Coming soon')).toBeInTheDocument();
-      expect(within(partCard(part)).queryByRole('button', { name: /download/i })).not.toBeInTheDocument();
-      expect(within(partCard(part)).queryByRole('link')).not.toBeInTheDocument();
-    });
-    expect(screen.getAllByText(/Parts 01–05 are available now, and Parts 06–10 are coming soon/).length).toBeGreaterThan(0);
+    expect(screen.queryAllByText('Coming soon')).toHaveLength(0);
+    expect(screen.getAllByText(/Parts 01–10 are available now\./).length).toBeGreaterThan(0);
+    expect(screen.queryAllByText(/coming soon/i)).toHaveLength(0);
   });
 
   test('there is no full-book download and no file link before the pop-up opens', () => {
@@ -208,7 +202,7 @@ describe('handbook page', () => {
     const part = handbook.parts.find((entry) => entry.number === number);
     const dialog = await openDialog(part);
 
-    expect(dialog).toHaveTextContent(`Download Part 0${number}`);
+    expect(dialog).toHaveTextContent(`Download Part ${pad(number)}`);
     await userEvent.click(within(dialog).getByRole('radio', { name: 'HK$0' }));
     expect(within(dialog).getByRole('radio', { name: 'HK$0' })).toHaveAttribute('aria-checked', 'true');
     expect(dialog).toHaveTextContent('No payment. Your download starts straight away.');
@@ -239,7 +233,7 @@ describe('handbook page', () => {
       const pay = within(dialog).getByRole('link', { name: 'Support and download' });
       const checkout = new URL(pay.getAttribute('href'));
       expect(`${checkout.origin}${checkout.pathname}`).toBe(url);
-      expect(checkout.searchParams.get('client_reference_id')).toBe(`${SLUG}__p0${number}__zh`);
+      expect(checkout.searchParams.get('client_reference_id')).toBe(`${SLUG}__p${pad(number)}__zh`);
       expect(pay).not.toHaveAttribute('target');
       expect(pay).not.toHaveAttribute('download');
       expect(pdfLinks()).toHaveLength(0);
@@ -316,9 +310,9 @@ describe('handbook page', () => {
       rememberPendingDownload(SLUG, number);
       renderAt('/handbook/ai-engineer?thanks=1');
 
-      expect(thanksDialog()).toHaveTextContent(`Part 0${number} · ${part.title} is downloading now`);
+      expect(thanksDialog()).toHaveTextContent(`Part ${pad(number)} · ${part.title} is downloading now`);
       expect(autoDownloads).toEqual([{ href: hrefOf(part), download: part.file }]);
-      const again = within(thanksDialog()).getByRole('link', { name: `Download Part 0${number}` });
+      const again = within(thanksDialog()).getByRole('link', { name: `Download Part ${pad(number)}` });
       expect(again).toHaveAttribute('href', hrefOf(part));
       expect(again).toHaveAttribute('download', part.file);
     });
@@ -345,7 +339,7 @@ describe('handbook page', () => {
     });
 
     test.each([
-      ['a part that is not released', () => rememberPendingDownload(SLUG, upcoming[0].number)],
+      ['a part that does not exist', () => rememberPendingDownload(SLUG, 11)],
       ['a choice made for another handbook', () => rememberPendingDownload('another', 1)],
       ['a choice made long ago', () => rememberPendingDownload(SLUG, 1, Date.now() - 7 * 60 * 60 * 1000)],
       ['a damaged record', () => window.localStorage.setItem(PENDING_KEY, '{not json')],
@@ -451,7 +445,7 @@ describe('PDF language', () => {
 
     expect(autoDownloads).toEqual([{ href: hrefOf(english(part)), download: english(part).file }]);
     expect(screen.getByRole('dialog', { name: 'Thank you for your support' }))
-      .toHaveTextContent(`Part 0${part.number} · ${part.en.title} is downloading now`);
+      .toHaveTextContent(`Part ${pad(part.number)} · ${part.en.title} is downloading now`);
   });
 
   test('a supporter downloads the English files straight away', async () => {
