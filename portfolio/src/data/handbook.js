@@ -2,13 +2,13 @@
 // rebuild the handbook and run that script again.
 const handbook = {
   "edition": "增訂版",
-  "checked": "2026-11-24",
+  "checked": "2026-11-28",
   "basePath": "/downloads/ai-engineer-handbook/",
   "stats": {
     "parts": 10,
     "topics": 80,
-    "pages": 585,
-    "diagrams": 129,
+    "pages": 608,
+    "diagrams": 130,
     "questions": 151
   },
   "intro": {
@@ -29,7 +29,7 @@ const handbook = {
     "number": 0,
     "released": true,
     "file": "AI_Engineer_Handbook_00_Intro.pdf",
-    "version": "8ba74f6de0",
+    "version": "25de6a57a2",
     "intro": "封面、序、關於作者、如何使用這本手冊，以及全部分冊和主題的目錄。建議先讀這本，再開始 Part 01。",
     "en": {
       "title": "Preface & How to Use",
@@ -47,7 +47,7 @@ const handbook = {
       ],
       "pages": 7,
       "file": "AI_Engineer_Handbook_00_Intro_EN.pdf",
-      "version": "2528fe51f8",
+      "version": "cb31fe4f54",
       "intro": "The cover, the preface, about the author, how to use the handbook, and the contents of every booklet. Read this first, then start with Part 01."
     }
   },
@@ -75,8 +75,8 @@ const handbook = {
       "pages": 58,
       "released": true,
       "file": "AI_Engineer_Handbook_01_Software.pdf",
-      "version": "da867367fd",
-      "bytes": 3826200,
+      "version": "4896649e72",
+      "bytes": 3845786,
       "en": {
         "title": "Software Fundamentals",
         "intro": "The foundation of all AI engineering. However capable an LLM becomes, the end product still has to be software that is stable, maintainable and deployable. This Part is the \"engineer\" half of \"AI engineer\". If you have never written a program, read 1.5 and 1.6 first, then come back to 1.1.",
@@ -88,18 +88,18 @@ const handbook = {
           "Python Basics: A Quick Tour",
           "Web API Basics: HTTP, JSON and FastAPI"
         ],
-        "pages": 67,
+        "pages": 68,
         "topicPages": [
           4,
           14,
           23,
-          32,
-          40,
-          55
+          33,
+          41,
+          56
         ],
         "file": "AI_Engineer_Handbook_01_Software_EN.pdf",
-        "version": "807d0503af",
-        "bytes": 1269452
+        "version": "cc32681cb9",
+        "bytes": 1284999
       }
     },
     {
@@ -126,17 +126,17 @@ const handbook = {
         26,
         31,
         38,
-        45,
+        46,
         53,
         59,
         66,
         76
       ],
-      "pages": 85,
+      "pages": 86,
       "released": true,
       "file": "AI_Engineer_Handbook_02_LLM_RAG.pdf",
-      "version": "4913093bb3",
-      "bytes": 5052621,
+      "version": "aa82624923",
+      "bytes": 5123841,
       "en": {
         "title": "LLMs & RAG",
         "intro": "This Part covers the core skills of an AI engineer: how an LLM works, how to use it well, and how to connect it to outside knowledge (RAG). In most companies, the first AI project to reach production is a RAG system.",
@@ -153,7 +153,7 @@ const handbook = {
           "Multimodal: Images, Documents and Speech",
           "Reasoning Models and Context Engineering"
         ],
-        "pages": 103,
+        "pages": 106,
         "topicPages": [
           4,
           13,
@@ -161,15 +161,15 @@ const handbook = {
           30,
           37,
           45,
-          53,
-          61,
-          68,
-          78,
-          91
+          54,
+          62,
+          70,
+          80,
+          93
         ],
         "file": "AI_Engineer_Handbook_02_LLM_RAG_EN.pdf",
-        "version": "c15081f88a",
-        "bytes": 1730299
+        "version": "e0fb1584bd",
+        "bytes": 1785676
       }
     },
     {
@@ -200,15 +200,15 @@ const handbook = {
         43,
         49,
         56,
-        62,
-        68,
-        75
+        63,
+        69,
+        76
       ],
-      "pages": 84,
+      "pages": 85,
       "released": true,
       "file": "AI_Engineer_Handbook_03_Agents.pdf",
-      "version": "7fd170162b",
-      "bytes": 5052297,
+      "version": "2f0bcce242",
+      "bytes": 5091870,
       "en": {
         "title": "Agents & Orchestration",
         "intro": "From answering questions to carrying out tasks. An agent can call tools, read and write to systems, and decide its next step based on what it finds. This Part covers the most popular area of AI engineering today, and the one most likely to get out of control.",
@@ -226,24 +226,24 @@ const handbook = {
           "Model Context Protocol (MCP)",
           "Coding Agents and Computer Use"
         ],
-        "pages": 105,
+        "pages": 108,
         "topicPages": [
           4,
-          11,
-          20,
-          28,
-          37,
-          45,
-          53,
-          60,
-          68,
-          77,
-          84,
-          93
+          12,
+          21,
+          29,
+          38,
+          47,
+          55,
+          62,
+          70,
+          80,
+          87,
+          96
         ],
         "file": "AI_Engineer_Handbook_03_Agents_EN.pdf",
-        "version": "347b52930c",
-        "bytes": 1608526
+        "version": "be8f800608",
+        "bytes": 1628904
       }
     },
     {
@@ -268,19 +268,19 @@ const handbook = {
         10,
         17,
         25,
-        31,
-        37,
-        43,
-        50,
-        58,
-        65,
-        71
+        32,
+        39,
+        45,
+        52,
+        60,
+        67,
+        73
       ],
-      "pages": 81,
+      "pages": 84,
       "released": true,
       "file": "AI_Engineer_Handbook_04_Ops_Eval.pdf",
-      "version": "4c7880d372",
-      "bytes": 4731100,
+      "version": "5b707c457d",
+      "bytes": 4805874,
       "en": {
         "title": "Ops & Evaluation",
         "intro": "Deploying AI systems to production, keeping them running reliably, and proving with data that they actually perform well. This Part is what separates \"finished a demo\" from \"built a product\", and it is the weakest area for most AI engineers.",
@@ -297,23 +297,23 @@ const handbook = {
           "Benchmarking Models",
           "Worked Example: Building an Eval Suite for a RAG System"
         ],
-        "pages": 97,
+        "pages": 99,
         "topicPages": [
           4,
           11,
           19,
           28,
           36,
-          43,
-          51,
-          60,
-          69,
-          78,
-          85
+          44,
+          52,
+          61,
+          70,
+          79,
+          86
         ],
         "file": "AI_Engineer_Handbook_04_Ops_Eval_EN.pdf",
-        "version": "abde668977",
-        "bytes": 1513821
+        "version": "72638f33a5",
+        "bytes": 1552242
       }
     },
     {
@@ -329,16 +329,16 @@ const handbook = {
       ],
       "topicPages": [
         4,
-        10,
-        18,
-        26,
-        34
+        11,
+        19,
+        27,
+        35
       ],
-      "pages": 41,
+      "pages": 43,
       "released": true,
       "file": "AI_Engineer_Handbook_05_Safety.pdf",
-      "version": "7ed1d6331e",
-      "bytes": 3683076,
+      "version": "dbfd448804",
+      "bytes": 3720054,
       "en": {
         "title": "Safety & Ethics",
         "intro": "AI systems affect real people and bring new kinds of security vulnerability. This Part covers the principles of responsible AI, data ethics, LLM security, guardrails and regulation. In regulated industries such as finance, healthcare, law and government, this knowledge is the price of entry.",
@@ -349,17 +349,17 @@ const handbook = {
           "Guardrails",
           "AI Governance and Frameworks"
         ],
-        "pages": 49,
+        "pages": 51,
         "topicPages": [
           4,
           12,
           21,
-          30,
-          40
+          31,
+          41
         ],
         "file": "AI_Engineer_Handbook_05_Safety_EN.pdf",
-        "version": "55c39f517b",
-        "bytes": 872145
+        "version": "1a83050223",
+        "bytes": 888520
       }
     },
     {
@@ -385,13 +385,16 @@ const handbook = {
         25,
         31,
         37,
-        43,
-        50,
-        59,
-        69
+        44,
+        51,
+        60,
+        70
       ],
-      "pages": 81,
-      "released": false,
+      "pages": 82,
+      "released": true,
+      "file": "AI_Engineer_Handbook_06_ML.pdf",
+      "version": "7d109cd58e",
+      "bytes": 4610833,
       "en": {
         "title": "ML Fundamentals",
         "intro": "The foundations of traditional machine learning and the MLOps tools around it. An AI engineer does not always need to train models, but understanding the basic ideas of ML (evaluation metrics, overfitting, data quality) makes your judgement sharper when you design and evaluate LLM systems, and many real problems are solved with traditional ML at lower cost and higher speed.",
@@ -407,19 +410,22 @@ const handbook = {
           "PyTorch Basics: Tensors, Autograd and the Training Loop",
           "Fine-tuning and LoRA"
         ],
-        "pages": 98,
+        "pages": 101,
         "topicPages": [
           4,
-          13,
-          22,
-          31,
-          38,
-          45,
-          52,
-          60,
-          71,
-          83
-        ]
+          14,
+          23,
+          32,
+          39,
+          46,
+          54,
+          62,
+          73,
+          85
+        ],
+        "file": "AI_Engineer_Handbook_06_ML_EN.pdf",
+        "version": "972977d944",
+        "bytes": 1661175
       }
     },
     {
@@ -433,7 +439,7 @@ const handbook = {
         "AI System Architecture",
         "Team & Build",
         "Launch & Signal",
-        "實例：我的公開項目與本書主題"
+        "實例：我的項目與一次負載測試"
       ],
       "topicPages": [
         4,
@@ -444,8 +450,11 @@ const handbook = {
         33,
         39
       ],
-      "pages": 43,
-      "released": false,
+      "pages": 47,
+      "released": true,
+      "file": "AI_Engineer_Handbook_07_Projects.pdf",
+      "version": "5efc50c8fb",
+      "bytes": 4300159,
       "en": {
         "title": "Build Projects",
         "intro": "These six steps turn what you have learnt into a project you can put on your CV and that carries real weight. Recruiters care less about how many topics you have studied than about whether you have solved a real problem, made technical decisions with some depth to them, and have data to show the results.",
@@ -456,18 +465,21 @@ const handbook = {
           "AI System Architecture",
           "Team & Build",
           "Launch & Signal",
-          "Case Study: My Public Projects and the Topics in This Book"
+          "Case Study: My Projects and a Load Test"
         ],
-        "pages": 52,
+        "pages": 59,
         "topicPages": [
           4,
           12,
-          19,
-          26,
-          34,
-          40,
-          47
-        ]
+          20,
+          27,
+          35,
+          41,
+          48
+        ],
+        "file": "AI_Engineer_Handbook_07_Projects_EN.pdf",
+        "version": "fa3634ecca",
+        "bytes": 952432
       }
     },
     {
@@ -488,14 +500,17 @@ const handbook = {
         4,
         9,
         16,
-        22,
-        28,
-        33,
-        40,
-        46
+        23,
+        30,
+        35,
+        42,
+        49
       ],
-      "pages": 53,
-      "released": false,
+      "pages": 56,
+      "released": true,
+      "file": "AI_Engineer_Handbook_08_Interviewing.pdf",
+      "version": "4f0c3c8b97",
+      "bytes": 4411584,
       "en": {
         "title": "Interviewing",
         "intro": "This is the last hurdle. AI engineer interviews usually include coding, system design, AI-specific knowledge, a deep discussion of your projects, and a behavioural round. This Part covers how to approach each type of interview.",
@@ -509,7 +524,7 @@ const handbook = {
           "System Design Example 2: Customer Service Agent",
           "System Design Example 3: High-Volume Document Extraction Pipeline"
         ],
-        "pages": 68,
+        "pages": 70,
         "topicPages": [
           4,
           12,
@@ -518,8 +533,11 @@ const handbook = {
           37,
           43,
           52,
-          60
-        ]
+          61
+        ],
+        "file": "AI_Engineer_Handbook_08_Interviewing_EN.pdf",
+        "version": "e86dd4244b",
+        "bytes": 1090165
       }
     },
     {
@@ -537,13 +555,16 @@ const handbook = {
       "topicPages": [
         4,
         9,
-        17,
-        24,
-        31,
-        38
+        19,
+        27,
+        35,
+        43
       ],
-      "pages": 43,
-      "released": false,
+      "pages": 49,
+      "released": true,
+      "file": "AI_Engineer_Handbook_09_Project_Ideas.pdf",
+      "version": "a68680670f",
+      "bytes": 4011265,
       "en": {
         "title": "Project Ideas",
         "intro": "This Part puts the handbook's 70 topics into practice. It contains an overview and five projects: one large capstone that covers most of the topics, and four projects that each go deep into one area and fill in what the capstone does not cover. Completing all five projects, together with the stretch goals and advanced exercises marked in them, covers the whole roadmap.",
@@ -555,15 +576,18 @@ const handbook = {
           "CantoBench: A Cantonese LLM Benchmark and Serving Lab",
           "MockLoop: An AI Mock Interviewer"
         ],
-        "pages": 52,
+        "pages": 57,
         "topicPages": [
           4,
           10,
-          20,
-          30,
-          38,
-          46
-        ]
+          21,
+          31,
+          40,
+          50
+        ],
+        "file": "AI_Engineer_Handbook_09_Project_Ideas_EN.pdf",
+        "version": "b5737feb7a",
+        "bytes": 1088154
       }
     },
     {
@@ -580,10 +604,13 @@ const handbook = {
         4,
         19,
         24,
-        26
+        27
       ],
-      "pages": 29,
-      "released": false,
+      "pages": 31,
+      "released": true,
+      "file": "AI_Engineer_Handbook_10_Appendix.pdf",
+      "version": "cd7ee8b5b7",
+      "bytes": 2811640,
       "en": {
         "title": "Appendix: Glossary, Cheat Sheets and Study Plan",
         "intro": "This Part is the book's toolbox: a glossary that keeps terms consistent, cheat sheets that condense the key points of each Part, a twelve-week plan that sets the order of study, and finally a list of official sources with the date the book was last checked.",
@@ -593,13 +620,16 @@ const handbook = {
           "Twelve-Week Study Plan",
           "Official Sources and Last Checked Date"
         ],
-        "pages": 35,
+        "pages": 37,
         "topicPages": [
           4,
           23,
           29,
           32
-        ]
+        ],
+        "file": "AI_Engineer_Handbook_10_Appendix_EN.pdf",
+        "version": "9a53936af2",
+        "bytes": 650987
       }
     }
   ]
