@@ -155,7 +155,7 @@ if aws lambda get-function --function-name "$AUTH_FN" --region "$REGION" 2>/dev/
 else
   aws lambda create-function \
     --function-name "$AUTH_FN" \
-    --runtime nodejs22.x \
+    --runtime nodejs24.x \
     --handler index.handler \
     --role "$ROLE_ARN" \
     --zip-file "fileb:///tmp/sa-auth.zip" \
@@ -195,7 +195,7 @@ if aws lambda get-function --function-name "$CHAT_FN" --region "$REGION" 2>/dev/
 else
   aws lambda create-function \
     --function-name "$CHAT_FN" \
-    --runtime nodejs22.x \
+    --runtime nodejs24.x \
     --handler index.handler \
     --role "$ROLE_ARN" \
     --zip-file "fileb:///tmp/sa-chat.zip" \
