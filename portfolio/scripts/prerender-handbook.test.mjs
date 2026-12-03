@@ -1,0 +1,161 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, existsSync, symlinkSync, writeFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import { pageFor, plan, homeMetadata, writePrerender } from './prerender-handbook.mjs';
+import { postTitle } from '../src/data/handbookTitles.mjs';
+
+const publicDir = new URL('../public/', import.meta.url);
+const book = JSON.parse(readFileSync(new URL('../src/data/handbook.json', import.meta.url), 'utf8'));
+const template = readFileSync(new URL('index.html', publicDir), 'utf8');
+const seoSource = readFileSync(new URL('../src/components/Seo.js', import.meta.url), 'utf8');
+const readFragment = (slug, lang) =>
+  readFileSync(new URL(`.${book.contentPath}${slug}.${lang}.html`, publicDir), 'utf8');
+
+const entries = plan(book, { readFragment, seoSource });
+const entryFor = (key) => entries.find((entry) => entry.key === key);
+const count = (html, pattern) => (html.match(pattern) || []).length;
+const attr = (html, selector) => {
+  const match = html.match(new RegExp(`<(?:meta|link)\\b[^>]*${selector}[^>]*>`));
+  assert.ok(match, `no tag for ${selector}`);
+  return (match[0].match(/\b(?:content|href)="([^"]*)"/) || [])[1];
+};
+
+test('one page per post and language, plus the handbook home', () => {
+  assert.equal(entries.length, 163);
+  assert.equal(new Set(entries.map((entry) => entry.key)).size, 163);
+  assert.ok(entries.every((entry) => entry.file === `_prerender/${entry.key}/index.html`));
+  assert.ok(entryFor('handbook/ai-engineer'));
+  assert.ok(entryFor('handbook/ai-engineer/preface'));
+  assert.ok(entryFor('handbook/ai-engineer/preface/en'));
+  assert.ok(entryFor('handbook/ai-engineer/function-calling-and-tool-use/en'));
+});
+
+test('the 3.1 English page carries its own preview tags and article text', () => {
+  const html = pageFor(template, entryFor('handbook/ai-engineer/function-calling-and-tool-use/en').page);
+  const url = 'https://hillmanchan.com/handbook/ai-engineer/function-calling-and-tool-use/en';
+
+  assert.match(html, /<html lang="en"/);
+  assert.equal(attr(html, 'property="og:title"'), '3.1 Function Calling and Tool Use | AI Engineer Handbook');
+  assert.match(html, /<title>3\.1 Function Calling and Tool Use \| AI Engineer Handbook<\/title>/);
+  assert.equal(attr(html, 'rel="canonical"'), url);
+  assert.equal(attr(html, 'property="og:url"'), url);
+  assert.equal(attr(html, 'property="og:type"'), 'article');
+  assert.equal(attr(html, 'property="og:image"'), 'https://hillmanchan.com/port_logo.png');
+  assert.equal(attr(html, 'name="twitter:card"'), 'summary');
+  const summary = book.parts[2].topics[0].en.summary;
+  assert.equal(attr(html, 'name="description"'), summary.replace(/"/g, '&quot;'));
+  assert.equal(attr(html, 'hreflang="zh-HK"'), 'https://hillmanchan.com/handbook/ai-engineer/function-calling-and-tool-use');
+  assert.equal(attr(html, 'hreflang="en"'), url);
+  assert.equal(attr(html, 'hreflang="x-default"'), 'https://hillmanchan.com/handbook/ai-engineer/function-calling-and-tool-use');
+
+  const root = html.slice(html.indexOf('<div id="root">'), html.indexOf('</main>'));
+  assert.match(root, /<article lang="en"><h1>3\.1 Function Calling and Tool Use<\/h1>/);
+  assert.match(root, /<span>Concept<\/span>/, 'the fragment\'s first heading is inside #root');
+});
+
+test('the Chinese page is zh-HK and points back at the English one', () => {
+  const html = pageFor(template, entryFor('handbook/ai-engineer/function-calling-and-tool-use').page);
+  assert.match(html, /<html lang="zh-HK"/);
+  assert.equal(attr(html, 'rel="canonical"'), 'https://hillmanchan.com/handbook/ai-engineer/function-calling-and-tool-use');
+  assert.equal(attr(html, 'hreflang="en"'), 'https://hillmanchan.com/handbook/ai-engineer/function-calling-and-tool-use/en');
+  assert.match(html, /<article lang="zh-HK">/);
+});
+
+test('titles follow the same rule as the open tab; the preface has no number', () => {
+  const topic = { ...book.parts[2].topics[0], part: 3 };
+  assert.equal(entryFor('handbook/ai-engineer/function-calling-and-tool-use').page.title, postTitle(topic, 'zh', 'AI Engineer Handbook'));
+  assert.equal(entryFor('handbook/ai-engineer/preface/en').page.title, 'Preface and Guide | AI Engineer Handbook');
+  assert.equal(entryFor('handbook/ai-engineer/preface').page.title, `${book.preface.zh.title} | AI Engineer Handbook`);
+});
+
+test('the handbook home uses the metadata Seo.js gives it', () => {
+  const home = homeMetadata(seoSource);
+  assert.equal(home.title, 'AI Engineer Handbook (free) | Hillman Chan');
+  assert.match(home.description, /^The AI 軟件工程師完整學習手冊, a free handbook/);
+
+  const html = pageFor(template, entryFor('handbook/ai-engineer').page);
+  assert.equal(attr(html, 'property="og:title"'), home.title);
+  assert.equal(attr(html, 'property="og:type"'), 'website');
+  assert.equal(attr(html, 'rel="canonical"'), 'https://hillmanchan.com/handbook/ai-engineer');
+  assert.match(html, /<a href="\/handbook\/ai-engineer\/function-calling-and-tool-use\/en"[ >]/);
+  assert.doesNotMatch(html, /hreflang=/, 'the home has one address for both languages');
+  assert.throws(() => homeMetadata('const PAGE_METADATA = {};'), /handbook\/ai-engineer/);
+});
+
+test('the template\'s tags are replaced, never duplicated', () => {
+  const html = pageFor(template, entryFor('handbook/ai-engineer/function-calling-and-tool-use/en').page);
+  assert.equal(count(html, /<title>/g), 1);
+  assert.doesNotMatch(html, /<title>Hillman Chan \| Software Engineer<\/title>/);
+  for (const tag of ['name="description"', 'property="og:title"', 'property="og:description"', 'property="og:type"',
+    'property="og:url"', 'property="og:image"', 'name="twitter:card"', 'name="twitter:title"',
+    'name="twitter:description"', 'name="twitter:image"', 'rel="canonical"']) {
+    assert.equal(count(html, new RegExp(`<(?:meta|link)\\b[^>]*${tag}`, 'g')), 1, tag);
+  }
+  assert.equal(count(html, /<div id="root">/g), 1);
+  assert.match(html, /<meta property="og:site_name" content="Hillman Chan"/, 'unrelated tags stay');
+});
+
+test('inserted text is escaped and the fragment goes in verbatim', () => {
+  const html = pageFor(template, {
+    path: '/handbook/ai-engineer/x',
+    title: 'A <script>alert(1)</script> "quoted" & title',
+    description: 'Costs $5 & "more" </script>',
+    lang: 'en',
+    alternates: { zh: '/handbook/ai-engineer/x', en: '/handbook/ai-engineer/x/en' },
+    heading: '<b>Heading</b>',
+    bodyHtml: '<p>Price: $& and $\' and $1 $$</p>',
+    type: 'article',
+    dateModified: '2026-11-28',
+  });
+  assert.doesNotMatch(html, /<script>alert/);
+  assert.match(html, /<title>A &lt;script&gt;alert\(1\)&lt;\/script&gt; &quot;quoted&quot; &amp; title<\/title>/);
+  assert.match(html, /<h1>&lt;b&gt;Heading&lt;\/b&gt;<\/h1>/);
+  assert.match(html, /<p>Price: \$& and \$' and \$1 \$\$<\/p>/);
+
+  const ld = html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+  assert.ok(ld, 'JSON-LD present');
+  assert.doesNotMatch(ld[1], /<\//, 'no closing tag can end the JSON-LD early');
+  const data = JSON.parse(ld[1]);
+  assert.equal(data['@type'], 'Article');
+  assert.equal(data.headline, 'A <script>alert(1)</script> "quoted" & title');
+  assert.equal(data.author.name, 'Hillman Chan');
+  assert.equal(data.dateModified, '2026-11-28');
+  assert.equal(data.inLanguage, 'en');
+});
+
+test('the 3.1 page\'s JSON-LD is an Article dated by the handbook check date', () => {
+  const html = pageFor(template, entryFor('handbook/ai-engineer/function-calling-and-tool-use').page);
+  const data = JSON.parse(html.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
+  assert.equal(data.dateModified, book.checked);
+  assert.equal(data.inLanguage, 'zh-HK');
+  assert.equal(data.mainEntityOfPage, 'https://hillmanchan.com/handbook/ai-engineer/function-calling-and-tool-use');
+});
+
+test('pageFor refuses a template without the root element', () => {
+  assert.throws(() => pageFor('<html><head><title>x</title></head><body></body></html>',
+    entryFor('handbook/ai-engineer').page), /root/);
+});
+
+test('a missing fragment fails the build instead of shipping an empty page', () => {
+  assert.throws(() => plan(book, { readFragment: () => { throw new Error('ENOENT nope'); }, seoSource }), /ENOENT/);
+});
+
+test('writePrerender writes every page and a manifest of S3 key to file', () => {
+  const buildDir = mkdtempSync(join(tmpdir(), 'prerender-'));
+  try {
+    writeFileSync(join(buildDir, 'index.html'), template);
+    symlinkSync(new URL('handbook-content', publicDir).pathname, join(buildDir, 'handbook-content'));
+    const manifest = writePrerender({ buildDir, book, seoSource });
+
+    const written = JSON.parse(readFileSync(join(buildDir, '_prerender', 'manifest.json'), 'utf8'));
+    assert.deepEqual(written, manifest);
+    assert.equal(written.length, 163);
+    assert.ok(written.every(({ key, file }) => Object.keys({ key, file }).length === 2 && existsSync(join(buildDir, file))));
+    const page = readFileSync(join(buildDir, '_prerender/handbook/ai-engineer/function-calling-and-tool-use/en/index.html'), 'utf8');
+    assert.match(page, /og:title" content="3\.1 Function Calling and Tool Use \| AI Engineer Handbook"/);
+  } finally {
+    rmSync(buildDir, { recursive: true, force: true });
+  }
+});
