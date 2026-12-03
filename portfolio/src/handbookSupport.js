@@ -1,9 +1,9 @@
 // What this browser remembers about supporting a handbook.
 // Nothing here gates a download: every released part is free, so a made-up value
 // only skips the optional contribution pop-up.
-const PENDING = 'handbook-pending-download';
+const RETURN_PATH = 'handbook-return-path';
 const SUPPORTED = 'handbook-supported';
-const PENDING_MS = 6 * 60 * 60 * 1000;
+const RETURN_PATH_MS = 6 * 60 * 60 * 1000;
 
 const read = (key) => {
   try {
@@ -29,19 +29,32 @@ const remove = (key) => {
   }
 };
 
-// Called just before leaving for checkout, so the part can be delivered on the way back.
-export function rememberPendingDownload(slug, number, now = Date.now()) {
-  write(PENDING, JSON.stringify({ slug, number, at: now }));
+// Called just before leaving for checkout, so the home page can offer a way back to the post.
+export function rememberReturnPath(slug, path, now = Date.now()) {
+  write(RETURN_PATH, JSON.stringify({ slug, path, at: now }));
 }
 
-// The part chosen before checkout, or null. It is forgotten once read.
-export function takePendingDownload(slug, now = Date.now()) {
-  const raw = read(PENDING);
-  remove(PENDING);
+// A post path of this handbook: the handbook prefix, then lower-case letters, digits, "/" and "-" only.
+const isHandbookPath = (slug, path) => {
+  const prefix = `/handbook/${slug}/`;
+  return (
+    typeof path === 'string' &&
+    path.startsWith(prefix) &&
+    /^[a-z0-9/-]*$/.test(path.slice(prefix.length)) &&
+    !path.includes('//') &&
+    !path.includes('..')
+  );
+};
+
+// The post the reader left for checkout, or null. It is forgotten once read.
+export function takeReturnPath(slug, now = Date.now()) {
+  const raw = read(RETURN_PATH);
+  remove(RETURN_PATH);
   try {
-    const pending = JSON.parse(raw);
-    const fresh = pending && pending.slug === slug && now - pending.at >= 0 && now - pending.at < PENDING_MS;
-    return fresh && Number.isInteger(pending.number) ? pending.number : null;
+    const saved = JSON.parse(raw);
+    const age = now - saved.at;
+    const fresh = saved.slug === slug && age >= 0 && age < RETURN_PATH_MS;
+    return fresh && isHandbookPath(slug, saved.path) ? saved.path : null;
   } catch {
     return null;
   }
