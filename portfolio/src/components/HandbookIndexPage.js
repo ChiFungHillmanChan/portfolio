@@ -1,20 +1,13 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
-import handbooks, { ACCESS_SECTIONS, releasedParts } from '../data/handbooks';
-
-const availability = (book) => {
-  const released = releasedParts(book).length;
-  return released === book.parts.length
-    ? `All ${book.parts.length} parts available`
-    : `${released} of ${book.parts.length} parts available now`;
-};
+import handbooks, { ACCESS_SECTIONS } from '../data/handbooks';
 
 const HandbookIndexPage = () => (
   <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 md:py-20">
     <header className="text-center mb-8 md:mb-10">
       <h1 className="text-3xl md:text-5xl font-bold mb-4 dark:text-white">Handbooks</h1>
       <p className="text-lg md:text-xl text-gray-600 dark:text-gray-300">
-        Study guides I have written, as PDF booklets you can download one part at a time.
+        Study guides I have written, to read on this site one topic at a time.
       </p>
     </header>
 
@@ -39,7 +32,7 @@ const HandbookIndexPage = () => (
                   </p>
                   <p className="text-gray-600 dark:text-gray-300 mb-4">{summary}</p>
                   <p className="text-sm text-gray-600 dark:text-gray-300 mb-4">
-                    {book.stats.parts} parts · {book.stats.topics} topics · {availability(book)}
+                    {book.stats.parts} parts · {book.stats.topics} topics{access === 'free' ? ' · Free to read' : ''}
                   </p>
                   <span className="font-semibold text-gray-800 dark:text-gray-100">See what is inside →</span>
                 </Link>

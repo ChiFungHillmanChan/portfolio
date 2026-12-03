@@ -1,6 +1,6 @@
 // What this browser remembers about supporting a handbook.
-// Nothing here gates a download: every released part is free, so a made-up value
-// only skips the optional contribution pop-up.
+// Nothing here gates reading: every post is free, so a made-up value only changes
+// the wording of the optional support box.
 const RETURN_PATH = 'handbook-return-path';
 const SUPPORTED = 'handbook-supported';
 const RETURN_PATH_MS = 6 * 60 * 60 * 1000;
@@ -73,8 +73,8 @@ export function hasSupported(slug) {
   return read(`${SUPPORTED}:${slug}`) === '1';
 }
 
-// The PDF language the reader picked last ('zh-HK' or 'en'). Kept so that the file chosen
-// before checkout is the one delivered on the way back.
+// The language the reader chose or last read in ('zh-HK' or 'en'). Kept so that the
+// handbook home links its contents in that language on the next visit.
 const LANGUAGE = 'handbook-language';
 
 export function rememberLanguage(slug, language) {

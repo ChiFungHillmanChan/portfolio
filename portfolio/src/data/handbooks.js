@@ -14,7 +14,7 @@ const handbooks = [
     summary:
       'The road to software engineer and AI engineer, from software fundamentals to interviewing. '
       + 'Written in Traditional Chinese, with technical terms kept in English. '
-      + 'Every part is also available as an English edition: choose the PDF language before you download.',
+      + 'Every topic is also available in English: choose the language above the contents.',
     // 目標: the cover line and the preface sentence of the handbook, quoted as written.
     goal: {
       label: '目標',
@@ -29,11 +29,5 @@ export const ACCESS_SECTIONS = [
   { access: 'free', heading: 'Free' },
   { access: 'paid', heading: 'Paid' },
 ];
-
-export const releasedParts = (book) => book.parts.filter((part) => part.released);
-
-// The address of a part's PDF. `version` is a hash of the file, written by export_site.py, so the
-// address changes whenever the PDF does: no browser or cache can hand out an older copy after an update.
-export const pdfUrl = (book, part) => `${book.basePath}${part.file}${part.version ? `?v=${part.version}` : ''}`;
 
 export default handbooks;

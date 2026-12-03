@@ -56,11 +56,11 @@ const PAGE_METADATA = {
   },
   '/handbook': {
     title: 'Handbooks | Hillman Chan',
-    description: 'Study guides by Hillman Chan, as PDF booklets you can download one part at a time, starting with the free AI 軟件工程師完整學習手冊.',
+    description: 'Study guides by Hillman Chan to read online, starting with the free AI 軟件工程師完整學習手冊.',
   },
   '/handbook/ai-engineer': {
-    title: 'AI Engineer Handbook (free PDF) | Hillman Chan',
-    description: 'The AI 軟件工程師完整學習手冊, a free handbook in Traditional Chinese and English on software fundamentals, LLMs, RAG, agents, AI ops and evaluation, safety, ML fundamentals, building projects and interviews, with project ideas and an appendix. Download it part by part.',
+    title: 'AI Engineer Handbook (free) | Hillman Chan',
+    description: 'The AI 軟件工程師完整學習手冊, a free handbook in Traditional Chinese and English on software fundamentals, LLMs, RAG, agents, AI ops and evaluation, safety, ML fundamentals, building projects and interviews, with project ideas and an appendix. Read it online, one topic at a time.',
   },
   '/contact': {
     title: 'Contact | Hillman Chan',
