@@ -36,6 +36,6 @@ export function fragmentUrl(book, post, lang) {
 // ai-engineer__t03-1__en for topic 3.1; the preface (number "0") is t00-0; no post is home.
 export function paymentReference(handbookSlug, post, lang) {
   if (!post) return `${handbookSlug}__home__${lang}`;
-  const [part, index = '0'] =String(post.number).split('.');
+  const [part, index = '0'] = String(post.number).split('.');
   return `${handbookSlug}__t${part.padStart(2, '0')}-${index}__${lang}`;
 }

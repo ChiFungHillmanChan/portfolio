@@ -50,9 +50,8 @@ describe('handbook post lookups', () => {
 
   test('paymentReference encodes the post number, the preface and the home page', () => {
     const topic = findPost(handbook, 'function-calling-and-tool-use');
-    const [part, index] = topic.number.split('.');
-    expect(paymentReference('ai-engineer', topic, 'en'))
-      .toBe(`ai-engineer__t${part.padStart(2, '0')}-${index}__en`);
+    expect(topic.number).toBe('3.1');
+    expect(paymentReference('ai-engineer', topic, 'en')).toBe('ai-engineer__t03-1__en');
     expect(paymentReference('ai-engineer', findPost(handbook, 'python-for-ai'), 'zh'))
       .toBe('ai-engineer__t01-1__zh');
     expect(paymentReference('ai-engineer', findPost(handbook, 'preface'), 'zh'))
