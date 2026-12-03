@@ -11,6 +11,7 @@ const ProjectDetail = lazyWithReload(() => import('./components/ProjectDetail'))
 const Projects = lazyWithReload(() => import('./components/Projects'));
 const HandbookIndexPage = lazyWithReload(() => import('./components/HandbookIndexPage'));
 const HandbookPage = lazyWithReload(() => import('./components/HandbookPage'));
+const HandbookPostPage = lazyWithReload(() => import('./components/handbook/HandbookPostPage'));
 const MyOfferHub = lazyWithReload(() => import('./components/MyOffer/MyOfferHub'));
 const BuyCoffeePage = lazyWithReload(() => import('./components/MyOffer/BuyCoffeePage'));
 const CoachingPage = lazyWithReload(() => import('./components/MyOffer/CoachingPage'));
@@ -116,6 +117,8 @@ function PortfolioRouter() {
           <Route path="/project/:id" element={<ProjectDetail />} />
           <Route path="/handbook" element={<HandbookIndexPage />} />
           <Route path="/handbook/:slug" element={<HandbookPage />} />
+          <Route path="/handbook/:slug/:post" element={<HandbookPostPage />} />
+          <Route path="/handbook/:slug/:post/en" element={<HandbookPostPage />} />
           
           {/* My Offer Routes */}
           <Route path="/my-offer" element={<MyOfferHub />} />

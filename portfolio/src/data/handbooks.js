@@ -6,6 +6,8 @@ const handbooks = [
   {
     slug: 'ai-engineer',
     access: 'free',
+    // The English name, used in post page titles and breadcrumbs.
+    name: 'AI Engineer Handbook',
     title: 'AI 軟件工程師完整學習手冊',
     titleLines: ['AI 軟件工程師', '完整學習手冊'],
     lang: 'zh-HK',

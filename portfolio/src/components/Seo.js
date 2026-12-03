@@ -1,6 +1,33 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import projectData from '../projectData.json';
+
+// Same pattern as HANDBOOK_POST_PATH in handbookSeo.js, kept here so that module (and the
+// handbook contents it imports) loads only on a handbook post.
+const HANDBOOK_POST_PATH = /^\/handbook\/[^/]+\/[^/]+(\/en)?$/i;
+
+// A handbook post's title and description, loaded on demand. Until it arrives (one chunk the
+// post page has usually loaded already) the handbook index metadata stands in.
+function useHandbookPostMetadata(path) {
+  const isPost = HANDBOOK_POST_PATH.test(path);
+  const [loaded, setLoaded] = useState(null);
+
+  useEffect(() => {
+    if (!isPost) return undefined;
+    let current = true;
+    import('./handbookSeo')
+      .then(({ seoForHandbookPath }) => {
+        if (current) setLoaded({ path, metadata: seoForHandbookPath(path) });
+      })
+      .catch(() => {
+        // The chunk could not load: keep the stand-in metadata.
+      });
+    return () => { current = false; };
+  }, [path, isPost]);
+
+  if (!isPost) return null;
+  return loaded && loaded.path === path && loaded.metadata ? loaded.metadata : PAGE_METADATA['/handbook'];
+}
 
 const SITE_URL = 'https://hillmanchan.com';
 const DEFAULT_IMAGE = `${SITE_URL}/port_logo.png`;
@@ -90,12 +117,13 @@ function Seo() {
   const projectMatch = path.match(/^\/project\/([^/]+)$/);
   const project = projectMatch && projectData.find(({ id }) => String(id) === projectMatch[1]);
   const missingProject = Boolean(projectMatch && !project);
+  const handbookPost = useHandbookPostMetadata(path);
   const noindex = missingProject || project?.category === 'none' || path === '/my-offer';
   const metadata = project
     ? { title: `${project.title} | Hillman Chan`, description: project.shortDescription }
     : missingProject
       ? { title: 'Project Not Found | Hillman Chan', description: 'This project could not be found.' }
-      : PAGE_METADATA[path] || PAGE_METADATA['/'];
+      : handbookPost || PAGE_METADATA[path] || PAGE_METADATA['/'];
 
   useEffect(() => {
     const previousTitle = document.title;
