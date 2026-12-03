@@ -16,9 +16,17 @@ const STATIC_PATHS = [
   '/my-offer/coffee',
 ];
 
-export function buildSitemap(projects) {
+// Every AI Engineer Handbook post, Chinese then English: the preface, then each topic in book order.
+function handbookPostPaths(book) {
+  if (!book) return [];
+  const slugs = [book.preface.slug, ...book.parts.flatMap((part) => part.topics.map((topic) => topic.slug))];
+  return slugs.flatMap((slug) => [`/handbook/ai-engineer/${slug}`, `/handbook/ai-engineer/${slug}/en`]);
+}
+
+export function buildSitemap(projects, handbook) {
   const paths = [
     ...STATIC_PATHS,
+    ...handbookPostPaths(handbook),
     ...projects.filter((project) => project.category !== 'none')
       .map((project) => `/project/${project.id}`),
   ];
@@ -35,5 +43,6 @@ export function buildSitemap(projects) {
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   const projects = JSON.parse(readFileSync(new URL('../portfolio/src/projectData.json', import.meta.url), 'utf8'));
-  writeFileSync(new URL('../portfolio/public/sitemap.xml', import.meta.url), buildSitemap(projects));
+  const handbook = JSON.parse(readFileSync(new URL('../portfolio/src/data/handbook.json', import.meta.url), 'utf8'));
+  writeFileSync(new URL('../portfolio/public/sitemap.xml', import.meta.url), buildSitemap(projects, handbook));
 }

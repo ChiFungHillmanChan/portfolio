@@ -50,3 +50,25 @@ test('CLI generates a nonempty main-domain sitemap outside the repository direct
   }));
   assert.match(xml, /<\/urlset>\s*$/);
 });
+
+test('lists every handbook post in both languages, preface first', () => {
+  const book = JSON.parse(readFileSync(new URL('../portfolio/src/data/handbook.json', import.meta.url), 'utf8'));
+  const xml = buildSitemap([{ id: 123, category: 'website' }], book);
+  const urls = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
+  const posts = urls.filter((url) => url.startsWith('https://hillmanchan.com/handbook/ai-engineer/'));
+
+  assert.equal(posts.length, 162);
+  assert.equal(new Set(posts).size, 162);
+  assert.deepEqual(posts.slice(0, 2), [
+    'https://hillmanchan.com/handbook/ai-engineer/preface',
+    'https://hillmanchan.com/handbook/ai-engineer/preface/en',
+  ]);
+  assert.ok(urls.includes('https://hillmanchan.com/handbook/ai-engineer/function-calling-and-tool-use'));
+  assert.ok(urls.includes('https://hillmanchan.com/handbook/ai-engineer/function-calling-and-tool-use/en'));
+  assert.equal(urls.at(-1), 'https://hillmanchan.com/project/123');
+});
+
+test('the committed sitemap lists the handbook posts', () => {
+  const xml = readFileSync(sitemapUrl, 'utf8');
+  assert.match(xml, /<loc>https:\/\/hillmanchan\.com\/handbook\/ai-engineer\/function-calling-and-tool-use\/en<\/loc>/);
+});
