@@ -6,10 +6,6 @@ import worker, { PART_FIRST_POST, checkoutRequest, checkoutSessionFields, parseR
 
 const PDFS = 'https://hillmanchan.com/downloads/ai-engineer-handbook/';
 const POSTS = 'https://hillmanchan.com/handbook/ai-engineer';
-const ctx = () => {
-  const pending = [];
-  return { waitUntil: (p) => pending.push(p), settle: () => Promise.all(pending) };
-};
 const limiter = (allow) => ({ calls: [], async limit({ key }) { this.calls.push(key); return { success: allow(key, this.calls.length) }; } });
 
 // A tiny stand-in for D1 that records the statements it runs and the values bound to them.
@@ -41,7 +37,7 @@ test('old PDF links with a version query redirect to the right post', async (t) 
     ['AI_Engineer_Handbook_10_Appendix_EN.pdf?v=1#page=4', `${POSTS}/glossary/en`],
   ];
   for (const [file, location] of cases) {
-    const response = await worker.fetch(new Request(PDFS + file, { headers: { range: 'bytes=0-' } }), { DB: fakeDb() }, ctx());
+    const response = await worker.fetch(new Request(PDFS + file, { headers: { range: 'bytes=0-' } }), { DB: fakeDb() });
     assert.equal(response.status, 301, file);
     assert.equal(response.headers.get('location'), location, file);
     assert.equal(response.headers.get('cache-control'), 'public, max-age=86400');
@@ -49,28 +45,42 @@ test('old PDF links with a version query redirect to the right post', async (t) 
   assert.equal(origin.mock.callCount(), 0, 'no PDF is fetched from the origin');
 });
 
+test('folders that are not a handbook, including object property names, pass straight through', async (t) => {
+  const origin = t.mock.method(globalThis, 'fetch', async () => new Response('origin'));
+  for (const folder of ['__proto__', 'constructor', 'toString', 'hasOwnProperty', 'other-handbook']) {
+    const response = await worker.fetch(new Request(`https://hillmanchan.com/downloads/${folder}/AI_Engineer_Handbook_03_Agents.pdf`), {});
+    assert.equal(response.status, 200, folder);
+    assert.equal(await response.text(), 'origin', folder);
+  }
+  assert.equal(origin.mock.callCount(), 5);
+});
+
 test('unknown files under the old PDF folder redirect to the handbook home, and nothing is recorded', async (t) => {
   const origin = t.mock.method(globalThis, 'fetch', async () => new Response('%PDF'));
   const env = { DB: fakeDb() };
   for (const file of ['AI_Engineer_Handbook_11_Extra.pdf', 'AI_Engineer_Handbook_Full.pdf', 'notes.txt', '', 'sub/AI_Engineer_Handbook_03_Agents.pdf']) {
-    const response = await worker.fetch(new Request(PDFS + file), env, ctx());
+    const response = await worker.fetch(new Request(PDFS + file), env);
     assert.equal(response.status, 301, file);
     assert.equal(response.headers.get('location'), POSTS, file);
   }
-  const head = await worker.fetch(new Request(`${PDFS}AI_Engineer_Handbook_05_Safety.pdf`, { method: 'HEAD' }), env, ctx());
+  const head = await worker.fetch(new Request(`${PDFS}AI_Engineer_Handbook_05_Safety.pdf`, { method: 'HEAD' }), env);
   assert.equal(head.headers.get('location'), `${POSTS}/responsible-ai-practices`);
   assert.equal(env.DB.runs.length, 0, 'downloads are no longer counted');
   assert.equal(origin.mock.callCount(), 0);
 });
 
 test('parseReference reads post, preface, home and old part references', () => {
+  assert.deepEqual(parseReference('ai-engineer__t01-1__zh'), { slug: 'ai-engineer', part: 1, topic: '1.1', lang: 'zh' });
+  assert.deepEqual(parseReference('ai-engineer__p00__zh'), { slug: 'ai-engineer', part: 0, topic: null, lang: 'zh' });
+  assert.deepEqual(parseReference('ai-engineer__p10__en'), { slug: 'ai-engineer', part: 10, topic: null, lang: 'en' });
   assert.deepEqual(parseReference('ai-engineer__t03-1__en'), { slug: 'ai-engineer', part: 3, topic: '3.1', lang: 'en' });
   assert.deepEqual(parseReference('ai-engineer__t10-4__zh'), { slug: 'ai-engineer', part: 10, topic: '10.4', lang: 'zh' });
   assert.deepEqual(parseReference('ai-engineer__t02-11__zh'), { slug: 'ai-engineer', part: 2, topic: '2.11', lang: 'zh' });
   assert.deepEqual(parseReference('ai-engineer__t00-0__zh'), { slug: 'ai-engineer', part: 0, topic: '0', lang: 'zh' });
   assert.deepEqual(parseReference('ai-engineer__home__zh'), { slug: 'ai-engineer', part: null, topic: 'home', lang: 'zh' });
   assert.deepEqual(parseReference('ai-engineer__p02__en'), { slug: 'ai-engineer', part: 2, topic: null, lang: 'en' });
-  for (const text of ['ai-engineer__t3-1__zh', 'other__home__zh', 'ai-engineer__t03-01__en', 'ai-engineer__t03__en', 'ai-engineer__t03-1__fr',
+  for (const text of ['ai-engineer__t3-1__zh', 'other__home__zh', 'ai-engineer__t99-99__en', 'ai-engineer__t03-0__en',
+    'ai-engineer__t00-5__zh', 'ai-engineer__t11-1__zh', 'ai-engineer__p11__en', 'ai-engineer__p99__zh', '__proto____home__zh', 'constructor__home__zh', 'ai-engineer__t03-01__en', 'ai-engineer__t03__en', 'ai-engineer__t03-1__fr',
     'ai-engineer__home__', 'ai-engineer__p2__en', 'ai-engineer', '', 'x"; DROP TABLE', undefined, null, 42]) {
     assert.equal(parseReference(text), null, `reference ${String(text)}`);
   }
@@ -78,13 +88,13 @@ test('parseReference reads post, preface, home and old part references', () => {
 
 test('other paths pass straight through', async (t) => {
   const origin = t.mock.method(globalThis, 'fetch', async () => new Response('page'));
-  const response = await worker.fetch(new Request('https://hillmanchan.com/handbook/ai-engineer'), {}, ctx());
+  const response = await worker.fetch(new Request('https://hillmanchan.com/handbook/ai-engineer'), {});
   assert.equal(await response.text(), 'page');
   assert.equal(origin.mock.callCount(), 1);
 });
 
 test('there is no stats endpoint: other handbook API paths are 404', async () => {
-  const response = await worker.fetch(new Request('https://hillmanchan.com/api/handbook/stats'), {}, ctx());
+  const response = await worker.fetch(new Request('https://hillmanchan.com/api/handbook/stats'), {});
   assert.equal(response.status, 404);
 });
 
@@ -141,9 +151,9 @@ const signedNow = (event) => {
 
 test('the webhook stores part and topic for a post reference, and part with no topic for an old part reference', async () => {
   const env = { DB: fakeDb(), STRIPE_WEBHOOK_SECRET: 'whsec_x', HANDBOOK_PAYMENT_LINKS: '' };
-  await worker.fetch(signedNow(session({ id: 'cs_t', client_reference_id: 'ai-engineer__t03-1__en' })), env, ctx());
-  await worker.fetch(signedNow(session({ id: 'cs_p', client_reference_id: 'ai-engineer__p02__en' })), env, ctx());
-  await worker.fetch(signedNow(session({ id: 'cs_h', client_reference_id: 'ai-engineer__home__zh' })), env, ctx());
+  await worker.fetch(signedNow(session({ id: 'cs_t', client_reference_id: 'ai-engineer__t03-1__en' })), env);
+  await worker.fetch(signedNow(session({ id: 'cs_p', client_reference_id: 'ai-engineer__p02__en' })), env);
+  await worker.fetch(signedNow(session({ id: 'cs_h', client_reference_id: 'ai-engineer__home__zh' })), env);
   const [t, p, h] = env.DB.runs.map(inserted);
   assert.deepEqual([t.session_id, t.handbook, t.part, t.topic, t.lang], ['cs_t', 'ai-engineer', 3, '3.1', 'en']);
   assert.deepEqual([p.session_id, p.part, p.topic, p.lang], ['cs_p', 2, null, 'en']);
@@ -154,9 +164,9 @@ test('the webhook records a signed handbook payment once and rejects unsigned ca
   const env = { DB: fakeDb(), STRIPE_WEBHOOK_SECRET: 'whsec_x', HANDBOOK_PAYMENT_LINKS: 'plink_a' };
   const body = JSON.stringify({ ...session(), created: Math.floor(Date.now() / 1000) });
   const url = 'https://hillmanchan.com/api/handbook/stripe-webhook';
-  const bad = await worker.fetch(new Request(url, { method: 'POST', body }), env, ctx());
+  const bad = await worker.fetch(new Request(url, { method: 'POST', body }), env);
   assert.equal(bad.status, 400);
-  const good = await worker.fetch(new Request(url, { method: 'POST', body, headers: { 'stripe-signature': sign(body, 'whsec_x', Math.floor(Date.now() / 1000)) } }), env, ctx());
+  const good = await worker.fetch(new Request(url, { method: 'POST', body, headers: { 'stripe-signature': sign(body, 'whsec_x', Math.floor(Date.now() / 1000)) } }), env);
   assert.deepEqual(await good.json(), { received: true, recorded: true });
   assert.match(env.DB.runs[0].sql, /INSERT OR IGNORE INTO payments/);
   const row = inserted(env.DB.runs[0]);
@@ -215,7 +225,7 @@ test('checkout text says the handbook is free to read and never mentions downloa
 test('a checkout from a post page opens a Stripe session with the post reference', async (t) => {
   const stripe = stripeReturns(t, 200, { id: 'cs_test_2', url: 'https://checkout.stripe.com/c/pay/cs_test_2' });
   for (const reference of ['ai-engineer__t03-1__en', 'ai-engineer__home__zh']) {
-    const response = await worker.fetch(ask({ amount: 50, reference }), checkoutEnv(), ctx());
+    const response = await worker.fetch(ask({ amount: 50, reference }), checkoutEnv());
     assert.equal(response.status, 200, reference);
   }
   assert.deepEqual(stripe.mock.calls.map(({ arguments: [, init] }) => new URLSearchParams(init.body).get('client_reference_id')),
@@ -224,7 +234,7 @@ test('a checkout from a post page opens a Stripe session with the post reference
 
 test('checkout creates a Stripe session with the secret key and returns its address', async (t) => {
   const stripe = stripeReturns(t, 200, { id: 'cs_test_1', url: 'https://checkout.stripe.com/c/pay/cs_test_1' });
-  const response = await worker.fetch(ask({ amount: 35, reference: 'ai-engineer__p02__en' }), checkoutEnv(), ctx());
+  const response = await worker.fetch(ask({ amount: 35, reference: 'ai-engineer__p02__en' }), checkoutEnv());
 
   assert.equal(response.status, 200);
   assert.deepEqual(await response.json(), { url: 'https://checkout.stripe.com/c/pay/cs_test_1' });
@@ -242,7 +252,7 @@ test('checkout creates a Stripe session with the secret key and returns its addr
 test('an amount outside HK$5 to HK$5000, or a body that is not JSON, is refused without calling Stripe', async (t) => {
   const stripe = stripeReturns(t, 200, { url: 'https://checkout.stripe.com/c/pay/x' });
   for (const body of [{ amount: 4, reference: 'ai-engineer__p02__en' }, { amount: 99999, reference: 'ai-engineer__p02__en' }, { amount: 35 }, 'not json']) {
-    const response = await worker.fetch(ask(body), checkoutEnv(), ctx());
+    const response = await worker.fetch(ask(body), checkoutEnv());
     assert.equal(response.status, 400);
     assert.match((await response.json()).error, /HK\$5 to HK\$5,000/);
   }
@@ -251,7 +261,7 @@ test('an amount outside HK$5 to HK$5000, or a body that is not JSON, is refused 
 
 test('only POST opens a checkout', async (t) => {
   const stripe = stripeReturns(t, 200, { url: 'https://checkout.stripe.com/c/pay/x' });
-  const response = await worker.fetch(new Request(CHECKOUT), checkoutEnv(), ctx());
+  const response = await worker.fetch(new Request(CHECKOUT), checkoutEnv());
   assert.equal(response.status, 404);
   assert.equal(stripe.mock.callCount(), 0);
 });
@@ -259,15 +269,34 @@ test('only POST opens a checkout', async (t) => {
 test('too many checkouts from one visitor get 429', async (t) => {
   const stripe = stripeReturns(t, 200, { url: 'https://checkout.stripe.com/c/pay/x' });
   const env = checkoutEnv({ CHECKOUT_LIMIT: limiter(() => false) });
-  const response = await worker.fetch(ask({ amount: 35, reference: 'ai-engineer__p02__en' }), env, ctx());
+  const response = await worker.fetch(ask({ amount: 35, reference: 'ai-engineer__p02__en' }), env);
   assert.equal(response.status, 429);
   assert.equal(stripe.mock.callCount(), 0);
   assert.deepEqual(env.CHECKOUT_LIMIT.calls, ['192.0.2.7']);
 });
 
+test('impossible topics or parts are refused with 400 without calling Stripe', async (t) => {
+  const stripe = stripeReturns(t, 200, { url: 'https://checkout.stripe.com/c/pay/x' });
+  for (const reference of ['ai-engineer__t99-99__en', 'ai-engineer__t03-0__en', 'ai-engineer__t00-5__zh', 'ai-engineer__p11__en']) {
+    const response = await worker.fetch(ask({ amount: 35, reference }), checkoutEnv());
+    assert.equal(response.status, 400, reference);
+  }
+  assert.equal(stripe.mock.callCount(), 0);
+});
+
+test('a checkout limiter that throws lets the checkout through', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const stripe = stripeReturns(t, 200, { url: 'https://checkout.stripe.com/c/pay/x' });
+  const broken = { limit: async () => { throw new Error('limiter down'); } };
+  const response = await worker.fetch(ask({ amount: 35, reference: 'ai-engineer__t03-1__en' }), checkoutEnv({ CHECKOUT_LIMIT: broken }));
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { url: 'https://checkout.stripe.com/c/pay/x' });
+  assert.equal(stripe.mock.callCount(), 1);
+});
+
 test('with no Stripe key configured, checkout says it is unavailable', async (t) => {
   const stripe = stripeReturns(t, 200, { url: 'https://checkout.stripe.com/c/pay/x' });
-  const response = await worker.fetch(ask({ amount: 35, reference: 'ai-engineer__p02__en' }), checkoutEnv({ STRIPE_SECRET_KEY: undefined }), ctx());
+  const response = await worker.fetch(ask({ amount: 35, reference: 'ai-engineer__p02__en' }), checkoutEnv({ STRIPE_SECRET_KEY: undefined }));
   assert.equal(response.status, 503);
   const { error } = await response.json();
   assert.match(error, /free to read/);
@@ -286,7 +315,7 @@ test('a Stripe error, an unreachable Stripe, or an address that is not Stripe ch
   ];
   for (const answer of cases) {
     t.mock.method(globalThis, 'fetch', async () => answer());
-    const response = await worker.fetch(ask(order), checkoutEnv(), ctx());
+    const response = await worker.fetch(ask(order), checkoutEnv());
     assert.equal(response.status, 502);
     const body = await response.json();
     assert.equal(body.url, undefined);

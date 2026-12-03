@@ -80,20 +80,24 @@ export function parseReference(text) {
   if (!match || !Object.values(HANDBOOKS).includes(match[1])) return null;
   const [, slug, oldPart, topicPart, index, home, lang] = match;
   if (home) return { slug, part: null, topic: 'home', lang };
-  if (oldPart) return { slug, part: Number(oldPart), topic: null, lang };
-  const part = Number(topicPart);
-  return { slug, part, topic: part === 0 && index === '0' ? '0' : `${part}.${index}`, lang };
+  // Only Parts the handbook has: 0 (preface / intro) to 10.
+  const part = Number(oldPart || topicPart);
+  if (!Object.hasOwn(PART_FIRST_POST, part)) return null;
+  if (oldPart) return { slug, part, topic: null, lang };
+  // The preface is t00-0; every other post is topic 1 or later of its Part.
+  if ((part === 0) !== (index === '0')) return null;
+  return { slug, part, topic: part === 0 ? '0' : `${part}.${index}`, lang };
 }
 
 // Where an old PDF address now lives: the first post of its Part, or the handbook home.
 export function redirectFor(pathname) {
   const match = /^\/downloads\/([^/]+)\/(.*)$/.exec(pathname);
-  if (!match || !HANDBOOKS[match[1]]) return null;
+  if (!match || !Object.hasOwn(HANDBOOKS, match[1])) return null;
   const home = `${SITE}/handbook/${HANDBOOKS[match[1]]}`;
   const file = FILE.exec(match[2]);
-  const post = file && PART_FIRST_POST[Number(file[1])];
-  if (!post) return home;
-  return `${home}/${post}${file[2] ? '/en' : ''}`;
+  const part = file ? Number(file[1]) : null;
+  if (!file || !Object.hasOwn(PART_FIRST_POST, part)) return home;
+  return `${home}/${PART_FIRST_POST[part]}${file[2] ? '/en' : ''}`;
 }
 
 // Stripe signs each event: header "t=<unix>,v1=<hex HMAC-SHA256 of `${t}.${body}`>".
