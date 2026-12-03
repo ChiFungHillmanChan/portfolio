@@ -1,5 +1,9 @@
--- D1 schema for the handbook downloads worker. Apply with:
+-- D1 schema for the handbook Worker, for a fresh database. Apply with:
 --   npx wrangler d1 execute hillmanchan-handbook --remote --file schema.sql
+-- An existing database also needs migrations/0002_payments_topic.sql (see README).
+--
+-- downloads: PDF downloads counted until the handbook moved to on-site posts. Nothing writes to
+-- it any more; it is kept for the old numbers.
 CREATE TABLE IF NOT EXISTS downloads (
   id INTEGER PRIMARY KEY,
   at TEXT NOT NULL,          -- ISO time (UTC)
@@ -18,7 +22,8 @@ CREATE TABLE IF NOT EXISTS payments (
   session_id TEXT PRIMARY KEY,  -- Stripe Checkout Session id (makes webhook retries harmless)
   at TEXT NOT NULL,
   handbook TEXT NOT NULL,
-  part INTEGER,                 -- NULL when the payment did not say which part
+  part INTEGER,                 -- NULL when the payment did not say which part (and for home)
+  topic TEXT,                   -- post: '3.1', '0' (preface), 'home'; NULL for old per-Part references
   lang TEXT,
   amount INTEGER NOT NULL,      -- minor units (cents)
   currency TEXT NOT NULL,

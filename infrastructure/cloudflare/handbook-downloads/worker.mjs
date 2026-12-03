@@ -1,26 +1,43 @@
 /**
- * Cloudflare Worker in front of the handbook PDFs on hillmanchan.com.
+ * Cloudflare Worker for the AI Engineer Handbook on hillmanchan.com.
  *
- * - /downloads/<folder>/*.pdf: rate limited per visitor, then served from the Cloudflare cache
- *   (origin: CloudFront -> S3). Each successful download is recorded in D1.
+ * - /downloads/<folder>/*: the handbook used to be published as PDFs here. It is now read on the
+ *   site as posts, so every old PDF address answers 301 with the first post of the same Part
+ *   (English files go to the post's /en page; anything else goes to the handbook home).
  * - /api/handbook/checkout: opens a Stripe Checkout for the amount a reader typed under "Customise".
  * - /api/handbook/stripe-webhook: Stripe checkout.session.completed events for the handbook's
- *   support payments, recorded in D1.
+ *   support payments, recorded in D1 with the post (topic) they came from.
  *
- * Bindings (wrangler.jsonc): DB (D1), DOWNLOAD_LIMIT, REQUEST_LIMIT, CHECKOUT_LIMIT (rate limiting).
- * Secrets: IP_SALT, STRIPE_WEBHOOK_SECRET, STRIPE_SECRET_KEY. There is no read API: query D1 with
+ * Bindings (wrangler.jsonc): DB (D1), CHECKOUT_LIMIT (rate limiting).
+ * Secrets: STRIPE_WEBHOOK_SECRET, STRIPE_SECRET_KEY. There is no read API: query D1 with
  * wrangler (see README).
  */
 
-// Download folder -> the handbook's slug on the site (/handbook/<slug>).
+// Old PDF folder -> the handbook's slug on the site (/handbook/<slug>).
 export const HANDBOOKS = { 'ai-engineer-handbook': 'ai-engineer' };
 const FILE = /^AI_Engineer_Handbook_(\d{2})_[A-Za-z_]+?(_EN)?\.pdf$/;
-// A second request for the same file from the same visitor within this window is the same
-// download (browsers' PDF viewers often fetch a file more than once).
-const REPEAT_MS = 30 * 60 * 1000;
+// Part number -> slug of that Part's first post (part 0, the intro booklet, is the preface).
+// Copied from portfolio/src/data/handbook.json; a test checks they still match.
+export const PART_FIRST_POST = {
+  0: 'preface',
+  1: 'python-for-ai',
+  2: 'llm-fundamentals',
+  3: 'function-calling-and-tool-use',
+  4: 'llmops-fundamentals',
+  5: 'responsible-ai-practices',
+  6: 'ml-fundamentals-and-metrics',
+  7: 'target',
+  8: 'guide-to-answering-technical-questions',
+  9: 'overview-choosing-projects-and-planning-the-order',
+  10: 'glossary',
+};
 const STRIPE_TOLERANCE_S = 300;
-const REFERENCE = /^([a-z0-9-]+)__p(\d{2})__(zh|en)$/;
+// The site's client_reference_id: <slug>__t<NN>-<K>__<lang> for topic NN.K (the preface is
+// t00-0), <slug>__home__<lang> for the handbook home, and the older <slug>__p<NN>__<lang>
+// (one per Part) that Payment Links and checkouts opened before the switch still carry.
+const REFERENCE = /^([a-z0-9-]+)__(?:p(\d{2})|t(\d{2})-(0|[1-9]\d?)|(home))__(zh|en)$/;
 const SITE = 'https://hillmanchan.com';
+const REDIRECT_CACHE = 'public, max-age=86400';
 // "Customise": the reader types a whole number of Hong Kong dollars in this range.
 export const SUPPORT_MIN = 5;
 export const SUPPORT_MAX = 5000;
@@ -55,52 +72,28 @@ async function allowed(limiter, key) {
   }
 }
 
-// The handbook, part and language a PDF path belongs to, or null for anything else.
-export function parseDownload(pathname) {
-  const match = /^\/downloads\/([^/]+)\/([^/]+)$/.exec(pathname);
+// What a payment reference says, or null when it is not one of the handbook's:
+// { slug, part (number, null for home), topic ('3.1', '0' for the preface, 'home', or null for
+// the old per-Part form), lang }.
+export function parseReference(text) {
+  const match = REFERENCE.exec(typeof text === 'string' ? text : '');
+  if (!match || !Object.values(HANDBOOKS).includes(match[1])) return null;
+  const [, slug, oldPart, topicPart, index, home, lang] = match;
+  if (home) return { slug, part: null, topic: 'home', lang };
+  if (oldPart) return { slug, part: Number(oldPart), topic: null, lang };
+  const part = Number(topicPart);
+  return { slug, part, topic: part === 0 && index === '0' ? '0' : `${part}.${index}`, lang };
+}
+
+// Where an old PDF address now lives: the first post of its Part, or the handbook home.
+export function redirectFor(pathname) {
+  const match = /^\/downloads\/([^/]+)\/(.*)$/.exec(pathname);
   if (!match || !HANDBOOKS[match[1]]) return null;
+  const home = `${SITE}/handbook/${HANDBOOKS[match[1]]}`;
   const file = FILE.exec(match[2]);
-  if (!file) return null;
-  return { handbook: HANDBOOKS[match[1]], part: Number(file[1]), lang: file[2] ? 'en' : 'zh', file: match[2] };
-}
-
-// True for a request that starts a download: no Range header, or a range from the first byte.
-const startsDownload = (request) => {
-  const range = request.headers.get('range');
-  return !range || /^bytes=0-/.test(range.trim());
-};
-
-async function recordDownload(env, item, ip, country, now) {
-  const visitor = (await sha256(`${env.IP_SALT || ''}:${ip}`)).slice(0, 24);
-  const at = new Date(now).toISOString();
-  const since = new Date(now - REPEAT_MS).toISOString();
-  await env.DB.prepare(
-    `INSERT INTO downloads (at, day, handbook, part, lang, visitor, country)
-     SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
-     WHERE NOT EXISTS (SELECT 1 FROM downloads WHERE visitor = ?6 AND handbook = ?3 AND part = ?4 AND lang = ?5 AND at > ?8)`,
-  ).bind(at, at.slice(0, 10), item.handbook, item.part, item.lang, visitor, country || null, since).run();
-}
-
-async function download(request, env, ctx, item, now) {
-  const ip = request.headers.get('cf-connecting-ip') || 'unknown';
-  const starts = startsDownload(request);
-  // Every request (including the ranges a PDF viewer asks for) counts towards a generous limit;
-  // whole-file downloads also count towards a tight one.
-  if (!(await allowed(env.REQUEST_LIMIT, ip)) || (starts && !(await allowed(env.DOWNLOAD_LIMIT, ip)))) {
-    return new Response('Too many downloads from your network. Please wait a minute and try again.\n', {
-      status: 429,
-      headers: { 'retry-after': '60', 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' },
-    });
-  }
-  const response = await fetch(request);
-  if (request.method === 'GET' && starts && (response.status === 200 || response.status === 206) && env.DB) {
-    ctx.waitUntil(recordDownload(env, item, ip, request.cf && request.cf.country, now).catch((error) => {
-      console.error('download not recorded', error && error.message);
-    }));
-  }
-  const headers = new Headers(response.headers);
-  headers.set('x-content-type-options', 'nosniff');
-  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
+  const post = file && PART_FIRST_POST[Number(file[1])];
+  if (!post) return home;
+  return `${home}/${post}${file[2] ? '/en' : ''}`;
 }
 
 // Stripe signs each event: header "t=<unix>,v1=<hex HMAC-SHA256 of `${t}.${body}`>".
@@ -118,21 +111,22 @@ export async function verifyStripe(body, header, secret, now) {
   return false;
 }
 
-// Records a paid checkout from one of the handbook's support links. The site adds
-// client_reference_id "<slug>__pNN__<lang>" so a payment says which part it came with.
+// Records a paid checkout from one of the handbook's support links. The site adds a
+// client_reference_id (see REFERENCE) so a payment says which post and language it came with.
 export function paymentFrom(event, handbookLinks) {
   if (!event || !['checkout.session.completed', 'checkout.session.async_payment_succeeded'].includes(event.type)) return null;
   const session = event.data && event.data.object;
   if (!session || session.payment_status !== 'paid') return null;
   const fromHandbook = (session.metadata && session.metadata.source === 'handbook') || handbookLinks.includes(session.payment_link);
   if (!fromHandbook) return null;
-  const reference = REFERENCE.exec(session.client_reference_id || '');
+  const reference = parseReference(session.client_reference_id);
   return {
     session: session.id,
     at: new Date((session.created || event.created) * 1000).toISOString(),
-    handbook: reference ? reference[1] : 'ai-engineer',
-    part: reference ? Number(reference[2]) : null,
-    lang: reference ? reference[3] : null,
+    handbook: reference ? reference.slug : 'ai-engineer',
+    part: reference ? reference.part : null,
+    topic: reference ? reference.topic : null,
+    lang: reference ? reference.lang : null,
     amount: session.amount_total || 0,
     currency: (session.currency || '').toUpperCase(),
     paymentLink: session.payment_link || null,
@@ -140,14 +134,14 @@ export function paymentFrom(event, handbookLinks) {
   };
 }
 
-// A reader's "Customise" request: { amount: whole HK$, reference: "<slug>__pNN__<lang>" }, or null.
+// A reader's "Customise" request: { amount: whole HK$, reference (see REFERENCE) }, or null.
 export function checkoutRequest(body) {
   if (!body || typeof body !== 'object') return null;
   const { amount, reference } = body;
   if (!Number.isInteger(amount) || amount < SUPPORT_MIN || amount > SUPPORT_MAX) return null;
-  const match = REFERENCE.exec(typeof reference === 'string' ? reference : '');
-  if (!match || !Object.values(HANDBOOKS).includes(match[1])) return null;
-  return { amount, reference, slug: match[1] };
+  const parsed = parseReference(reference);
+  if (!parsed) return null;
+  return { amount, reference, slug: parsed.slug };
 }
 
 // The form fields for Stripe's POST /v1/checkout/sessions. Payment Links cannot take an amount
@@ -171,7 +165,7 @@ export function checkoutSessionFields({ amount, reference, slug }, product) {
     'payment_intent_data[description]': 'AI Engineer Handbook optional support (one-off, own amount)',
     'payment_intent_data[statement_descriptor_suffix]': 'HANDBOOK',
     'payment_intent_data[metadata][source]': 'handbook',
-    'custom_text[submit][message]': 'Optional one-off contribution. The handbook is free to download whether or not you pay.',
+    'custom_text[submit][message]': 'Optional one-off contribution. The handbook is free to read whether or not you pay.',
   };
 }
 
@@ -187,7 +181,7 @@ const isStripeCheckout = (url) => {
 
 async function checkout(request, env) {
   if (!env.STRIPE_SECRET_KEY || !env.HANDBOOK_SUPPORT_PRODUCT) {
-    return json({ error: 'Checkout is not available right now. The download is still free.' }, 503);
+    return json({ error: 'Checkout is not available right now. The handbook is still free to read.' }, 503);
   }
   if (!(await allowed(env.CHECKOUT_LIMIT, request.headers.get('cf-connecting-ip') || 'unknown'))) {
     return json({ error: 'Too many attempts. Please wait a minute and try again.' }, 429);
@@ -225,23 +219,23 @@ async function stripeWebhook(request, env, now) {
   const payment = paymentFrom(JSON.parse(body), links);
   if (payment) {
     await env.DB.prepare(
-      `INSERT OR IGNORE INTO payments (session_id, at, handbook, part, lang, amount, currency, payment_link, livemode)
-       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)`,
-    ).bind(payment.session, payment.at, payment.handbook, payment.part, payment.lang, payment.amount,
+      `INSERT OR IGNORE INTO payments (session_id, at, handbook, part, topic, lang, amount, currency, payment_link, livemode)
+       VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)`,
+    ).bind(payment.session, payment.at, payment.handbook, payment.part, payment.topic, payment.lang, payment.amount,
       payment.currency, payment.paymentLink, payment.livemode).run();
   }
   return json({ received: true, recorded: Boolean(payment) });
 }
 
 export default {
-  async fetch(request, env, ctx) {
+  async fetch(request, env) {
     const url = new URL(request.url);
     const now = Date.now();
     if (url.pathname === '/api/handbook/checkout' && request.method === 'POST') return checkout(request, env);
     if (url.pathname === '/api/handbook/stripe-webhook' && request.method === 'POST') return stripeWebhook(request, env, now);
     if (url.pathname.startsWith('/api/handbook/')) return json({ error: 'Not found' }, 404);
-    const item = parseDownload(url.pathname);
-    if (item && (request.method === 'GET' || request.method === 'HEAD')) return download(request, env, ctx, item, now);
+    const moved = redirectFor(url.pathname);
+    if (moved) return new Response(null, { status: 301, headers: { location: moved, 'cache-control': REDIRECT_CACHE } });
     return fetch(request);
   },
 };
