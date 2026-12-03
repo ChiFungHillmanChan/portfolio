@@ -93,6 +93,8 @@ export function pageFor(template, page) {
   const managed = new RegExp(`<meta\\b[^>]*\\b(?:name|property)="(?:${MANAGED_META.join('|')})"[^>]*>`, 'g');
   let html = template
     .replace(managed, () => '')
+    // "You need to enable JavaScript" would be indexed as the page's text; the article is there.
+    .replace(/<noscript>[\s\S]*?<\/noscript>/g, () => '')
     .replace(/<link\b[^>]*\brel="(?:canonical|alternate)"[^>]*>/g, () => '');
 
   if (!/<html\b[^>]*>/.test(html)) throw new Error('template has no <html> element');
@@ -109,7 +111,8 @@ export function pageFor(template, page) {
   const article = page.type === 'article'
     ? `<article lang="${escapeHtml(page.lang)}"><h1>${escapeHtml(page.heading)}</h1>${page.bodyHtml}</article>`
     : page.bodyHtml;
-  return html.replace(root, () => `<div id="root"><main>${article}</main></div>`);
+  // class="prerendered": public/index.html hides it when JavaScript runs, until React replaces it.
+  return html.replace(root, () => `<div id="root"><main class="prerendered">${article}</main></div>`);
 }
 
 function homeBody(book, home) {

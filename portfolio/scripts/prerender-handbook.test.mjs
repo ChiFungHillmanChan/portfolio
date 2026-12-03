@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, existsSync, symlinkSync, writeFileSync, rmSy
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { JSDOM } from 'jsdom';
 import { pageFor, plan, homeMetadata, writePrerender } from './prerender-handbook.mjs';
 import { postTitle } from '../src/data/handbookTitles.mjs';
 
@@ -51,7 +52,7 @@ test('the 3.1 English page carries its own preview tags and article text', () =>
   assert.equal(attr(html, 'hreflang="x-default"'), 'https://hillmanchan.com/handbook/ai-engineer/function-calling-and-tool-use');
 
   const root = html.slice(html.indexOf('<div id="root">'), html.indexOf('</main>'));
-  assert.match(root, /<article lang="en"><h1>3\.1 Function Calling and Tool Use<\/h1>/);
+  assert.match(root, /^<div id="root"><main class="prerendered"><article lang="en"><h1>3\.1 Function Calling and Tool Use<\/h1>/);
   assert.match(root, /<span>Concept<\/span>/, 'the fragment\'s first heading is inside #root');
 });
 
@@ -158,4 +159,35 @@ test('writePrerender writes every page and a manifest of S3 key to file', () => 
   } finally {
     rmSync(buildDir, { recursive: true, force: true });
   }
+});
+
+test('the "enable JavaScript" notice is left out, so bots do not index it', () => {
+  assert.match(template, /<noscript>/, 'the template still has it for the plain SPA');
+  for (const key of ['handbook/ai-engineer', 'handbook/ai-engineer/function-calling-and-tool-use/en']) {
+    const html = pageFor(template, entryFor(key).page);
+    assert.doesNotMatch(html, /noscript|enable JavaScript/i, key);
+  }
+});
+
+// The static article is for readers that do not run JavaScript. With JavaScript the page shows
+// nothing until React renders, as on every other page, instead of the article flashing first.
+test('with JavaScript the prerendered article is hidden; React\'s own <main> is not', () => {
+  const html = pageFor(template, entryFor('handbook/ai-engineer/function-calling-and-tool-use/en').page);
+  const prerendered = (dom) => dom.window.document.querySelector('#root > main.prerendered');
+
+  const withJs = new JSDOM(html, { runScripts: 'dangerously' });
+  assert.ok(withJs.window.document.documentElement.classList.contains('js'));
+  assert.equal(withJs.window.getComputedStyle(prerendered(withJs)).display, 'none');
+  const app = withJs.window.document.createElement('main');
+  withJs.window.document.getElementById('root').replaceChildren(app);
+  assert.notEqual(withJs.window.getComputedStyle(app).display, 'none', 'the app\'s <main> under #root stays visible');
+
+  const withoutJs = new JSDOM(html);
+  assert.equal(withoutJs.window.document.documentElement.classList.contains('js'), false);
+  assert.notEqual(withoutJs.window.getComputedStyle(prerendered(withoutJs)).display, 'none');
+});
+
+test('the home metadata entry in Seo.js says the prerender parses it', () => {
+  const at = seoSource.indexOf("'/handbook/ai-engineer': {");
+  assert.match(seoSource.slice(Math.max(0, at - 400), at), /prerender-handbook/);
 });

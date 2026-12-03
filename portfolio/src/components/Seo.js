@@ -58,6 +58,8 @@ const PAGE_METADATA = {
     title: 'Handbooks | Hillman Chan',
     description: 'Study guides by Hillman Chan to read online, starting with the free AI 軟件工程師完整學習手冊.',
   },
+  // scripts/prerender-handbook.mjs (postbuild) parses this entry for the static handbook home
+  // page: keep it as a single-quoted title, then a single-quoted description.
   '/handbook/ai-engineer': {
     title: 'AI Engineer Handbook (free) | Hillman Chan',
     description: 'The AI 軟件工程師完整學習手冊, a free handbook in Traditional Chinese and English on software fundamentals, LLMs, RAG, agents, AI ops and evaluation, safety, ML fundamentals, building projects and interviews, with project ideas and an appendix. Read it online, one topic at a time.',
