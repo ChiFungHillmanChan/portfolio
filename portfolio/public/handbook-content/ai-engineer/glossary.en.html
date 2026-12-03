@@ -1,0 +1,1411 @@
+<h3 id="how-to-use" class="sub concept"><span>How to Use</span></h3>
+<p>The tables below group the book's technical terms by Part and give a one-sentence definition of each. When you meet an unfamiliar term in the main text, look it up here first, then go back to the topic. The For Beginners section of each topic also has key terms for that topic, explained in more detail; this glossary is for looking terms up across topics.</p>
+<h3 id="software-basics" class="sub concept"><span>Software Basics</span></h3>
+<table>
+<thead>
+<tr>
+<th>Term</th>
+<th>Definition</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Type hints</td>
+<td>Annotations in Python code that state the types of variables and functions, which makes code easier to read and helps IDEs and AI coding tools be more accurate.</td>
+</tr>
+<tr>
+<td>Pydantic</td>
+<td>A library that defines data structures as Python classes and validates data against them automatically; often used to check LLM output.</td>
+</tr>
+<tr>
+<td>async / await</td>
+<td>Python's asynchronous syntax, which lets a program do other work while it waits on I/O such as an LLM call.</td>
+</tr>
+<tr>
+<td>Generator</td>
+<td>A function that produces results one at a time with <code>yield</code>; the basis of streaming.</td>
+</tr>
+<tr>
+<td>Big-O</td>
+<td>Notation for how an algorithm's time or space needs grow with the size of the input.</td>
+</tr>
+<tr>
+<td>Heap</td>
+<td>A structure that gives fast access to the largest or smallest element; often used for top-k problems.</td>
+</tr>
+<tr>
+<td>Idempotency</td>
+<td>The property that running the same operation several times gives the same result as running it once; a precondition for safe retries.</td>
+</tr>
+<tr>
+<td>Rate limiting</td>
+<td>Capping the number of requests per user or per time window to protect the system and control cost.</td>
+</tr>
+<tr>
+<td>Message queue</td>
+<td>A queue that hands work to workers to process in the background; suited to long-running tasks.</td>
+</tr>
+<tr>
+<td>LLM gateway</td>
+<td>A layer between the application and the LLM providers that handles routing, retry, fallback and cost tracking in one place.</td>
+</tr>
+<tr>
+<td>Trunk-based development</td>
+<td>A Git workflow in which short-lived branches are merged back into main frequently.</td>
+</tr>
+<tr>
+<td>Conventional Commits</td>
+<td>A convention for commit message format, such as <code>feat:</code> and <code>fix:</code>.</td>
+</tr>
+<tr>
+<td>Interpreter</td>
+<td>The program that reads and runs Python code; it is what starts when you type <code>python</code> or <code>uv run</code>.</td>
+</tr>
+<tr>
+<td>Variable</td>
+<td>A name bound to a value, which you can then use to get that value.</td>
+</tr>
+<tr>
+<td>Mutable / immutable</td>
+<td>Types that can be changed in place after they are created (list, dict, set), and types that cannot (int, str, tuple).</td>
+</tr>
+<tr>
+<td>Exception</td>
+<td>An error raised while a program runs; if it is not handled, the program stops and prints a traceback.</td>
+</tr>
+<tr>
+<td>Traceback</td>
+<td>The error report Python prints when a program fails, listing the file, line number and cause; read it from the last line up.</td>
+</tr>
+<tr>
+<td>Environment variable</td>
+<td>A name and value set outside the program and passed to it by the operating system; secrets such as API keys are passed in this way.</td>
+</tr>
+<tr>
+<td>Decorator</td>
+<td>A function that wraps another function to add behaviour, written as <code>@name</code> above the function.</td>
+</tr>
+<tr>
+<td>Context manager</td>
+<td>An object used with <code>with</code> that guarantees resources such as files and connections are released after use.</td>
+</tr>
+<tr>
+<td>Client / server</td>
+<td>The client is the side that sends requests; the server is the side that keeps running and responds to them.</td>
+</tr>
+<tr>
+<td>HTTP method</td>
+<td>The verb that states the kind of operation, such as <code>GET</code> (read), <code>POST</code> (create data or trigger an action) and <code>DELETE</code> (delete).</td>
+</tr>
+<tr>
+<td>Status code</td>
+<td>The three-digit number in a response that reports the outcome: 2xx is success, 4xx a client error, 5xx a server error.</td>
+</tr>
+<tr>
+<td>Endpoint</td>
+<td>One function an API offers, identified by method plus URL path, such as <code>POST /tickets</code>.</td>
+</tr>
+<tr>
+<td>Header</td>
+<td>"Name: value" data attached to a request or response, used to pass identity, format and similar information.</td>
+</tr>
+<tr>
+<td>JSON</td>
+<td>A common text format for structured data; nearly all Web APIs use it for the body of requests and responses.</td>
+</tr>
+<tr>
+<td>Stateless</td>
+<td>The server keeps no data from earlier requests, so each request must carry everything it needs; LLM APIs work this way too.</td>
+</tr>
+<tr>
+<td>FastAPI</td>
+<td>A Python web framework that validates requests automatically from type hints and Pydantic models and generates interactive documentation.</td>
+</tr>
+<tr>
+<td>Middleware</td>
+<td>A layer of code that runs before a request reaches the business logic; often used for authentication, logging and rate limiting.</td>
+</tr>
+<tr>
+<td>LRU</td>
+<td>(Least recently used) A cache policy that evicts the item unused for the longest time when the cache is full.</td>
+</tr>
+<tr>
+<td>TTL</td>
+<td>(Time to live) How long a cache entry stays valid; after it expires the data must be fetched again.</td>
+</tr>
+<tr>
+<td>Idempotency key</td>
+<td>A unique ID sent with a write request so that a repeated request runs only once.</td>
+</tr>
+<tr>
+<td>Dead-letter queue</td>
+<td>A queue that holds jobs that still fail after several attempts, for a person to review.</td>
+</tr>
+<tr>
+<td>Upsert</td>
+<td>A write that updates the record if it already exists and inserts it if not, so repeated runs give the same result.</td>
+</tr>
+<tr>
+<td>Virtual environment</td>
+<td>A set of libraries for one project, isolated from other projects; <code>uv</code> creates it automatically (the <code>.venv</code> folder).</td>
+</tr>
+<tr>
+<td>f-string</td>
+<td>A string with <code>f</code> before the opening quote, in which expressions inside <code>{}</code> are replaced by their values; often used to build prompts.</td>
+</tr>
+<tr>
+<td>Coroutine / event loop</td>
+<td>A pausable task created by an <code>async def</code> function, and the scheduler that runs these tasks in turn.</td>
+</tr>
+<tr>
+<td>Topological sort</td>
+<td>Putting tasks that depend on each other into a valid run order, such as the steps of a workflow.</td>
+</tr>
+<tr>
+<td>Polling / webhook</td>
+<td>The client checks at intervals whether a job has finished, or the server calls a URL the client supplied once the job finishes.</td>
+</tr>
+<tr>
+<td>Staging area</td>
+<td>The area in Git that holds the changes the next commit will include; you add to it with <code>git add</code>.</td>
+</tr>
+<tr>
+<td>Pull request</td>
+<td>A request to merge one branch's changes into another branch; it is where code review happens.</td>
+</tr>
+<tr>
+<td>OpenAPI</td>
+<td>A standard specification that describes an API's endpoints, inputs and outputs; FastAPI generates it automatically.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="llms-and-rag" class="sub concept"><span>LLMs and RAG</span></h3>
+<table>
+<thead>
+<tr>
+<th>Term</th>
+<th>Definition</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Token</td>
+<td>The unit of text a model processes; billing and context limits are counted in tokens, and one Chinese character is usually 1 to 2 tokens.</td>
+</tr>
+<tr>
+<td>Context window</td>
+<td>The maximum number of tokens a model can handle at once, counting both input and output.</td>
+</tr>
+<tr>
+<td>Transformer</td>
+<td>The neural network architecture used by modern LLMs, which uses attention to compute the relationships between tokens.</td>
+</tr>
+<tr>
+<td>Attention</td>
+<td>The computation that lets each token draw on the other tokens according to how relevant they are.</td>
+</tr>
+<tr>
+<td>Temperature</td>
+<td>A sampling parameter that controls how random the output is. Claude's newer models (Opus 4.7 and later Opus models, Fable, and the 5.x Sonnet and Haiku models) do not accept a custom value, and from API version 2026-10-21 every Claude model rejects these parameters; some other providers' reasoning models do not accept one either. Adjust the output with the prompt and effort instead.</td>
+</tr>
+<tr>
+<td>Reasoning model</td>
+<td>A model that thinks internally before it answers; more accurate on multi-step reasoning, but slower and more expensive.</td>
+</tr>
+<tr>
+<td>Hallucination</td>
+<td>A model confidently giving content that is unsupported or wrong.</td>
+</tr>
+<tr>
+<td>Knowledge cutoff</td>
+<td>The date the model's training data ends; the model does not know about anything after it.</td>
+</tr>
+<tr>
+<td>System prompt</td>
+<td>Instructions placed at the start of a conversation to define the role, rules and output format.</td>
+</tr>
+<tr>
+<td>Few-shot examples</td>
+<td>A few demonstration examples in the prompt, used to control the format and style of the output.</td>
+</tr>
+<tr>
+<td>Chain-of-thought</td>
+<td>A prompting technique that asks the model to reason step by step before giving the answer.</td>
+</tr>
+<tr>
+<td>Prompt chaining</td>
+<td>Splitting a large task into several prompts that run in sequence, each of which can be tested on its own.</td>
+</tr>
+<tr>
+<td>Streaming</td>
+<td>Returning the response token by token so the user sees output sooner.</td>
+</tr>
+<tr>
+<td>Prompt caching</td>
+<td>Caching a long prefix that repeats across requests, to cut cost and latency.</td>
+</tr>
+<tr>
+<td>Batch API</td>
+<td>An interface for processing requests in bulk rather than in real time, usually at about half price.</td>
+</tr>
+<tr>
+<td>Model routing</td>
+<td>Sending requests to models of different sizes according to how hard the task is, to save cost.</td>
+</tr>
+<tr>
+<td>Multimodal</td>
+<td>Able to handle input other than text, such as images, PDFs and audio.</td>
+</tr>
+<tr>
+<td>Embedding</td>
+<td>A list of numbers that represents a piece of text, so that texts with similar meaning lie close together in vector space.</td>
+</tr>
+<tr>
+<td>Cosine similarity</td>
+<td>A measure of similarity based on the angle between two vectors; the most widely used similarity measure.</td>
+</tr>
+<tr>
+<td>Matryoshka</td>
+<td>An embedding training method that lets vectors be truncated to fewer dimensions, trading a little accuracy for less storage.</td>
+</tr>
+<tr>
+<td>Vector database</td>
+<td>A database that stores embeddings and supports similarity search.</td>
+</tr>
+<tr>
+<td>ANN</td>
+<td>(Approximate nearest neighbour search) Vector search that trades a little accuracy for speed by not comparing against every vector.</td>
+</tr>
+<tr>
+<td>HNSW</td>
+<td>The most widely used ANN index; it uses a multi-layer graph and balances speed and accuracy well, but uses more memory.</td>
+</tr>
+<tr>
+<td>BM25</td>
+<td>A traditional ranking algorithm for keyword search, good at exact terms such as product codes and names.</td>
+</tr>
+<tr>
+<td>Hybrid search</td>
+<td>Running vector search and keyword search together and merging the two sets of results.</td>
+</tr>
+<tr>
+<td>RRF</td>
+<td>(Reciprocal Rank Fusion) A method that merges results according to their rank in each search method.</td>
+</tr>
+<tr>
+<td>RAG</td>
+<td>(Retrieval-augmented generation) Searching for relevant material first, then having the model answer from that material.</td>
+</tr>
+<tr>
+<td>Grounding</td>
+<td>Requiring the model to answer only from the material provided, without adding anything of its own.</td>
+</tr>
+<tr>
+<td>Chunking</td>
+<td>Splitting documents into smaller passages for embedding and search.</td>
+</tr>
+<tr>
+<td>Metadata filtering</td>
+<td>Narrowing the search by attributes such as date, department or permissions.</td>
+</tr>
+<tr>
+<td>Contextual enrichment</td>
+<td>Adding the document title, section path or a one-sentence context note to the front of a chunk to improve retrieval accuracy.</td>
+</tr>
+<tr>
+<td>Reranking</td>
+<td>Re-ordering the initial search results with a more accurate but slower model.</td>
+</tr>
+<tr>
+<td>Query rewriting</td>
+<td>Rewriting the user's question as a standalone, clear search query.</td>
+</tr>
+<tr>
+<td>HyDE</td>
+<td>A technique in which an LLM first writes a hypothetical answer and that answer is then used for the search.</td>
+</tr>
+<tr>
+<td>GraphRAG</td>
+<td>A RAG approach that builds a knowledge graph of entities and relationships; suited to linking across documents and to global summaries, but costly to build.</td>
+</tr>
+<tr>
+<td>Fine-tuning</td>
+<td>Training a model further on extra data to change its behaviour, format or style.</td>
+</tr>
+<tr>
+<td>Tokenizer</td>
+<td>The tool that splits text into tokens and maps each token to an ID; tokenizers differ between models, so token counts differ too.</td>
+</tr>
+<tr>
+<td>Sampling</td>
+<td>The step that draws the next token from a probability distribution; it is why LLM output varies.</td>
+</tr>
+<tr>
+<td>top_p</td>
+<td>A sampling parameter that samples only from the highest-probability tokens whose cumulative probability reaches p; on Claude the same restrictions apply as for temperature.</td>
+</tr>
+<tr>
+<td>Zero-shot</td>
+<td>A prompt with no demonstration examples, only a written description of the task.</td>
+</tr>
+<tr>
+<td>stop_reason</td>
+<td>The response field that says why the model stopped, such as <code>end_turn</code> (finished answering), <code>max_tokens</code> (reached the limit) or <code>tool_use</code> (waiting for a tool result).</td>
+</tr>
+<tr>
+<td>Exponential backoff</td>
+<td>Doubling the wait before each retry; adding a random delay (jitter) stops many clients retrying at the same moment.</td>
+</tr>
+<tr>
+<td>Thinking token</td>
+<td>Also called a reasoning token; a token the model spends on reasoning before the final answer, billed as an output token.</td>
+</tr>
+<tr>
+<td>Adaptive thinking</td>
+<td>A setting in which the model decides whether to think and how much, with the developer giving only a level as guidance.</td>
+</tr>
+<tr>
+<td>Effort</td>
+<td>A level the developer gives the model to say how many tokens it is willing to spend on a response, including how deeply it thinks.</td>
+</tr>
+<tr>
+<td>Thinking summary</td>
+<td>A summary of the model's thinking returned by the API, condensed from the raw reasoning rather than the original text; programs should not parse it.</td>
+</tr>
+<tr>
+<td>Context rot</td>
+<td>The effect that the longer the context, the harder it is for the model to find and use the information in it accurately.</td>
+</tr>
+<tr>
+<td>Just-in-time retrieval</td>
+<td>Keeping only references such as file paths or IDs in the context and loading the data with a tool when it is needed.</td>
+</tr>
+<tr>
+<td>Vision model</td>
+<td>Also called a VLM; an LLM that accepts images as input.</td>
+</tr>
+<tr>
+<td>Visual token</td>
+<td>A token produced from a small square (patch) of an image; like a text token, it takes up context and is billed.</td>
+</tr>
+<tr>
+<td>OCR</td>
+<td>(Optical character recognition) Turning the text in an image into text that can be searched and copied.</td>
+</tr>
+<tr>
+<td>Base64</td>
+<td>A way of encoding binary data as plain text, so that an image can be placed in a JSON request.</td>
+</tr>
+<tr>
+<td>STT / TTS</td>
+<td>Speech-to-text turns speech into text (also called ASR); text-to-speech turns text into speech.</td>
+</tr>
+<tr>
+<td>Speech-to-speech model</td>
+<td>A model that takes speech in and gives speech out without converting it to text in between, which lowers latency.</td>
+</tr>
+<tr>
+<td>Barge-in</td>
+<td>The user interrupting a voice agent while it is speaking; the system must stop playback at once and listen.</td>
+</tr>
+<tr>
+<td>WER / CER</td>
+<td>Speech recognition error rates counted by word and by character respectively; Chinese usually uses CER.</td>
+</tr>
+<tr>
+<td>Dot product</td>
+<td>The sum of the products of two vectors' numbers at each position; when both vectors have length 1, it equals cosine similarity.</td>
+</tr>
+<tr>
+<td>Normalise</td>
+<td>Scaling a vector to length 1 without changing its direction.</td>
+</tr>
+<tr>
+<td>Top-k</td>
+<td>Taking only the k highest-scoring results.</td>
+</tr>
+<tr>
+<td>Brute force</td>
+<td>Search that compares against every vector; the results are the most accurate, but it is too slow for large amounts of data.</td>
+</tr>
+<tr>
+<td>Pre-filter / post-filter</td>
+<td>Filtering by metadata before the vector search, or searching first and filtering afterwards; the second can leave fewer than k results.</td>
+</tr>
+<tr>
+<td>Overlap</td>
+<td>The part shared by two adjacent chunks, used so that sentences are not cut off at the split point.</td>
+</tr>
+<tr>
+<td>Bi-encoder / cross-encoder</td>
+<td>Encoding the query and documents separately (fast, used for first-stage search), or feeding them in together and scoring directly (more accurate, used for reranking).</td>
+</tr>
+<tr>
+<td>NFKC</td>
+<td>A Unicode normalisation form that turns full-width letters and digits into half-width ones, so different spellings of the same content match.</td>
+</tr>
+<tr>
+<td>Bigram</td>
+<td>A fragment of two consecutive characters, which can serve as a simple way to split Chinese text for keyword search.</td>
+</tr>
+<tr>
+<td>Code-switching</td>
+<td>Mixing two languages within one sentence, such as Chinese and English.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="agents" class="sub concept"><span>Agents</span></h3>
+<table>
+<thead>
+<tr>
+<th>Term</th>
+<th>Definition</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Tool use</td>
+<td>Also called function calling; the model returns a tool name and arguments, your code runs the tool, and the result goes back to the model.</td>
+</tr>
+<tr>
+<td>Parallel tool calls</td>
+<td>The model asks for several tools in the same turn, and you can run them in parallel.</td>
+</tr>
+<tr>
+<td>Structured outputs</td>
+<td>A feature that guarantees the model's output matches a given schema.</td>
+</tr>
+<tr>
+<td>Constrained decoding</td>
+<td>Restricting which tokens can be chosen during generation so that the output is guaranteed to match the schema.</td>
+</tr>
+<tr>
+<td>Instructor</td>
+<td>A library that wraps each provider and returns Pydantic objects directly, retrying automatically when validation fails. For Anthropic it forces a tool call by default, which newer Claude models do not accept, so this book demonstrates native structured outputs instead (see 3.2).</td>
+</tr>
+<tr>
+<td>Agent</td>
+<td>A system in which the model decides its next action and calls tools in a loop until the task is done.</td>
+</tr>
+<tr>
+<td>Workflow</td>
+<td>An LLM process whose steps and order are fixed in code in advance; more stable and easier to test than an agent.</td>
+</tr>
+<tr>
+<td>ReAct</td>
+<td>An agent pattern that alternates reasoning (Reason) and action (Act).</td>
+</tr>
+<tr>
+<td>Human-in-the-loop</td>
+<td>Pausing at high-risk steps and waiting for a person to approve before continuing.</td>
+</tr>
+<tr>
+<td>Routing</td>
+<td>Classifying the input first, then passing it to the matching prompt or model.</td>
+</tr>
+<tr>
+<td>Orchestrator-workers</td>
+<td>One LLM splits the task dynamically, hands the parts to several workers, then combines the results.</td>
+</tr>
+<tr>
+<td>Evaluator-optimiser</td>
+<td>One LLM generates and another scores the output and gives feedback, in a loop of improvement.</td>
+</tr>
+<tr>
+<td>Plan-and-execute</td>
+<td>Making a complete plan first, then carrying it out step by step, with the option to re-plan midway.</td>
+</tr>
+<tr>
+<td>Reflection</td>
+<td>A pattern in which the model reviews and revises its own output after finishing.</td>
+</tr>
+<tr>
+<td>LangGraph</td>
+<td>A framework that orchestrates agent flows as a graph (state, nodes, edges).</td>
+</tr>
+<tr>
+<td>State</td>
+<td>The data shared and updated across the nodes of a graph.</td>
+</tr>
+<tr>
+<td>Checkpointing</td>
+<td>Saving the state automatically at every step, so that work can resume after an interruption and pause for human approval.</td>
+</tr>
+<tr>
+<td>Multi-agent</td>
+<td>An architecture in which several agents, each with its own role, work together on a task.</td>
+</tr>
+<tr>
+<td>Supervisor</td>
+<td>Also called an orchestrator; the agent that assigns work and combines the results.</td>
+</tr>
+<tr>
+<td>Handoff</td>
+<td>One agent passing the conversation and control to another agent.</td>
+</tr>
+<tr>
+<td>Short-term memory</td>
+<td>The context of the current conversation, that is, the messages list.</td>
+</tr>
+<tr>
+<td>Long-term memory</td>
+<td>Memory kept across sessions, such as user preferences and past decisions.</td>
+</tr>
+<tr>
+<td>Context compaction</td>
+<td>Summarising older content automatically when the context nears its limit, so that work can continue.</td>
+</tr>
+<tr>
+<td>Context engineering</td>
+<td>Designing and managing what goes into the context, so that the model sees the right information at every step.</td>
+</tr>
+<tr>
+<td>Agentic RAG</td>
+<td>RAG in which an agent decides whether to search, what to search for and how many times.</td>
+</tr>
+<tr>
+<td>MCP</td>
+<td>(Model Context Protocol) An open protocol for connecting AI applications to external tools and data.</td>
+</tr>
+<tr>
+<td>A2A</td>
+<td>(Agent2Agent) An open protocol that lets different agents discover and communicate with each other.</td>
+</tr>
+<tr>
+<td>Agent Skills</td>
+<td>An open standard for teaching agents how to do things through folders that contain a <code>SKILL.md</code>.</td>
+</tr>
+<tr>
+<td>Content block</td>
+<td>The unit a message's content is made of; common types are text, thinking, tool_use and tool_result, and text should be read by type, not by position.</td>
+</tr>
+<tr>
+<td>Gate</td>
+<td>A check in code between two steps; the flow continues only if it passes.</td>
+</tr>
+<tr>
+<td>Reducer</td>
+<td>A LangGraph function that specifies how a new value is merged into the existing state.</td>
+</tr>
+<tr>
+<td>thread_id</td>
+<td>The identifier a checkpointer uses to tell different conversations or tasks apart.</td>
+</tr>
+<tr>
+<td>Durable execution</td>
+<td>Progress is persisted, so that after a process restarts it can continue from where it stopped.</td>
+</tr>
+<tr>
+<td>Triage</td>
+<td>Working out the category of a request first, then passing it to the agent responsible.</td>
+</tr>
+<tr>
+<td>Swarm</td>
+<td>An organisation in which agents pass work to each other through handoffs, with no central controller.</td>
+</tr>
+<tr>
+<td>Blackboard</td>
+<td>A shared workspace that every agent can read and write.</td>
+</tr>
+<tr>
+<td>Sub-agent</td>
+<td>A delegated agent with its own context window that returns only a condensed result when it finishes.</td>
+</tr>
+<tr>
+<td>Multi-hop</td>
+<td>A question that needs several retrievals in a row, each using the result of the one before.</td>
+</tr>
+<tr>
+<td>Source routing</td>
+<td>Choosing the data source according to the nature of the question.</td>
+</tr>
+<tr>
+<td>stdio / Streamable HTTP</td>
+<td>The two MCP transports: a local subprocess, and remote HTTP.</td>
+</tr>
+<tr>
+<td>Elicitation</td>
+<td>An MCP server asking the user for information, through the host, partway through execution.</td>
+</tr>
+<tr>
+<td>MCP Inspector</td>
+<td>The official tool for testing MCP servers.</td>
+</tr>
+<tr>
+<td>Coding agent</td>
+<td>An agent whose tools are reading files, editing files and running commands.</td>
+</tr>
+<tr>
+<td>Harness</td>
+<td>The program layer around the model that handles the agent loop, tools, permissions and context management.</td>
+</tr>
+<tr>
+<td>Project instruction file</td>
+<td>A file in the repo written for agents to read, such as <code>CLAUDE.md</code> and <code>AGENTS.md</code>.</td>
+</tr>
+<tr>
+<td>Permission mode</td>
+<td>A setting that decides which actions an agent may take automatically and which need approval first.</td>
+</tr>
+<tr>
+<td>Sandbox</td>
+<td>An isolated environment enforced by the operating system or a container, which limits the files and network a program can reach.</td>
+</tr>
+<tr>
+<td>Allow-list</td>
+<td>Permitting only the items named on a list and refusing everything else.</td>
+</tr>
+<tr>
+<td>Headless mode</td>
+<td>Starting an agent from a command with no interactive interface; used in scripts and CI.</td>
+</tr>
+<tr>
+<td>Computer use</td>
+<td>The model outputs mouse and keyboard actions based on screenshots, and the application carries them out.</td>
+</tr>
+<tr>
+<td>Browser agent</td>
+<td>An agent built specifically to operate web pages, which can read the page structure directly.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="ops-and-eval" class="sub concept"><span>Ops and Eval</span></h3>
+<table>
+<thead>
+<tr>
+<th>Term</th>
+<th>Definition</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LLMOps</td>
+<td>The set of practices for taking an LLM application from development into production and keeping it running.</td>
+</tr>
+<tr>
+<td>Feature flag</td>
+<td>A switch that turns a new feature on or off for some users without redeploying.</td>
+</tr>
+<tr>
+<td>Inference engine</td>
+<td>Software that runs model inference, such as vLLM, SGLang and llama.cpp.</td>
+</tr>
+<tr>
+<td>vLLM</td>
+<td>The most popular high-throughput open-source serving engine, which offers an OpenAI-compatible API.</td>
+</tr>
+<tr>
+<td>Quantisation</td>
+<td>Lowering the precision of model weights to reduce memory use, at the cost of a slight drop in quality.</td>
+</tr>
+<tr>
+<td>KV cache</td>
+<td>Stored attention data that speeds up generation; it takes a lot of memory with long contexts.</td>
+</tr>
+<tr>
+<td>Continuous batching</td>
+<td>Merging different requests dynamically and processing them together, to raise throughput.</td>
+</tr>
+<tr>
+<td>TTFT</td>
+<td>(Time to first token) The time from sending a request to receiving the first token.</td>
+</tr>
+<tr>
+<td>Throughput</td>
+<td>The number of requests or tokens a system can handle per second.</td>
+</tr>
+<tr>
+<td>SSE</td>
+<td>(Server-Sent Events) A way for a server to push data one way to the browser; often used for streaming.</td>
+</tr>
+<tr>
+<td>Circuit breaker</td>
+<td>Pausing calls to a downstream service while it keeps failing, so that the problem does not spread.</td>
+</tr>
+<tr>
+<td>Fallback</td>
+<td>Switching automatically to a backup option when the main model or provider fails.</td>
+</tr>
+<tr>
+<td>Infrastructure as Code</td>
+<td>Defining and managing infrastructure in code, for example with Terraform.</td>
+</tr>
+<tr>
+<td>Observability</td>
+<td>Understanding what is happening inside a system through logs, metrics and traces.</td>
+</tr>
+<tr>
+<td>Tracing</td>
+<td>Recording every step a request goes through, including each LLM call, tool call and retrieval.</td>
+</tr>
+<tr>
+<td>OpenTelemetry</td>
+<td>The industry-standard tracing protocol, which now has semantic conventions specific to GenAI.</td>
+</tr>
+<tr>
+<td>Canary</td>
+<td>Sending a small share of traffic to a new version first, and widening it once it is confirmed to work.</td>
+</tr>
+<tr>
+<td>Shadow deployment</td>
+<td>A new version processes real traffic at the same time but its results are not returned; they are used only for comparison.</td>
+</tr>
+<tr>
+<td>Eval</td>
+<td>Measuring system quality with fixed test data and a fixed scoring method.</td>
+</tr>
+<tr>
+<td>Eval dataset</td>
+<td>A set of inputs with expected outputs or scoring criteria; also called a golden set.</td>
+</tr>
+<tr>
+<td>Error analysis</td>
+<td>Reviewing failed cases by hand and grouping them by error type, to decide what to fix first.</td>
+</tr>
+<tr>
+<td>Regression test</td>
+<td>A test that makes sure a problem that was fixed does not come back.</td>
+</tr>
+<tr>
+<td>LLM-as-a-judge</td>
+<td>Using an LLM to score another LLM's output; it must first be calibrated against human labels.</td>
+</tr>
+<tr>
+<td>Pairwise</td>
+<td>Comparing two outputs and picking the better one; usually more stable than scoring directly.</td>
+</tr>
+<tr>
+<td>Position bias</td>
+<td>A judge's tendency in pairwise comparison to favour one position.</td>
+</tr>
+<tr>
+<td>Recall@k</td>
+<td>For each question, the share of its correct documents that appear in the top k search results, averaged over all questions; the most important retrieval metric (see 4.8).</td>
+</tr>
+<tr>
+<td>Hit rate@k</td>
+<td>The share of questions with at least one correct document in the top k search results; equal to recall@k when each question has only one correct document (see 4.8).</td>
+</tr>
+<tr>
+<td>MRR</td>
+<td>(Mean Reciprocal Rank) A measure of retrieval quality based on the rank of the first correct result.</td>
+</tr>
+<tr>
+<td>NDCG</td>
+<td>A combined ranking metric that takes rank position into account.</td>
+</tr>
+<tr>
+<td>Faithfulness</td>
+<td>Also called groundedness; whether the answer goes beyond what the retrieved material supports.</td>
+</tr>
+<tr>
+<td>Trajectory</td>
+<td>The path an agent takes to complete a task, including the tools and steps it uses.</td>
+</tr>
+<tr>
+<td>pass^k</td>
+<td>The rate at which the same task succeeds k times in a row; used to measure agent reliability.</td>
+</tr>
+<tr>
+<td>Contamination</td>
+<td>Benchmark questions appearing in training data, which inflates scores.</td>
+</tr>
+<tr>
+<td>Production / staging / dev</td>
+<td>The live environment, the pre-release environment that simulates it, and the environment where developers test on their own.</td>
+</tr>
+<tr>
+<td>Rollback</td>
+<td>Restoring the system to the last version that worked.</td>
+</tr>
+<tr>
+<td>Deprecation</td>
+<td>A provider announcing that an old model will stop being served on a given date.</td>
+</tr>
+<tr>
+<td>OpenAI-compatible API</td>
+<td>An interface whose request and response formats match the OpenAI API, so that the same client code can connect to different servers.</td>
+</tr>
+<tr>
+<td>Image / container</td>
+<td>An image is a packaged program and its environment; a container is a running instance started from an image.</td>
+</tr>
+<tr>
+<td>Serverless</td>
+<td>You supply only functions; the platform starts them when a request arrives and charges by usage.</td>
+</tr>
+<tr>
+<td>Reverse proxy / load balancer</td>
+<td>An intermediary that forwards requests; a load balancer spreads requests across several containers.</td>
+</tr>
+<tr>
+<td>Span</td>
+<td>One step within a trace, such as one LLM call or one retrieval.</td>
+</tr>
+<tr>
+<td>PII redaction</td>
+<td>Replacing personal data with placeholders before it is written to logs.</td>
+</tr>
+<tr>
+<td>Mock</td>
+<td>A fake object that stands in for a real external service during tests and returns preset results.</td>
+</tr>
+<tr>
+<td>Smoke eval</td>
+<td>A small, fast eval set for catching obvious regressions within minutes.</td>
+</tr>
+<tr>
+<td>Exit code</td>
+<td>The number a program returns to the system when it ends, with 0 meaning success; CI uses it to decide whether a step passed.</td>
+</tr>
+<tr>
+<td>Blue-green deployment</td>
+<td>Keeping both the old and new environments, switching all traffic at once, and switching back to the old one if something goes wrong.</td>
+</tr>
+<tr>
+<td>Pass rate</td>
+<td>The share of all cases that pass.</td>
+</tr>
+<tr>
+<td>Holdout set</td>
+<td>An eval set you do not normally look at and use only for final validation, to avoid over-tuning to the eval set.</td>
+</tr>
+<tr>
+<td>Rubric</td>
+<td>Scoring criteria that state what counts as a pass and what counts as a fail.</td>
+</tr>
+<tr>
+<td>Calibration</td>
+<td>Checking how closely a judge agrees with human labels, and revising the judge prompt accordingly.</td>
+</tr>
+<tr>
+<td>Cohen's kappa</td>
+<td>The agreement between a judge and human judgement after removing the agreement expected by chance.</td>
+</tr>
+<tr>
+<td>Exact match</td>
+<td>A scoring method in which output counts as correct only if it is identical to the reference answer.</td>
+</tr>
+<tr>
+<td>Precision@k</td>
+<td>The share of the top k search results that are actually relevant.</td>
+</tr>
+<tr>
+<td>Outcome</td>
+<td>The state of the environment when an agent task ends, that is, whether the task was really completed.</td>
+</tr>
+<tr>
+<td>pass@k</td>
+<td>The rate at which at least one of k attempts at the same task succeeds.</td>
+</tr>
+<tr>
+<td>Saturation</td>
+<td>Top models scoring close to full marks on a benchmark, so that it can no longer tell models apart.</td>
+</tr>
+<tr>
+<td>Confidence interval</td>
+<td>The range within which a measured score may differ from the true value, because the number of cases is limited.</td>
+</tr>
+<tr>
+<td>JSONL</td>
+<td>Also called JSON Lines; a text file with one JSON object per line, often used for eval sets, logs and training data.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="safety" class="sub concept"><span>Safety</span></h3>
+<table>
+<thead>
+<tr>
+<th>Term</th>
+<th>Definition</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Prompt injection</td>
+<td>An attacker mixes instructions into content the model will read, so that the model goes against its original instructions.</td>
+</tr>
+<tr>
+<td>Indirect prompt injection</td>
+<td>Malicious instructions hidden in documents, web pages or tool results rather than typed in by the user.</td>
+</tr>
+<tr>
+<td>Jailbreak</td>
+<td>Using a specially crafted prompt to get around a model's safety limits.</td>
+</tr>
+<tr>
+<td>Excessive agency</td>
+<td>An agent having more permissions or autonomy than the task needs.</td>
+</tr>
+<tr>
+<td>Lethal trifecta</td>
+<td>An agent that can access private data, is exposed to untrusted content and can communicate externally, all at once; the risk of data leaking is then high.</td>
+</tr>
+<tr>
+<td>Least privilege</td>
+<td>Granting only the permissions needed to complete the task.</td>
+</tr>
+<tr>
+<td>Defence in depth</td>
+<td>Several layers of protection that back each other up, with no reliance on a single line of defence.</td>
+</tr>
+<tr>
+<td>Guardrails</td>
+<td>Checks added at the model's input and output to block inappropriate content and rule-breaking behaviour.</td>
+</tr>
+<tr>
+<td>PII</td>
+<td>(Personally identifiable information) Data that can identify a person, such as a name, phone number, or National Insurance or passport number (HKID in Hong Kong).</td>
+</tr>
+<tr>
+<td>Red teaming</td>
+<td>Testing a system actively from an attacker's point of view to find its weaknesses.</td>
+</tr>
+<tr>
+<td>Fairness</td>
+<td>Whether a model's performance and outcomes differ unreasonably between groups.</td>
+</tr>
+<tr>
+<td>Demographic parity</td>
+<td>A fairness metric under which each group should receive positive outcomes at a similar rate.</td>
+</tr>
+<tr>
+<td>Model card</td>
+<td>A document that describes a model's intended use, limitations, training data and evaluation results.</td>
+</tr>
+<tr>
+<td>Audit trail</td>
+<td>A record of who made which decision and when, so that it can be investigated later.</td>
+</tr>
+<tr>
+<td>EU AI Act</td>
+<td>The European Union's AI law, which sets different obligations according to risk level.</td>
+</tr>
+<tr>
+<td>NIST AI RMF</td>
+<td>The US voluntary AI risk management framework, with four functions: Govern, Map, Measure and Manage.</td>
+</tr>
+<tr>
+<td>Untrusted content</td>
+<td>Text not written by you or your system, such as web pages, emails and documents that users upload.</td>
+</tr>
+<tr>
+<td>Automation bias</td>
+<td>People's tendency to accept a computer's suggestion as given, without forming their own judgement.</td>
+</tr>
+<tr>
+<td>System card</td>
+<td>A document that describes a whole AI system (model, prompts, tools and safeguards).</td>
+</tr>
+<tr>
+<td>Proxy variable</td>
+<td>A field that is not a group attribute itself but is closely tied to one, such as postcode.</td>
+</tr>
+<tr>
+<td>Counterfactual testing</td>
+<td>Changing only the group attribute in the input, keeping everything else the same, and checking whether the output changes.</td>
+</tr>
+<tr>
+<td>Equal opportunity</td>
+<td>A fairness metric under which qualified people in different groups should be selected at a similar rate.</td>
+</tr>
+<tr>
+<td>Data subject</td>
+<td>The person whom personal data describes.</td>
+</tr>
+<tr>
+<td>Moderation model</td>
+<td>A small model that classifies text as safe or as one of several harmful categories.</td>
+</tr>
+<tr>
+<td>False positive / false negative</td>
+<td>For a guardrail, blocking normal content by mistake and letting problematic content through, respectively.</td>
+</tr>
+<tr>
+<td>Fail-open / fail-closed</td>
+<td>When a service the check depends on fails, letting everything through or refusing everything; safety checks usually use the second.</td>
+</tr>
+<tr>
+<td>ACL</td>
+<td>(Access control list) A list of the users or groups who may view a resource.</td>
+</tr>
+<tr>
+<td>Tool gateway</td>
+<td>A layer of code between the model and back-end systems that checks identity, permissions and business rules before it runs a tool call.</td>
+</tr>
+<tr>
+<td>Hash chain</td>
+<td>Each record stores the hash of the one before it, so that later tampering can be detected.</td>
+</tr>
+<tr>
+<td>Regulatory sandbox</td>
+<td>A controlled environment set up by a regulator in which firms can trial new products under supervision.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="ml-fundamentals" class="sub concept"><span>ML Fundamentals</span></h3>
+<table>
+<thead>
+<tr>
+<th>Term</th>
+<th>Definition</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Overfitting</td>
+<td>The model does well on training data but poorly on new data.</td>
+</tr>
+<tr>
+<td>Underfitting</td>
+<td>The model is too simple to learn even the training data well.</td>
+</tr>
+<tr>
+<td>Bias-variance trade-off</td>
+<td>Simple models have high bias and complex models have high variance, so you need to balance the two.</td>
+</tr>
+<tr>
+<td>Data leakage</td>
+<td>Information from the test data leaking into training, which inflates evaluation results.</td>
+</tr>
+<tr>
+<td>Precision</td>
+<td>Of the cases predicted as positive, the share that are actually positive.</td>
+</tr>
+<tr>
+<td>Recall</td>
+<td>Of all the actual positives, the share that are found.</td>
+</tr>
+<tr>
+<td>F1</td>
+<td>The harmonic mean of precision and recall.</td>
+</tr>
+<tr>
+<td>Confusion matrix</td>
+<td>A table that lists the four kinds of outcome: TP, FP, TN and FN.</td>
+</tr>
+<tr>
+<td>Cross-validation</td>
+<td>Splitting the data into several parts and using each in turn for validation, to make evaluation more stable.</td>
+</tr>
+<tr>
+<td>Baseline</td>
+<td>The simplest reference model, against which every later improvement is compared.</td>
+</tr>
+<tr>
+<td>Pipeline</td>
+<td>A scikit-learn object that chains preprocessing and the model together, which prevents data leakage.</td>
+</tr>
+<tr>
+<td>ETL / ELT</td>
+<td>Two orders of data processing: transform then load, or load then transform.</td>
+</tr>
+<tr>
+<td>Experiment tracking</td>
+<td>Recording each training run's parameters, data version and results so that it can be reproduced.</td>
+</tr>
+<tr>
+<td>Model Registry</td>
+<td>The place where model versions and their release status are managed, which allows fast rollback.</td>
+</tr>
+<tr>
+<td>Data drift</td>
+<td>The distribution of the input data changing over time.</td>
+</tr>
+<tr>
+<td>Concept drift</td>
+<td>The relationship between inputs and outputs changing over time.</td>
+</tr>
+<tr>
+<td>Training / validation / test set</td>
+<td>The three parts one dataset is split into, used to train the model, choose the model and do the final evaluation.</td>
+</tr>
+<tr>
+<td>Hyperparameter</td>
+<td>An option a person sets before training (such as tree depth or learning rate), as opposed to the parameters the model learns from the data.</td>
+</tr>
+<tr>
+<td>One-hot encoding</td>
+<td>Turning one categorical column into several columns of only 0s and 1s, one column per category.</td>
+</tr>
+<tr>
+<td>Estimator</td>
+<td>Any scikit-learn object that can learn from data with <code>fit</code>.</td>
+</tr>
+<tr>
+<td>Macro F1</td>
+<td>The average of each class's F1; when classes are imbalanced, it reflects performance better than accuracy.</td>
+</tr>
+<tr>
+<td>Schema</td>
+<td>A description of a table or dataset: which fields it has, their types and their rules.</td>
+</tr>
+<tr>
+<td>Content hash</td>
+<td>A fixed-length string of characters computed from a file's content, which changes if the content changes at all.</td>
+</tr>
+<tr>
+<td>Run</td>
+<td>One execution of an experiment in MLflow, with its parameters, metrics and artifacts.</td>
+</tr>
+<tr>
+<td>Artifact</td>
+<td>A file an experiment produces, such as a model file or detailed eval results.</td>
+</tr>
+<tr>
+<td>Training-serving skew</td>
+<td>Data being processed differently in training and in serving, so that production predictions drift away from the offline evaluation.</td>
+</tr>
+<tr>
+<td>Proxy signal</td>
+<td>A metric used to infer the model's state indirectly when true labels are not yet available.</td>
+</tr>
+<tr>
+<td>PSI</td>
+<td>(Population Stability Index) A drift measure that splits values into bins and compares the share of two datasets that falls in each bin.</td>
+</tr>
+<tr>
+<td>Neuron</td>
+<td>The smallest unit of computation in a neural network: it multiplies the inputs by weights, adds a bias and passes the result through an activation function.</td>
+</tr>
+<tr>
+<td>Weight / bias</td>
+<td>The adjustable numbers in a model, together called parameters; training means finding good values for them.</td>
+</tr>
+<tr>
+<td>Layer</td>
+<td>A group of neurons side by side; "deep" means having many hidden layers.</td>
+</tr>
+<tr>
+<td>Activation function</td>
+<td>A non-linear function applied after each layer, such as ReLU; without it, a multi-layer network is no more than a single layer.</td>
+</tr>
+<tr>
+<td>Forward pass</td>
+<td>Computing from the input through each layer in turn to the output; inference needs only the forward pass.</td>
+</tr>
+<tr>
+<td>Loss</td>
+<td>A single number for how far the prediction is from the correct answer; lower is better.</td>
+</tr>
+<tr>
+<td>Gradient</td>
+<td>The slope of the loss with respect to each weight, which tells you whether the loss goes up or down when that weight increases slightly.</td>
+</tr>
+<tr>
+<td>Gradient descent</td>
+<td>A training method that updates the weights step by step in the opposite direction to the gradient.</td>
+</tr>
+<tr>
+<td>Backpropagation</td>
+<td>The method that computes the gradient of each weight layer by layer, from the last layer backwards.</td>
+</tr>
+<tr>
+<td>Epoch / batch</td>
+<td>One pass over all the training data is an epoch; the small set of data used for each weight update is a batch.</td>
+</tr>
+<tr>
+<td>Learning rate</td>
+<td>The size of each step when the weights are updated; too large is unstable, too small makes training slow.</td>
+</tr>
+<tr>
+<td>Dropout</td>
+<td>A regularisation method that sets the output of a random share of neurons to 0 during training, to reduce overfitting.</td>
+</tr>
+<tr>
+<td>Early stopping</td>
+<td>Stopping training when the validation loss has not improved for several epochs in a row.</td>
+</tr>
+<tr>
+<td>Tensor</td>
+<td>PyTorch's multi-dimensional array, which can be computed on a GPU and records its operations so that gradients can be calculated.</td>
+</tr>
+<tr>
+<td>Autograd</td>
+<td>PyTorch's mechanism for computing gradients automatically.</td>
+</tr>
+<tr>
+<td>Logit</td>
+<td>The raw score from the model's last layer, before sigmoid or softmax is applied.</td>
+</tr>
+<tr>
+<td>Optimiser</td>
+<td>An object that updates the model's parameters from the gradients, such as <code>Adam</code> and <code>AdamW</code>.</td>
+</tr>
+<tr>
+<td>DataLoader</td>
+<td>The PyTorch tool that groups data into batches and hands them out one at a time.</td>
+</tr>
+<tr>
+<td>state_dict</td>
+<td>A dict of every parameter name and value in a model; it is what you save when you save a PyTorch model.</td>
+</tr>
+<tr>
+<td>Pre-trained model</td>
+<td>Also called a base model; a model already trained on a large amount of data and ready to use, which is the starting point for fine-tuning.</td>
+</tr>
+<tr>
+<td>PEFT</td>
+<td>(Parameter-efficient fine-tuning) The umbrella term for fine-tuning methods that train only a small number of parameters.</td>
+</tr>
+<tr>
+<td>LoRA</td>
+<td>A PEFT method that freezes the original weights and adds two small trainable matrices beside selected layers.</td>
+</tr>
+<tr>
+<td>Adapter</td>
+<td>The small set of parameters added during fine-tuning, which can be saved and loaded separately.</td>
+</tr>
+<tr>
+<td>QLoRA</td>
+<td>Loading the base model at 4-bit precision and freezing it, then training a LoRA adapter, to reduce the GPU memory needed.</td>
+</tr>
+<tr>
+<td>Chat template</td>
+<td>The format that combines system, user and assistant messages into the text the model actually reads; it differs from model to model.</td>
+</tr>
+<tr>
+<td>Catastrophic forgetting</td>
+<td>Fine-tuning improving the model on the new task while it loses some of its original abilities.</td>
+</tr>
+<tr>
+<td>Neural network</td>
+<td>A model made of many simple units of computation (neurons) arranged in layers, whose weights are learnt from data.</td>
+</tr>
+<tr>
+<td>MLP / CNN / RNN</td>
+<td>Three basic architectures: the basic network in which every layer is fully connected, a network that scans images with filters, and a network that processes sequences in order.</td>
+</tr>
+<tr>
+<td>Weight decay</td>
+<td>A regularisation method that shrinks the weights slightly at every update.</td>
+</tr>
+<tr>
+<td>Computation graph</td>
+<td>The record of operations made during the forward pass, which autograd uses to compute gradients.</td>
+</tr>
+<tr>
+<td>Checkpoint</td>
+<td>The model and optimiser state saved partway through training, used to resume training or to pick the best version.</td>
+</tr>
+<tr>
+<td>Distillation</td>
+<td>Training a smaller model on output generated by a larger model.</td>
+</tr>
+</tbody>
+</table>
+<h3 id="projects-and-interviews" class="sub concept"><span>Projects and Interviews</span></h3>
+<table>
+<thead>
+<tr>
+<th>Term</th>
+<th>Definition</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>JD</td>
+<td>(Job description) The requirements for a role as stated in a job advert.</td>
+</tr>
+<tr>
+<td>MVP</td>
+<td>(Minimum viable product) The first version, with only the core features, that can be given to users to try.</td>
+</tr>
+<tr>
+<td>Walking skeleton</td>
+<td>Getting the whole flow working end to end in the simplest way first, then improving it part by part.</td>
+</tr>
+<tr>
+<td>Design doc</td>
+<td>A document written before you build that explains the problem, the approach, the trade-offs and the risks.</td>
+</tr>
+<tr>
+<td>ADR</td>
+<td>(Architecture Decision Record) A record of one architecture decision: its context, the options, the reasons and the costs.</td>
+</tr>
+<tr>
+<td>STAR</td>
+<td>The answer structure for behavioural interviews: Situation, Task, Action, Result.</td>
+</tr>
+<tr>
+<td>Whiteboarding</td>
+<td>An interview format in which you solve a problem or draw a system design on a whiteboard while explaining your thinking.</td>
+</tr>
+<tr>
+<td>P95</td>
+<td>The 95th percentile, that is, the latency that 95% of requests do not exceed.</td>
+</tr>
+<tr>
+<td>QPS</td>
+<td>(Queries per second) The number of requests a system receives per second; used to estimate scale in system design.</td>
+</tr>
+<tr>
+<td>Portfolio</td>
+<td>All the projects you can show to employers, usually including repositories, demos and written explanations.</td>
+</tr>
+<tr>
+<td>Gap analysis</td>
+<td>Comparing the skills a target role asks for, one by one, with the skills you already have evidence for, to find what is still missing.</td>
+</tr>
+<tr>
+<td>Capstone</td>
+<td>A large culminating project that brings skills from several areas together in one system.</td>
+</tr>
+<tr>
+<td>Version 0</td>
+<td>The smallest version of a project that is still useful, usually a single script that can run from start to finish within a week.</td>
+</tr>
+<tr>
+<td>ChatGPT wrapper</td>
+<td>A product that only puts an interface around an existing model's API, with no data, eval or design trade-offs of its own.</td>
+</tr>
+<tr>
+<td>Success metric</td>
+<td>A number used to judge whether a project has met its goal, stating who it applies to, the target value and how it is measured.</td>
+</tr>
+<tr>
+<td>Eval-driven development</td>
+<td>Building the eval first, then keeping or dropping each change according to the numbers from the same eval.</td>
+</tr>
+<tr>
+<td>Edge case</td>
+<td>A rare or especially difficult input that tends to make the system fail.</td>
+</tr>
+<tr>
+<td>Live demo</td>
+<td>A version deployed on the internet that people can try without installing anything.</td>
+</tr>
+<tr>
+<td>Dataset card</td>
+<td>A document published with a dataset that states its sources, how it was validated and its known limitations.</td>
+</tr>
+<tr>
+<td>Mock interview</td>
+<td>A practice session run in the format and timing of a real interview.</td>
+</tr>
+<tr>
+<td>Live coding</td>
+<td>An interview format in which you write code in front of the interviewer.</td>
+</tr>
+<tr>
+<td>Take-home</td>
+<td>A small project you complete on your own over a few days and then submit.</td>
+</tr>
+<tr>
+<td>Behavioural interview</td>
+<td>An interview that uses your past experience to judge how you will work in future.</td>
+</tr>
+<tr>
+<td>Dry run</td>
+<td>Tracing code line by line with a concrete input, without a computer, to find your own mistakes during an interview.</td>
+</tr>
+<tr>
+<td>Pseudo-code</td>
+<td>The steps of a piece of code written in language close to everyday speech.</td>
+</tr>
+<tr>
+<td>Functional / non-functional requirements</td>
+<td>What the system must do, and how well it must do it (latency, availability, cost).</td>
+</tr>
+</tbody>
+</table>

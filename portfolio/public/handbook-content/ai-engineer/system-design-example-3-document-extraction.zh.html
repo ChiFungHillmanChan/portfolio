@@ -1,0 +1,233 @@
+<h3 id="concept" class="sub concept"><span>概念</span></h3>
+<p><strong>題目</strong>：「一間保險公司每天收到約 50,000 份索償文件（表格、發票、醫療收據的掃描本），另有 300 萬份歷史文件。請設計一個 pipeline，把文件轉為結構化資料，寫入索償系統。」</p>
+<p><strong>釐清需求時提出的問題，以及其後採用的假設</strong>：</p>
+<ul>
+<li><strong>是否需要即時結果？</strong> 假設：絕大部分文件在上載後 36 小時內完成即可；約 5% 屬於緊急個案，要在 5 分鐘內完成。<strong>對設計的影響</strong>：絕大部分文件可以等候，所以可以使用價格較低的 Batch API；緊急個案則要另設一條同步路徑。</li>
+<li><strong>準確度要求？</strong> 假設：金額、日期和保單號碼必須完全正確；錯誤資料流入索償系統的代價，遠高於交由人手覆核的成本。<strong>對設計的影響</strong>：寧可多交人手覆核，亦不可讓錯誤資料入庫，所以模型的輸出必須經過驗證才可以寫入。</li>
+<li><strong>文件的形式？</strong> 假設：平均每份 4 頁，以掃描圖像為主，沒有統一版面，共有十多種文件類型。<strong>對設計的影響</strong>：模型要直接讀取圖像；版面不統一，逐一編寫規則並不可行；每種文件類型要有各自的 schema。</li>
+<li><strong>人手資源？</strong> 假設：公司已經有覆核團隊，目標是把人手集中在真正有疑問的文件。<strong>對設計的影響</strong>：設計的目標不是完全取代人手，而是決定哪些文件值得交給人手。</li>
+<li><strong>數據限制？</strong> 假設：文件含有個人和健康資料，必須留在指定 region，不可用於訓練模型，而且每個欄位都要可以追溯來源。<strong>對設計的影響</strong>：限制了可以選用的 provider 和 region，並要求每個欄位記錄來源頁碼，以及所用的模型和 prompt 版本。</li>
+</ul>
+<h3 id="for-beginners" class="sub starter"><span>新手入門</span></h3>
+<p>前兩個示範都有用戶正在等候答案；這一題沒有。它是一條離線的 pipeline：文件進入 queue，可以在數小時後才得到結果。閱讀時最值得留意的，是「不需要即時結果」這一項需求如何改變整個設計：可以使用價格減半的 Batch API，可以先由小模型處理、不通過才升級，時間預算的單位亦由毫秒變成小時。另一點要留意的是，這一題並不需要 RAG。看到「文件」就設計檢索，是常見的誤判；這裡要做的是從每份文件抽取欄位，過程中沒有任何搜尋的步驟。</p>
+<p>可以把這個設計想像成工廠的品質檢驗。大部分產品由機器自動檢查；機器無法判斷的，交給檢驗員；此外還要從機器判定合格的產品中隨機抽查，因為只有這樣才知道機器本身是否可靠。圖 8.8 的三層處理（小模型、較大的模型、人手覆核）加上 2% 隨機抽樣，就是同一個做法。這個比喻有一處不成立：機器的檢查標準固定不變，而模型遇到新版面的文件時，表現可能突然下降，所以抽樣必須長期持續，並按文件類型分開統計。</p>
+<ul>
+<li><strong>先備知識</strong>：8.2 Preparing for System Design Interviews、3.2 Structured Outputs and Validation、2.3 Working with LLM APIs（Batch API）、1.3 Software System Design（queue、idempotent）、4.6 Evaluation Fundamentals。估算部分用到置信區間，不熟悉統計亦不影響理解整體設計。</li>
+<li><strong>名詞解釋</strong>：<ul>
+<li><strong>資料抽取（extraction）</strong>：從文件中找出指定的欄位（例如金額、日期、保單號碼），並輸出為固定格式的資料。</li>
+<li><strong>Schema 和 structured outputs</strong>：schema 以 JSON schema 描述輸出應有哪些欄位和每個欄位的型別；structured outputs 是令模型的輸出必定符合指定 schema 的功能。</li>
+<li><strong>Batch API</strong>：以非即時方式批量處理 request 的介面，價格較低，但結果要等候一段時間才返回。</li>
+<li><strong><code>custom_id</code></strong>：提交 batch 時，由你為每個 request 指定的編號；結果返回時，以它配對原來的文件。</li>
+<li><strong>Queue 和 dead-letter queue</strong>：queue 存放等候處理的工作，令上載和處理可以各自按本身的速度進行；多次處理仍然失敗的工作會移到 dead-letter queue，等候人手檢查。</li>
+<li><strong>Golden set</strong>：經人手標註正確答案的一批文件，用來量度抽取的準確度。</li>
+<li><strong>Exact match</strong>：抽取的欄位與標準答案完全相同才算正確的評分方法，適合金額、日期和號碼。</li>
+<li><strong>Upsert</strong>：記錄不存在就新增、已存在就更新的寫入方式，重複執行亦不會產生兩筆記錄。</li>
+</ul>
+</li>
+</ul>
+<div class="fig-block"><h3 id="diagram" class="sub diagram"><span>圖解</span></h3><figure class="diagram"><svg id="hb-system-design-example-3-document-extraction-1" width="100%" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" class="flowchart" style="max-width: 717.6875px;" viewBox="0 0 717.6875 653.1016845703125" role="graphics-document document" aria-roledescription="flowchart-v2"><style>#hb-system-design-example-3-document-extraction-1{font-family:"Noto Sans HK",sans-serif;font-size:14px;fill:#1c1c1e;}#hb-system-design-example-3-document-extraction-1 .error-icon{fill:#f6f4f1;}#hb-system-design-example-3-document-extraction-1 .error-text{fill:#090b0e;stroke:#090b0e;}#hb-system-design-example-3-document-extraction-1 .edge-thickness-normal{stroke-width:1px;}#hb-system-design-example-3-document-extraction-1 .edge-thickness-thick{stroke-width:3.5px;}#hb-system-design-example-3-document-extraction-1 .edge-pattern-solid{stroke-dasharray:0;}#hb-system-design-example-3-document-extraction-1 .edge-thickness-invisible{stroke-width:0;fill:none;}#hb-system-design-example-3-document-extraction-1 .edge-pattern-dashed{stroke-dasharray:3;}#hb-system-design-example-3-document-extraction-1 .edge-pattern-dotted{stroke-dasharray:2;}#hb-system-design-example-3-document-extraction-1 .marker{fill:#6b6b70;stroke:#6b6b70;}#hb-system-design-example-3-document-extraction-1 .marker.cross{stroke:#6b6b70;}#hb-system-design-example-3-document-extraction-1 svg{font-family:"Noto Sans HK",sans-serif;font-size:14px;}#hb-system-design-example-3-document-extraction-1 p{margin:0;}#hb-system-design-example-3-document-extraction-1 .label{font-family:"Noto Sans HK",sans-serif;color:#1c1c1e;}#hb-system-design-example-3-document-extraction-1 .cluster-label text{fill:#090b0e;}#hb-system-design-example-3-document-extraction-1 .cluster-label span{color:#090b0e;}#hb-system-design-example-3-document-extraction-1 .cluster-label span p{background-color:transparent;}#hb-system-design-example-3-document-extraction-1 .label text,#hb-system-design-example-3-document-extraction-1 span{fill:#1c1c1e;color:#1c1c1e;}#hb-system-design-example-3-document-extraction-1 .node rect,#hb-system-design-example-3-document-extraction-1 .node circle,#hb-system-design-example-3-document-extraction-1 .node ellipse,#hb-system-design-example-3-document-extraction-1 .node polygon,#hb-system-design-example-3-document-extraction-1 .node path{fill:#fdf0e6;stroke:#E8701A;stroke-width:1px;}#hb-system-design-example-3-document-extraction-1 .rough-node .label text,#hb-system-design-example-3-document-extraction-1 .node .label text,#hb-system-design-example-3-document-extraction-1 .image-shape .label,#hb-system-design-example-3-document-extraction-1 .icon-shape .label{text-anchor:middle;}#hb-system-design-example-3-document-extraction-1 .node .katex path{fill:#000;stroke:#000;stroke-width:1px;}#hb-system-design-example-3-document-extraction-1 .rough-node .label,#hb-system-design-example-3-document-extraction-1 .node .label,#hb-system-design-example-3-document-extraction-1 .image-shape .label,#hb-system-design-example-3-document-extraction-1 .icon-shape .label{text-align:center;}#hb-system-design-example-3-document-extraction-1 .node.clickable{cursor:pointer;}#hb-system-design-example-3-document-extraction-1 .root .anchor path{fill:#6b6b70!important;stroke-width:0;stroke:#6b6b70;}#hb-system-design-example-3-document-extraction-1 .arrowheadPath{fill:#0b0b0b;}#hb-system-design-example-3-document-extraction-1 .edgePath .path{stroke:#6b6b70;stroke-width:2.0px;}#hb-system-design-example-3-document-extraction-1 .flowchart-link{stroke:#6b6b70;fill:none;}#hb-system-design-example-3-document-extraction-1 .edgeLabel{background-color:#ffffff;text-align:center;}#hb-system-design-example-3-document-extraction-1 .edgeLabel p{background-color:#ffffff;}#hb-system-design-example-3-document-extraction-1 .edgeLabel rect{opacity:0.5;background-color:#ffffff;fill:#ffffff;}#hb-system-design-example-3-document-extraction-1 .labelBkg{background-color:rgba(255, 255, 255, 0.5);}#hb-system-design-example-3-document-extraction-1 .cluster rect{fill:#faf7f3;stroke:#d9d2c8;stroke-width:1px;}#hb-system-design-example-3-document-extraction-1 .cluster text{fill:#090b0e;}#hb-system-design-example-3-document-extraction-1 .cluster span{color:#090b0e;}#hb-system-design-example-3-document-extraction-1 div.mermaidTooltip{position:absolute;text-align:center;max-width:200px;padding:2px;font-family:"Noto Sans HK",sans-serif;font-size:12px;background:#f6f4f1;border:1px solid #b9b4ad;border-radius:2px;pointer-events:none;z-index:100;}#hb-system-design-example-3-document-extraction-1 .flowchartTitleText{text-anchor:middle;font-size:18px;fill:#1c1c1e;}#hb-system-design-example-3-document-extraction-1 rect.text{fill:none;stroke-width:0;}#hb-system-design-example-3-document-extraction-1 .icon-shape,#hb-system-design-example-3-document-extraction-1 .image-shape{background-color:#ffffff;text-align:center;}#hb-system-design-example-3-document-extraction-1 .icon-shape p,#hb-system-design-example-3-document-extraction-1 .image-shape p{background-color:#ffffff;padding:2px;}#hb-system-design-example-3-document-extraction-1 .icon-shape rect,#hb-system-design-example-3-document-extraction-1 .image-shape rect{opacity:0.5;background-color:#ffffff;fill:#ffffff;}#hb-system-design-example-3-document-extraction-1 :root{--mermaid-font-family:"Noto Sans HK",sans-serif;}#hb-system-design-example-3-document-extraction-1 .hl&gt;*{fill:#E8701A!important;stroke:#b85510!important;color:#fff!important;font-weight:bold!important;}#hb-system-design-example-3-document-extraction-1 .hl span{fill:#E8701A!important;stroke:#b85510!important;color:#fff!important;font-weight:bold!important;}#hb-system-design-example-3-document-extraction-1 .hl tspan{fill:#fff!important;}#hb-system-design-example-3-document-extraction-1 .soft&gt;*{fill:#fdf0e6!important;stroke:#E8701A!important;color:#1c1c1e!important;}#hb-system-design-example-3-document-extraction-1 .soft span{fill:#fdf0e6!important;stroke:#E8701A!important;color:#1c1c1e!important;}#hb-system-design-example-3-document-extraction-1 .soft tspan{fill:#1c1c1e!important;}#hb-system-design-example-3-document-extraction-1 .dark&gt;*{fill:#2f3a4a!important;stroke:#2f3a4a!important;color:#fff!important;}#hb-system-design-example-3-document-extraction-1 .dark span{fill:#2f3a4a!important;stroke:#2f3a4a!important;color:#fff!important;}#hb-system-design-example-3-document-extraction-1 .dark tspan{fill:#fff!important;}#hb-system-design-example-3-document-extraction-1 .good&gt;*{fill:#e3f2ee!important;stroke:#2f7d6d!important;color:#1c3d36!important;}#hb-system-design-example-3-document-extraction-1 .good span{fill:#e3f2ee!important;stroke:#2f7d6d!important;color:#1c3d36!important;}#hb-system-design-example-3-document-extraction-1 .good tspan{fill:#1c3d36!important;}#hb-system-design-example-3-document-extraction-1 .bad&gt;*{fill:#fbe6e4!important;stroke:#c0392b!important;color:#7a1f16!important;}#hb-system-design-example-3-document-extraction-1 .bad span{fill:#fbe6e4!important;stroke:#c0392b!important;color:#7a1f16!important;}#hb-system-design-example-3-document-extraction-1 .bad tspan{fill:#7a1f16!important;}#hb-system-design-example-3-document-extraction-1 .note&gt;*{fill:#f4f2ef!important;stroke:#b9b4ad!important;color:#55555a!important;stroke-dasharray:4 3!important;}#hb-system-design-example-3-document-extraction-1 .note span{fill:#f4f2ef!important;stroke:#b9b4ad!important;color:#55555a!important;stroke-dasharray:4 3!important;}#hb-system-design-example-3-document-extraction-1 .note tspan{fill:#55555a!important;}#hb-system-design-example-3-document-extraction-1 .purple&gt;*{fill:#eee8f8!important;stroke:#6c4fb3!important;color:#2e2152!important;}#hb-system-design-example-3-document-extraction-1 .purple span{fill:#eee8f8!important;stroke:#6c4fb3!important;color:#2e2152!important;}#hb-system-design-example-3-document-extraction-1 .purple tspan{fill:#2e2152!important;}</style><g><marker id="hb-system-design-example-3-document-extraction-1_flowchart-v2-pointEnd" class="marker flowchart-v2" viewBox="0 0 10 10" refX="5" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></path></marker><marker id="hb-system-design-example-3-document-extraction-1_flowchart-v2-pointStart" class="marker flowchart-v2" viewBox="0 0 10 10" refX="4.5" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M 0 5 L 10 10 L 10 0 z" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></path></marker><marker id="hb-system-design-example-3-document-extraction-1_flowchart-v2-circleEnd" class="marker flowchart-v2" viewBox="0 0 10 10" refX="11" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></circle></marker><marker id="hb-system-design-example-3-document-extraction-1_flowchart-v2-circleStart" class="marker flowchart-v2" viewBox="0 0 10 10" refX="-1" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></circle></marker><marker id="hb-system-design-example-3-document-extraction-1_flowchart-v2-crossEnd" class="marker cross flowchart-v2" viewBox="0 0 11 11" refX="12" refY="5.2" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M 1,1 l 9,9 M 10,1 l -9,9" class="arrowMarkerPath" style="stroke-width: 2; stroke-dasharray: 1, 0;"></path></marker><marker id="hb-system-design-example-3-document-extraction-1_flowchart-v2-crossStart" class="marker cross flowchart-v2" viewBox="0 0 11 11" refX="-1" refY="5.2" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M 1,1 l 9,9 M 10,1 l -9,9" class="arrowMarkerPath" style="stroke-width: 2; stroke-dasharray: 1, 0;"></path></marker><g class="root"><g class="clusters"></g><g class="edgePaths"><path d="M358.844,149L358.844,152.667C358.844,156.333,358.844,163.667,358.844,170.333C358.844,177,358.844,183,358.844,186L358.844,189" id="L_A_B_6" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-system-design-example-3-document-extraction-1_flowchart-v2-pointEnd)"></path><path d="M358.844,355L358.844,358.667C358.844,362.333,358.844,369.667,358.844,376.333C358.844,383,358.844,389,358.844,392L358.844,395" id="L_B_C_7" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-system-design-example-3-document-extraction-1_flowchart-v2-pointEnd)"></path></g><g class="edgeLabels"><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g></g><g class="nodes"><g class="root" transform="translate(132.84375, 391)"><g class="clusters"><g class="cluster " id="C" data-look="classic"><rect style="" x="8" y="8" width="436" height="246.1016502380371"></rect><g class="cluster-label " transform="translate(191, 8)"><foreignObject width="70" height="21"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>覆核和入庫</p></span></div></foreignObject></g></g></g><g class="edgePaths"><path d="M191.25,74.676L208.208,74.676C225.167,74.676,259.083,74.676,281.243,78.276C303.404,81.876,313.807,89.076,319.009,92.675L324.211,96.275" id="L_OKN_DB_4" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-system-design-example-3-document-extraction-1_flowchart-v2-pointEnd)"></path><path d="M258.5,179.176L264.25,179.176C270,179.176,281.5,179.176,292.452,175.576C303.404,171.976,313.807,164.776,319.009,161.176L324.211,157.576" id="L_HR_DB_5" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-system-design-example-3-document-extraction-1_flowchart-v2-pointEnd)"></path></g><g class="edgeLabels"><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g></g><g class="nodes"><g class="node default good " id="flowchart-OKN-151" transform="translate(150.5, 74.67582511901855)"><rect class="basic label-container" style="fill:#e3f2ee !important;stroke:#2f7d6d !important" rx="27" ry="27" x="-40.75" y="-27" width="81.5" height="54"></rect><g class="label" style="color:#1c3d36 !important" transform="translate(-28, -21)"><rect></rect><foreignObject width="56" height="42"><div style="color: rgb(28, 61, 54) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#1c3d36 !important" class="nodeLabel "><p>通過驗證<br>自動入庫</p></span></div></foreignObject></g></g><g class="node default purple " id="flowchart-DB-152" transform="translate(368.5, 126.92582511901855)"><path d="M0,9.903381642512079 a41,9.903381642512079 0,0,0 82,0 a41,9.903381642512079 0,0,0 -82,0 l0,84.90338164251207 a41,9.903381642512079 0,0,0 82,0 l0,-84.90338164251207" class="basic label-container" style="fill:#eee8f8 !important;stroke:#6c4fb3 !important" label-offset-y="9.903381642512079" transform="translate(-41, -52.35507246376812)"></path><g class="label" style="color:#2e2152 !important" transform="translate(-35, -23.5)"><rect></rect><foreignObject width="70" height="63"><div style="color: rgb(46, 33, 82) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#2e2152 !important" class="nodeLabel "><p>索償系統<br>每個欄位<br>附來源頁碼</p></span></div></foreignObject></g></g><g class="node default purple " id="flowchart-HR-153" transform="translate(150.5, 179.17582511901855)"><rect class="basic label-container" style="fill:#eee8f8 !important;stroke:#6c4fb3 !important" x="-108" y="-43.5" width="216" height="87"></rect><g class="label" style="color:#2e2152 !important" transform="translate(-84, -31.5)"><rect></rect><foreignObject width="168" height="63"><div style="color: rgb(46, 33, 82) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#2e2152 !important" class="nodeLabel "><p>人手覆核：仍不通過的文件<br>和 2% 隨機抽樣<br>結果回饋 eval set</p></span></div></foreignObject></g></g></g></g><g class="root" transform="translate(0, 185)"><g class="clusters"><g class="cluster " id="B" data-look="classic"><rect style="" x="8" y="8" width="701.6875" height="162"></rect><g class="cluster-label " transform="translate(323.84375, 8)"><foreignObject width="70" height="21"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>抽取和驗證</p></span></div></foreignObject></g></g></g><g class="edgePaths"><path d="M222.609,89L228.359,89C234.109,89,245.609,89,256.526,89.074C267.443,89.148,277.776,89.295,282.943,89.369L288.11,89.443" id="L_B1_V_2" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-system-design-example-3-document-extraction-1_flowchart-v2-pointEnd)"></path><path d="M415.109,89.5L426.908,89.417C438.706,89.333,462.302,89.167,485.315,89.083C508.328,89,530.758,89,541.973,89L553.188,89" id="L_V_B2_3" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-system-design-example-3-document-extraction-1_flowchart-v2-pointEnd)"></path></g><g class="edgeLabels"><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(485.8984375, 89)"><g class="label" transform="translate(-36.7890625, -21)"><foreignObject width="73.578125" height="42"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>不通過<br>（約 15%）</p></span></div></foreignObject></g></g></g><g class="nodes"><g class="node default dark " id="flowchart-B1-147" transform="translate(132.5546875, 89)"><rect class="basic label-container" style="fill:#2f3a4a !important;stroke:#2f3a4a !important" x="-90.0546875" y="-54" width="180.109375" height="108"></rect><g class="label" style="color:#fff !important" transform="translate(-66.0546875, -42)"><rect></rect><foreignObject width="132.109375" height="84"><div style="color: rgb(255, 255, 255) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#fff !important" class="nodeLabel "><p>小模型抽取<br>structured outputs<br>一般文件：Batch API<br>緊急個案：同步 API</p></span></div></foreignObject></g></g><g class="node default hl " id="flowchart-V-148" transform="translate(353.109375, 89)"><polygon points="13.5,0 109.5,0 123,-27 109.5,-54 13.5,-54 0,-27" class="label-container" transform="translate(-61.5,27)" style="fill:#E8701A !important;stroke:#b85510 !important"></polygon><g class="label" style="color:#fff !important;font-weight:bold !important" transform="translate(-42, -21)"><rect></rect><foreignObject width="84" height="42"><div style="color: rgb(255, 255, 255) !important; font-weight: bold !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#fff !important;font-weight:bold !important" class="nodeLabel "><p>schema 和<br>業務規則驗證</p></span></div></foreignObject></g></g><g class="node default dark " id="flowchart-B2-150" transform="translate(616.1875, 89)"><rect class="basic label-container" style="fill:#2f3a4a !important;stroke:#2f3a4a !important" x="-59" y="-43.5" width="118" height="87"></rect><g class="label" style="color:#fff !important" transform="translate(-35, -31.5)"><rect></rect><foreignObject width="70" height="63"><div style="color: rgb(255, 255, 255) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#fff !important" class="nodeLabel "><p>較大的模型<br>重新抽取<br>再驗證</p></span></div></foreignObject></g></g></g></g><g class="root" transform="translate(60.234375, 0)"><g class="clusters"><g class="cluster " id="A" data-look="classic"><rect style="" x="8" y="8" width="581.21875" height="141"></rect><g class="cluster-label " transform="translate(284.609375, 8)"><foreignObject width="28" height="21"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>接入</p></span></div></foreignObject></g></g></g><g class="edgePaths"><path d="M195.516,78.5L201.266,78.5C207.016,78.5,218.516,78.5,229.349,78.5C240.182,78.5,250.349,78.5,255.432,78.5L260.516,78.5" id="L_UP_QU_0" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-system-design-example-3-document-extraction-1_flowchart-v2-pointEnd)"></path><path d="M353.719,78.5L359.469,78.5C365.219,78.5,376.719,78.5,387.552,78.5C398.385,78.5,408.552,78.5,413.635,78.5L418.719,78.5" id="L_QU_PRE_1" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-system-design-example-3-document-extraction-1_flowchart-v2-pointEnd)"></path></g><g class="edgeLabels"><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g></g><g class="nodes"><g class="node default  " id="flowchart-UP-144" transform="translate(119.0078125, 78.5)"><rect class="basic label-container" style="" x="-76.5078125" y="-33" width="153.015625" height="66"></rect><g class="label" style="" transform="translate(-52.5078125, -21)"><rect></rect><foreignObject width="105.015625" height="42"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>上載文件<br>每天約 50,000 份</p></span></div></foreignObject></g></g><g class="node default  " id="flowchart-QU-145" transform="translate(309.1171875, 78.5)"><rect class="basic label-container" style="" x="-44.6015625" y="-22.5" width="89.203125" height="45"></rect><g class="label" style="" transform="translate(-20.6015625, -10.5)"><rect></rect><foreignObject width="41.203125" height="21"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>queue</p></span></div></foreignObject></g></g><g class="node default  " id="flowchart-PRE-146" transform="translate(488.71875, 78.5)"><rect class="basic label-container" style="" x="-66" y="-43.5" width="132" height="87"></rect><g class="label" style="" transform="translate(-42, -31.5)"><rect></rect><foreignObject width="84" height="63"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>預處理：分頁<br>去重<br>判斷文件類型</p></span></div></foreignObject></g></g></g></g></g></g></g></svg><figcaption>圖 8.8　抽取 pipeline：先以小模型批次處理，驗證不通過才升級到較大的模型，人手只覆核仍不通過和隨機抽樣的文件</figcaption></figure></div>
+<h3 id="key-points" class="sub core"><span>核心重點</span></h3>
+<ul>
+<li><strong>數據流</strong>：上載 → object storage 和 queue → 預處理（分頁、以內容 hash 去重、判斷文件類型）→ 小模型以 Batch API 抽取，每種文件類型使用各自的 schema → 驗證 → 不通過的升級到較大的模型重新抽取 → 仍不通過的交人手覆核 → 寫入索償系統。</li>
+<li><strong>為何使用 Batch API</strong>：<ul>
+<li>任務不需要即時結果，而 batch 的價格是同步呼叫的一半，亦不佔用即時流量的 rate limit。</li>
+<li>代價是結果最遲可能在 24 小時後才返回，次序亦不保證。所以每個 request 都要帶有 <code>custom_id</code>（文件 ID、schema 版本和 prompt 版本），以它配對結果，並確保重新提交時不會重複寫入。</li>
+<li>緊急個案改用同步 API，以全價換取速度，但數量很少。</li>
+</ul>
+</li>
+<li><strong>Structured outputs 加上業務驗證</strong>：<ul>
+<li>以 structured outputs（JSON schema）保證輸出格式合法、欄位齊全。部分最新模型已不接受以強制 tool call 的方式取得 JSON，應直接使用 structured outputs。</li>
+<li>格式合法不等於內容正確，所以還要有業務規則：各項金額加總等於總額、日期在合理範圍之內、保單號碼符合格式並存在於系統。</li>
+<li>每個欄位要求模型同時輸出來源頁碼和原文片段；找不到依據的欄位輸出 null，而不是猜測。</li>
+</ul>
+</li>
+<li><strong>決定性的取捨</strong>：<ul>
+<li><strong>分層處理而不是一律使用大模型</strong>：先由小模型處理全部文件，只有驗證不通過的（假設約 15%）才交給較大的模型。兩種做法同樣使用 Batch API 時，分層處理的成本約為全部使用中型模型的五分之一；再加上 batch 的五折，約為全部以同步呼叫中型模型的十分之一（見下文估算）。</li>
+<li><strong>以什麼作為信心訊號</strong>：不依賴模型自行報告的信心分數，而是採用可以核實的訊號：驗證是否通過、欄位是否附有來源片段、兩個模型的結果是否一致。</li>
+<li><strong>速度與成本</strong>：batch 便宜但慢，同步呼叫快但貴；按文件的期限決定使用哪一條路徑（見下文的時間預算）。</li>
+</ul>
+</li>
+<li><strong>人手覆核和抽樣</strong>：<ul>
+<li>第二次仍不通過的文件（假設約 3%）全部交人手覆核。</li>
+<li>自動通過的文件隨機抽取 2% 覆核，用來估計自動通過部分的實際錯誤率。這是發現「通過驗證但內容錯誤」的唯一方法。</li>
+<li>覆核結果回饋到 eval set 和 prompt；某類文件的錯誤率突然上升，往往代表出現了新版面（drift）。</li>
+</ul>
+</li>
+<li><strong>失敗情況</strong>：batch 內個別 request 出錯或過期，只重新提交該部分；無法解析的文件（空白頁、損毀檔案）送往 dead-letter queue 交人手處理；provider 故障時 queue 會累積，恢復後繼續處理，因為整個 pipeline 本身是異步的。</li>
+<li><strong>Eval 和監控</strong>：每種文件類型各有人手標註的 golden set（合共約 500 份），按欄位報告 exact match；監控驗證通過率、升級比率、抽樣錯誤率和每份文件的成本；更換模型或 prompt 之前，先在 golden set 上比較。</li>
+<li><strong>安全和合規</strong>：storage 採用最小權限、log 中遮蔽個人資料、設定保留期限；每個欄位都可以追溯到來源頁，以及所用的模型和 prompt 版本。</li>
+</ul>
+<h3 id="capacity-and-cost-estimate" class="sub concept"><span>容量與成本估算</span></h3>
+<p>以下全部是估算，價格採用 2026 年 11 月的公開定價；Batch API 按五折計算。為簡化算式，表內所有文件先按 batch 價格計算，緊急個案的差價另外列出。</p>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>假設和算式</th>
+<th>結果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>每天文件量</td>
+<td>題目給定，每份平均 4 頁</td>
+<td>50,000 份，200,000 頁</td>
+</tr>
+<tr>
+<td>處理速度</td>
+<td>平均 50,000 ÷ 86,400 ≈ 0.58 份／秒。上載集中在 10 個辦公小時，高峰係數 3：50,000 ÷ 36,000 × 3</td>
+<td>上載高峰約 4 份／秒，由 queue 吸收；LLM 部分沒有即時 QPS 要求</td>
+</tr>
+<tr>
+<td>每份文件的 token</td>
+<td>每頁圖像約 1,500 token（假設，須以 token counting 實測）× 4 頁 = 6,000；指示和 schema 1,000；輸出 JSON 500</td>
+<td>7,000 輸入、500 輸出</td>
+</tr>
+<tr>
+<td>第一輪：Haiku 5.5，batch</td>
+<td>(7,000 × $0.10 + 500 × $0.50) ÷ 100 萬 = $0.00095，五折後 $0.000475；× 50,000</td>
+<td>每天約 $23.75</td>
+</tr>
+<tr>
+<td>第二輪：15% 升級到 Sonnet 5.5，batch</td>
+<td>(7,000 × $2 + 500 × $10) ÷ 100 萬 = $0.019，五折後 $0.0095；× 7,500</td>
+<td>每天約 $71.25</td>
+</tr>
+<tr>
+<td>緊急個案的差價</td>
+<td>2,500 份改用同步呼叫，補回折扣：2,500 × $0.000475 + 375 × $0.0095</td>
+<td>每天 $4.75</td>
+</tr>
+<tr>
+<td>每月 LLM 成本</td>
+<td>($23.75 + $71.25 + $4.75) × 30 天</td>
+<td>約 $3,000</td>
+</tr>
+<tr>
+<td>對照：全部以 batch 呼叫 Sonnet 5.5</td>
+<td>(50,000 × $0.0095 + 緊急個案差價 2,500 × $0.0095) × 30 天</td>
+<td>約 $15,000，即分層處理本身令成本降至約五分之一</td>
+</tr>
+<tr>
+<td>對照：全部同步呼叫 Sonnet 5.5</td>
+<td>50,000 × $0.019 × 30 天</td>
+<td>約 $28,500，接近分層設計的十倍（batch 約減半，分層處理再降至約五分之一）</td>
+</tr>
+<tr>
+<td>歷史文件（一次過）</td>
+<td>300 萬 × $0.000475 + 45 萬 × $0.0095 = $1,425 + $4,275</td>
+<td>約 $5,700</td>
+</tr>
+<tr>
+<td>歷史文件的人手覆核</td>
+<td>按每日流量的比率：300 萬 × 3% = 90,000 份；自動通過的 291 萬份抽取 2% = 58,200 份；合共 148,200 份 × 1 分鐘 ≈ 2,470 小時</td>
+<td>約 330 人日，遠高於 $5,700 的 LLM 成本</td>
+</tr>
+<tr>
+<td>每天人手覆核量</td>
+<td>第二輪仍不通過的 3% = 1,500 份；自動通過的 48,500 份抽取 2% = 970 份</td>
+<td>約 2,470 份</td>
+</tr>
+<tr>
+<td>覆核人手</td>
+<td>假設每份 1 分鐘：2,470 分鐘 ≈ 41 小時，每人每天工作 7.5 小時</td>
+<td>每天約需 5 至 6 人</td>
+</tr>
+<tr>
+<td>覆核時間的敏感度</td>
+<td>第二輪仍不通過的文件最難處理，假設每份 4 分鐘，抽樣的每份 1 分鐘：1,500 × 4 + 970 × 1 = 6,970 分鐘 ≈ 116 小時，÷ 7.5</td>
+<td>每天約需 15.5 人；文件每天都到達，覆核員每週只工作五天，編制便要約 22 人（基本假設的 5 至 6 人，同樣換算約為 8 人）</td>
+</tr>
+</tbody>
+</table>
+<p>估算帶出這條題目最重要的結論：LLM 成本每月只是約 $3,000，而覆核人手按最樂觀的假設每天亦需 5 至 6 人，按較實際的假設更需約 15 人，成本遠高於此，所以真正需要優化的是人手覆核率，而不是 token 成本。舉例說，把第二輪的模型換成 Opus 5.5（輸入 $4、輸出 $20），第二輪成本會加倍至每天約 $142.5，但只要能夠明顯減少需要人手覆核的文件，仍然值得。</p>
+<p>抽樣的規模亦可以計算：每天抽取 970 份，如果觀察到的錯誤率是 1%，即只有約 10 份出錯。以常用的近似公式計算，95% 置信區間（confidence interval）大約是 ±0.6 個百分點（1.96 × √(0.01 × 0.99 ÷ 970) ≈ 0.0063）。不過出錯的份數這麼少，近似公式並不準確，應改用 Wilson interval，結果約為 0.54% 至 1.85%，並不對稱。這個精確度足以監察整體錯誤率是否大致穩定，卻不足以按日分辨 1% 和 1.5% 的差別；按文件類型分開統計時，十多個類型每天各只有約 100 份樣本，誤差達 ±2 個百分點左右。所以應按週合併樣本（每週約 6,800 份，Wilson interval 約 0.79% 至 1.27%），或者以 statistical process control 圖表（例如 CUSUM）監察趨勢，而不是逐日比較數字。</p>
+<p><strong>時間預算</strong>（批次系統的指標是完成期限，而不是毫秒；以下是設計目標）：</p>
+<table>
+<thead>
+<tr>
+<th>階段</th>
+<th>預算</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>上載至完成預處理</td>
+<td>10 分鐘內</td>
+</tr>
+<tr>
+<td>累積並提交 batch</td>
+<td>每小時提交一次，最多等候 60 分鐘</td>
+</tr>
+<tr>
+<td>第一輪 batch 完成</td>
+<td>最遲 24 小時（以 provider 列明的上限計算，實際所需時間要自行量度）</td>
+</tr>
+<tr>
+<td>驗證和入庫</td>
+<td>數分鐘</td>
+</tr>
+<tr>
+<td>第二輪（升級）</td>
+<td>如果仍然使用 batch，最遲再加 24 小時</td>
+</tr>
+<tr>
+<td>人手覆核（只限第二輪仍不通過的 3%）</td>
+<td>第二輪之後餘下的時間，覆核隊列按期限排序；抽樣覆核在入庫之後才進行，不影響期限</td>
+</tr>
+<tr>
+<td>緊急個案（同步呼叫）</td>
+<td>預處理、抽取和驗證、需要時升級，各約 1 分鐘，合共 3 分鐘內（目標 5 分鐘）</td>
+</tr>
+</tbody>
+</table>
+<p>如果兩輪都使用 batch，最壞情況約為 49 小時，超出 36 小時的要求。解決方法是按期限決定路徑：第二輪預設仍然使用 batch，當文件距離期限不足 24 小時，就改用同步呼叫。即使第二輪全部改為同步呼叫，最壞情況亦縮短至約 25 小時，代價是每天多付 7,500 × $0.0095 ≈ $71，即每月約 $2,100。交人手覆核的 3% 文件，在最壞情況下只餘約 11 小時（36 − 25）；覆核員只在辦公時間工作的話，晚上和週末到達的文件便會超出期限，所以覆核隊列要按期限排序，並安排晚間和週末當值，這亦是上文按每週七天計算編制的原因。</p>
+<h3 id="walkthrough" class="sub walk"><span>逐步解說</span></h3>
+<ol>
+<li><strong>① 釐清需求</strong>：第一個問題「是否需要即時結果」決定了整個架構。答案是絕大部分文件可以等候 36 小時，只有約 5% 要在 5 分鐘內完成，所以設計分成兩條路徑，而不是為了 5% 的文件，令全部文件都付出即時處理的價錢。<ul>
+<li><strong>較弱的答案</strong>：沒有詢問期限，預設每份文件上載後立即同步處理。</li>
+</ul>
+</li>
+<li><strong>② 估算規模</strong>：這一題的估算有三處與前兩題不同。單位是「份文件」而不是 QPS；圖像的 token 數是假設，必須以 token counting 實測；除了 LLM 成本，還計算了人手：每天約 2,470 份文件要覆核，約需 5 至 6 人；如果最難的文件每份要 4 分鐘，人數接近三倍。<ul>
+<li><strong>估算帶出的結論</strong>：LLM 成本每月約 $3,000，遠低於 5 至 6 名覆核人員的成本，所以優化的目標是人手覆核率。這個結論改變了其後的取捨：換用較貴的模型，只要能夠明顯減少人手覆核，仍然值得。</li>
+<li><strong>較弱的答案</strong>：只計算 token 成本，然後用大量時間討論如何再節省數百美元。</li>
+</ul>
+</li>
+<li><strong>③ High-level 設計</strong>：圖 8.8 是一條 pipeline，分為接入、抽取和驗證、覆核和入庫三段。文件先進入 queue 才處理，所以後面的步驟變慢或暫停時，工作只會累積，不會遺失。</li>
+<li><strong>④ 深入：分層處理</strong>。小模型先處理全部文件；驗證不通過的（假設約 15%）才交給較大的模型；仍不通過的（假設約 3%）交人手覆核。每一層只處理上一層解決不到的部分，所以成本最高的資源（人手）只用於最困難的文件。<ul>
+<li><strong>較弱的答案</strong>：「為了準確，全部使用最大的模型」。成本高出許多，而且仍然不知道哪些結果是錯的。</li>
+</ul>
+</li>
+<li><strong>④ 深入：以什麼判斷結果可信</strong>。答案不採用模型自行報告的信心分數，而採用三種可以核實的訊號：業務規則是否通過（例如各項金額加總等於總額）、欄位是否附有來源片段、兩個模型的結果是否一致。Structured outputs 只保證格式合法，並不保證內容正確，兩者要分開處理。<ul>
+<li><strong>較弱的答案</strong>：「要求模型為每個欄位輸出信心分數，低於門檻就交人手」。分數由模型自行報告，無從核實；模型讀錯數字時，分數同樣可以很高。</li>
+</ul>
+</li>
+<li><strong>⑤ 處理問題：時間預算揭示了一個隱藏的衝突</strong>。兩輪都使用 batch，最壞情況約為 49 小時，超出 36 小時的要求。這個問題只有把各階段的時間相加才會發現。解決方法是按期限決定路徑，並計算了代價：即使第二輪全部改為同步呼叫，每月亦只是多付約 $2,100。交人手覆核的文件之後只餘約 11 小時，所以覆核隊列亦要按期限排序，並安排晚間和週末當值。<ul>
+<li><strong>較弱的答案</strong>：只說「使用 Batch API 可以節省一半成本」，沒有核對最遲 24 小時的等候時間是否符合期限。</li>
+</ul>
+</li>
+<li><strong>⑥ Eval 和抽樣</strong>：golden set 按文件類型分開，按欄位報告 exact match。2% 隨機抽樣是發現「通過驗證但內容錯誤」的唯一方法；每天 970 份的樣本，把 1% 錯誤率的估計誤差控制在約 ±0.6 個百分點（Wilson interval 約 0.54% 至 1.85%），足以監察整體水平；要察覺較小的變化，或者按文件類型分析，就要按週合併樣本，或者使用 statistical process control 圖表。</li>
+<li><strong>初學者常見的第一個錯誤</strong>：看到題目有「文件」，就畫出 chunking、embedding 和 vector database。這一題沒有人提出問題，亦沒有內容需要搜尋，每份文件都是完整地交給模型抽取。修正方法：先分辨任務的類型（問答、執行操作，還是批量轉換），再決定需要哪些 component。</li>
+</ol>
+<h3 id="common-mistakes" class="sub pitfall"><span>常見錯誤</span></h3>
+<ul>
+<li><strong>全部文件以中型或更大的模型同步處理</strong>：以中型模型計算，成本已接近分層設計的十倍，模型越大差距越大，亦佔用即時流量的 rate limit。正確做法：先確認是否需要即時結果，不需要就使用 batch，並由小模型開始，不通過才升級。</li>
+<li><strong>以為 structured outputs 等於資料正確</strong>：schema 只保證格式，模型仍然可能把 1,700 讀成 1,100。正確做法：加上業務規則驗證，並要求每個欄位附上來源片段。</li>
+<li><strong>只覆核被標記的文件</strong>：自動通過部分的錯誤率永遠是未知數，質素倒退亦無從察覺。正確做法：對自動通過的文件做隨機抽樣覆核，並持續追蹤抽樣錯誤率。</li>
+<li><strong>沒有處理重複</strong>：重複上載或重新提交 batch 時，同一份文件寫入兩筆記錄，在索償系統可能引致重複賠付。正確做法：以內容 hash 去重，以 <code>custom_id</code> 配對結果，寫入採用 upsert。</li>
+</ul>
+<h3 id="follow-up-questions" class="sub concept"><span>延伸追問</span></h3>
+<ul>
+<li><strong>「為何不採用傳統 OCR 加規則，或者 fine-tune 一個小模型？」</strong> 文件沒有統一版面而且類型繁多，規則的維護成本很高。較穩妥的次序是先以通用模型建立 baseline，同時累積經人手覆核的標註數據；當某類文件數量大而且版面穩定，才考慮以這些數據訓練較小的專門模型，並用同一個 golden set 比較。</li>
+<li><strong>「升級門檻和抽樣比率如何決定？」</strong> 在 golden set 上計算不同門檻之下的自動通過率和錯誤率，選擇錯誤率在業務可接受範圍之內、而自動通過率最高的一點。抽樣比率由所需的估計精確度決定（見上文的置信區間計算），錯誤率長期穩定之後可以調低。</li>
+<li><strong>「出現新類型的文件，如何發現？」</strong> 預處理的分類要設有「其他」類別和信心門檻，並監控各類型的驗證通過率和「其他」所佔的比率。數字突然上升就觸發人手檢視，然後為新類型加入 schema 和 golden set。</li>
+<li><strong>「300 萬份歷史文件應該如何安排？」</strong> 使用與每日流量分開的 queue 和較低的優先級，按 provider 的 batch 上限分批提交。先處理一個小樣本，核實質素和成本估算，再全面執行；寫入必須 idempotent，令整個工作可以隨時暫停和繼續。真正的成本是人手覆核：按每日流量的比率，需要約 330 人日（見估算表）。第二輪仍不通過的約 9 萬份無法避免，應按金額和業務需要排列優先次序，並與覆核團隊議定處理期限；抽樣比率則可以按所需的精確度降低，例如 0.2% 仍有約 5,800 份樣本，1% 錯誤率的估計誤差約 ±0.3 個百分點。</li>
+<li><strong>「模型把手寫金額讀錯，如何防範？」</strong> 以交叉驗證捕捉：各項金額加總要等於總額，表格和發票上的金額要互相吻合。關鍵欄位可以由兩個模型獨立抽取，結果不一致就交人手覆核；高金額的個案則一律覆核。</li>
+</ul>
+<h3 id="exercises" class="sub practice"><span>動手練習</span></h3>
+<ul>
+<li><strong>入門一</strong>：改變一項假設：第一輪驗證不通過的比率由 15% 升至 30%，其餘不變（緊急個案仍佔 5%）。重新計算每天第二輪的成本、緊急個案的差價和每月的 LLM 成本。完成標準：寫出完整算式，得出第二輪每天約 $142.5、差價每天約 $8.3、每月約 $5,200；並說明這個結果為何沒有改變「應優化人手覆核率」的結論。</li>
+<li><strong>入門二</strong>：改變一項假設：自動通過文件的抽樣比率由 2% 升至 5%，其餘不變。重新計算每天的人手覆核量、所需人手，以及觀察到 1% 錯誤率時的 95% 置信區間。完成標準：得出每天抽樣 2,425 份、合共約 3,925 份、約需 9 人、置信區間約 ±0.4 個百分點（Wilson interval 約 0.67% 至 1.48%）；並以一句話說明多用 3 至 4 人換來了什麼。</li>
+<li><strong>進階一</strong>：改變一項需求後重做設計：所有文件都要在上載後 2 小時內完成。完成標準：說明 Batch API 為何不再適用，並計算全部改用同步呼叫後的每月 LLM 成本（約 $5,700）；以算式估計上載高峰時每分鐘的 input token 數（以每秒約 4 份計算，約 168 萬），並說明如何以 queue 和 worker 數量把用量控制在 provider 的 rate limit 之內；列出不受這項改變影響的部分（分層處理、驗證、人手覆核和抽樣）。</li>
+<li><strong>進階二</strong>：請朋友或 AI 扮演面試官，從「延伸追問」抽問兩條，再加上三條本書沒有的追問：「覆核團隊由 6 人減至 3 人，你會改動什麼？」「約 500 份的 golden set 應如何分配給十多種文件類型？」「如何確定某類文件的錯誤率上升是 drift，而不是抽樣的偶然波動？」。每個限時兩分鐘，開口作答並錄音。完成標準：每個回答都引用估算表內的數字或算式作為依據；按 8.2 的 system design 自我評分表，「估算」「Eval 和監控」和「Trade-off」三項都取得 2 分。</li>
+</ul>

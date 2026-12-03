@@ -1,0 +1,135 @@
+<h3 id="how-to-use" class="sub concept"><span>How to Use</span></h3>
+<p>Each Part keeps only the decision rules, defaults and order of steps you need to remember, for review before you start building or the night before an interview. Every item has a full explanation in the matching Part.</p>
+<h3 id="part-01-software" class="sub concept"><span>Part 01 Software</span></h3>
+<ul>
+<li>LLM calls are I/O bound: send requests concurrently with <code>asyncio</code>, and cap how many run at once so you do not hit the rate limit.</li>
+<li>Always validate LLM output with Pydantic before it reaches the business logic that follows.</li>
+<li>Manage the environment of a new project with <code>uv</code> and <code>pyproject.toml</code>.</li>
+<li>For "the k largest or smallest", think of a heap first; brute-force vector search is O(n·d), so large data needs an ANN index.</li>
+<li>Put long-running tasks in a queue for workers to process, and have the front end get the result through polling, SSE or WebSocket.</li>
+<li>Route every LLM call through an LLM gateway that handles retry, fallback, rate limits and cost tracking in one place.</li>
+<li>Any operation that may be retried must be idempotent.</li>
+<li>Git: small commits, clear commit messages, short-lived branches; never commit a secret; store models and datasets with Git LFS, DVC or object storage.</li>
+<li>Manage prompts as code: keep them in the repo, review them through PRs and run evals in CI.</li>
+<li>With no programming background, read 1.5 and 1.6 first: when something fails, read the traceback from the last line up; always pass API keys through environment variables, never write them in the code.</li>
+<li>Choosing a container: a list by default; a dict for lookup by name; a tuple for a fixed group of values; a set for removing duplicates and checking membership.</li>
+<li>For HTTP errors, look at the status code first: a 4xx means you must change the request, and retrying will not help (except 429); retry with backoff only on 429, 5xx and timeouts.</li>
+<li>Define the request and response of a FastAPI endpoint with Pydantic models; never put a blocking call inside <code>async def</code>.</li>
+</ul>
+<h3 id="part-02-llms-rag" class="sub concept"><span>Part 02 LLMs &amp; RAG</span></h3>
+<ul>
+<li>Cost and context limits are both counted in tokens; estimate input and output separately.</li>
+<li>When writing a prompt, treat the model as a clever new colleague who knows nothing of the background: state the task, the audience, the constraints and what success looks like, then give 2 to 5 varied examples.</li>
+<li>The API is stateless, so for multi-turn conversations you must send back the full history yourself; on 429 and 5xx, retry with exponential backoff plus jitter, using the SDK's built-in retry first.</li>
+<li>Three ways to cut cost: prompt caching, the Batch API (for tasks that are not real time) and model routing (simple tasks go to smaller models).</li>
+<li>Embeddings are poor at exact keywords, so use hybrid search by default (vector plus BM25, merged with RRF).</li>
+<li>If you already use Postgres and the data is in the millions of rows or fewer, choose pgvector first.</li>
+<li>When RAG gets something wrong, first decide whether retrieval or generation failed; the fixes are completely different.</li>
+<li>If the knowledge base is only a few dozen pages, putting it straight into the context may be simpler; RAG adds knowledge, fine-tuning changes behaviour.</li>
+<li>Start chunking with a recursive splitter and keep metadata such as source, page number and section; split well-structured documents by heading.</li>
+<li>The order for improving retrieval quality: add a reranker first (best value for the cost), then consider query rewriting, parent-child and contextual enrichment.</li>
+<li>Changing the embedding model means re-embedding all the data, so compare candidates on your own data before you choose.</li>
+<li>Processing documents: for simple structure and few pages, give the page images or the PDF straight to a vision model; for large volumes, or where you need search or word-for-word accuracy, run them through OCR or a parsing pipeline first.</li>
+<li>Data extracted from images must also pass schema and business-rule checks; anything that fails goes to a person for review.</li>
+<li>Set the depth of thinking with effort, and choose the level with evals; thinking tokens are billed as output tokens and count towards <code>max_tokens</code>.</li>
+<li>Programs should not parse the thinking content; if you need the reasoning, add a field to the structured output.</li>
+<li>More context is not always better: aim for the smallest set of high-quality tokens that is enough for the task, and put stable content first to work with prompt caching.</li>
+</ul>
+<h3 id="part-03-agents" class="sub concept"><span>Part 03 Agents</span></h3>
+<ul>
+<li>The order of choice: a single LLM call with a good prompt; a workflow only if that is not enough; an agent only if you really need the flexibility.</li>
+<li>A tool's name and description are all the model has to choose tools by: state when to use it, when not to use it and the argument format.</li>
+<li>Arguments generated by the model are untrusted input and must be validated; actions such as deleting, paying and sending email need human confirmation.</li>
+<li>When you need output in a fixed format, use native structured outputs first; once the format is right, still check the content against business rules.</li>
+<li>Every agent loop needs a max iterations limit and a budget; at 95% accuracy per step, the success rate after 20 steps is only about 36%.</li>
+<li>The quality of the tools and the clarity of their error messages often affect an agent's performance more than the prompt does.</li>
+<li>If the logic is simple, call the API directly; use a framework such as LangGraph only when you need checkpointing, human approval or complex branching.</li>
+<li>Multi-agent suits only work that splits cleanly into independent subtasks that can run in parallel; when the subtasks need a lot of shared context, a single agent is better.</li>
+<li>Memory needs a write policy: what to record, when to update it and when to delete it; long-term memory involves personal data and must support deletion.</li>
+<li>MCP provides tools and data, Agent Skills provide ways of doing things; before connecting a third-party MCP server, review its permissions and tool descriptions.</li>
+<li>When reading the model's reply, select text by block type, not by position; when adding the assistant's reply to <code>messages</code>, keep it whole.</li>
+<li>The order of work for a coding agent: plan first, then edit, then verify with tests; without tests or another way to verify, you cannot tell whether it has finished.</li>
+<li>Permission settings are a convenience; the sandbox is the real protection: restrict commands with an allow-list and keep file paths inside the project directory.</li>
+<li>Computer use is slower, more expensive and less reliable than an API, so use it only when there is no API; web page content is untrusted input.</li>
+</ul>
+<h3 id="part-04-ops-eval" class="sub concept"><span>Part 04 Ops &amp; Eval</span></h3>
+<ul>
+<li>Have an eval before you change a prompt, model or retrieval setting; without one, you can only judge a change by feel.</li>
+<li>Start with 20 to 50 high-quality, representative cases, then add every production failure to the dataset.</li>
+<li>The order of preference for scoring methods: code-based (deterministic), then LLM-as-a-judge, then human evaluation (used for calibration).</li>
+<li>Error analysis is the most important step: review failed cases by hand, categorise them, and set priorities by how often each occurs.</li>
+<li>Judge design: binary beats a score scale, each judge assesses only one dimension, write the reasoning before the verdict, and measure agreement against human labels.</li>
+<li>For RAG, measure retrieval (recall@k, MRR) and generation (faithfulness, answer relevance) separately, and include questions that have no answer.</li>
+<li>For agents, measure the outcome first (whether the task was completed), then review the trajectory; measure reliability with pass^k.</li>
+<li>Code is not the only thing that needs version control: record prompts, model versions, retrieval settings, eval datasets and tool definitions too.</li>
+<li>CI: run a small eval set on every PR and the full eval set after merge or nightly; block the merge if the score is below the threshold.</li>
+<li>Trace every request and track cost per feature and per user; set alerts for cost spikes, rising error rates and drops in quality.</li>
+<li>Release a new prompt or model to a small share of users first, and keep a way to roll back quickly.</li>
+<li>Choose models by your own benchmark, comparing quality, latency and cost together; use public benchmarks only for an initial shortlist.</li>
+</ul>
+<h3 id="part-05-safety" class="sub concept"><span>Part 05 Safety</span></h3>
+<ul>
+<li>Match controls to risk level: writing marketing copy and approving loans need completely different controls.</li>
+<li>Prompt injection has no single fix; you need defence in depth.</li>
+<li>Check for the lethal trifecta: access to private data, exposure to untrusted content and the ability to communicate externally; avoid having all three at once wherever possible.</li>
+<li>Permissions are enforced by the system, not by the prompt: filter by user permissions at retrieval time, rather than relying on telling the model "do not say".</li>
+<li>Treat model output as untrusted input: escape it, validate it, and run any code in a sandbox.</li>
+<li>Guardrails sit at both input and output; use rule-based checks and classifier models first, and LLM-based checks only when you really need them.</li>
+<li>Measure both the block rate and the false-block rate of guardrails with evals; being too strict is also a failure.</li>
+<li>Where personal data is involved, follow data minimisation and purpose limitation, mask PII in logs and set retention periods.</li>
+<li>Keep human oversight and an audit trail for high-risk decisions.</li>
+<li>If the product serves users in the EU, watch the EU AI Act; the regulatory timetable changes, so for real projects check the latest official information.</li>
+</ul>
+<h3 id="part-06-ml-fundamentals" class="sub concept"><span>Part 06 ML Fundamentals</span></h3>
+<ul>
+<li>Always build a baseline first (such as Logistic Regression), so that later improvements have something to be compared against.</li>
+<li>Split the train, validation and test sets before any preprocessing; put the preprocessing inside a <code>Pipeline</code> to avoid data leakage.</li>
+<li>With imbalanced data, do not look only at accuracy; look at precision, recall, F1 and the confusion matrix as well.</li>
+<li>Choose the metric by business cost: favour recall when nothing may be missed, and precision when nothing may be wrongly flagged.</li>
+<li>For tabular data, try gradient boosting (XGBoost, LightGBM) first; there is no need to start with deep learning.</li>
+<li>Record the parameters, data version, code version and results of every training run, so it can be reproduced.</li>
+<li>Run data quality checks (missing values, duplicates, format, freshness) automatically in the pipeline.</li>
+<li>Release with shadow, canary or A/B testing, and use a Model Registry to allow fast rollback.</li>
+<li>After release, monitor four levels: system, data, model and business; when you find drift, investigate the cause before deciding whether to retrain.</li>
+<li>Training a neural network is the same loop each time: forward pass, compute the loss, backpropagation, update the weights; check both training loss and validation loss every epoch.</li>
+<li>A PyTorch training loop has the same four steps for every batch: <code>optimizer.zero_grad()</code>, forward pass and loss, <code>loss.backward()</code>, <code>optimizer.step()</code>.</li>
+<li>Call <code>model.eval()</code> before evaluation and inference, and wrap them in <code>torch.no_grad()</code>; the model and the data must be on the same device.</li>
+<li>The order for improving model behaviour: improve the prompt first, add RAG when knowledge is missing, and consider fine-tuning last; measure the base model's baseline before you train.</li>
+<li>Use LoRA for fine-tuning by default; data quality matters more than quantity, and training and inference must use the same chat template.</li>
+</ul>
+<h3 id="part-07-build-projects" class="sub concept"><span>Part 07 Build Projects</span></h3>
+<ul>
+<li>Define your target role and type of company first, collect 20 to 30 JDs to count the skills they ask for, and use projects to fill the biggest gaps.</li>
+<li>One deep project beats five shallow ones.</li>
+<li>Limit market research to one or two weeks, then start building.</li>
+<li>Define success by a measurable result, such as "processing time cut from 2 hours to 15 minutes".</li>
+<li>Choose a problem where you have a distinctive advantage, such as language skills or industry knowledge.</li>
+<li>Write a design doc before you build, record important decisions in ADRs, and state the conditions for revisiting them.</li>
+<li>Finish the walking skeleton and the eval first, then improve part by part.</li>
+<li>You can use AI coding tools to build faster, but you must understand every line of code.</li>
+<li>Complete an MVP with real depth in 4 to 8 weeks, with clear milestones.</li>
+<li>When you release, provide a demo, a README, eval results and a technical article; write your CV in terms of results, with specific numbers.</li>
+</ul>
+<h3 id="part-08-interviewing" class="sub concept"><span>Part 08 Interviewing</span></h3>
+<ul>
+<li>The order for answering a technical question: confirm the question, give the conclusion first, explain why, describe the trade-offs, then give a real example.</li>
+<li>If you do not know, say so plainly, then explain how you would reason it out or find the answer; guessing wildly loses the most marks.</li>
+<li>Coding questions: explain your approach first, write a working solution before optimising, test it yourself with an example when you finish, and finally state the time and space complexity.</li>
+<li>The order for system design: clarify requirements, estimate scale, high-level design, go deep on the key parts, handle failure and scaling, then summarise the trade-offs.</li>
+<li>AI system design must cover the eval strategy, guardrails, cost estimates, observability and fallback.</li>
+<li>AI-augmented interviews test judgement: design the approach yourself, break the task into small parts, generate and verify step by step, and be able to explain every line of code.</li>
+<li>Answer behavioural questions with STAR, with numbers in the result.</li>
+<li>Be ready to explain one or two projects in depth, and expect the interviewer to probe any technical detail.</li>
+<li>During intensive preparation, do 2 to 3 mock interviews a week, and write notes and review after each one.</li>
+</ul>
+<h3 id="part-09-project-ideas" class="sub concept"><span>Part 09 Project Ideas</span></h3>
+<ul>
+<li>Order: first finish a small version of CantoBench (1 to 2 weeks) to build the basics of evals and judges, then make RegPilot your main project.</li>
+<li>Choose one supporting project according to your target role; keep MockLoop for your job search, so you build it and practise interviews at the same time.</li>
+<li>Build the eval set as early as possible once a project starts, then measure every improvement with the same eval set and keep before-and-after numbers.</li>
+<li>Metrics depend on the project: report recall@k and faithfulness for RAG, accuracy per field for extraction, and task completion rate and pass^k for agents.</li>
+<li>Report cost and latency as well, such as cost per query and P95 latency.</li>
+<li>Safety testing is part of the project: prepare a test set of prompt injection and out-of-scope questions, and measure the block rate and false-block rate.</li>
+<li>Record important architecture decisions in ADRs, and use them in interviews to explain the trade-offs.</li>
+<li>Describe each project on your CV by results and numbers, not by a list of technologies you used.</li>
+</ul>

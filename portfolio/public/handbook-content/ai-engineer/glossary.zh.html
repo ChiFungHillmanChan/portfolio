@@ -1,0 +1,1411 @@
+<h3 id="how-to-use" class="sub concept"><span>用法</span></h3>
+<p>本書保留英文技術名詞，因為文件、招聘廣告和面試都使用英文。下表按 Part 分組，為每個術語提供一句中文解釋；已有通用中文譯名的，會在解釋開首以括號列出。閱讀正文時遇到不熟悉的術語，可以先查閱這裡，再返回對應的主題。每個主題的「新手入門」另有該主題的名詞解釋，說明較詳細；這裡的詞彙表則用於跨主題查閱。</p>
+<h3 id="software-basics" class="sub concept"><span>軟件基礎</span></h3>
+<table>
+<thead>
+<tr>
+<th>術語</th>
+<th>解釋</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Type hints</td>
+<td>（類型標註）在 Python code 中標明變數和函數的類型，令 code 易讀，亦令 IDE 和 AI coding tool 更準確。</td>
+</tr>
+<tr>
+<td>Pydantic</td>
+<td>以 Python class 定義數據結構並自動 validate 的 library，常用來檢查 LLM 的輸出。</td>
+</tr>
+<tr>
+<td>async / await</td>
+<td>Python 的非同步語法，可以在等待 I/O（例如 LLM call）期間處理其他工作。</td>
+</tr>
+<tr>
+<td>Generator</td>
+<td>以 <code>yield</code> 逐個產生結果的函數，是 streaming 的基礎。</td>
+</tr>
+<tr>
+<td>Big-O</td>
+<td>描述演算法的時間或空間需求如何隨輸入規模增長的記號。</td>
+</tr>
+<tr>
+<td>Heap</td>
+<td>（堆）可以快速取出最大或最小元素的結構，常用來處理 top-k 問題。</td>
+</tr>
+<tr>
+<td>Idempotency</td>
+<td>（冪等性）同一個操作重複執行多次，結果與執行一次相同，是安全 retry 的前提。</td>
+</tr>
+<tr>
+<td>Rate limiting</td>
+<td>（速率限制）限制每個用戶或每段時間的 request 數量，保護系統和控制成本。</td>
+</tr>
+<tr>
+<td>Message queue</td>
+<td>（訊息佇列）把工作排隊交給 worker 在背景處理，適合耗時較長的任務。</td>
+</tr>
+<tr>
+<td>LLM gateway</td>
+<td>置於應用程式與各 LLM provider 之間的一層，統一處理 routing、retry、fallback 和成本追蹤。</td>
+</tr>
+<tr>
+<td>Trunk-based development</td>
+<td>以短期 branch 頻繁 merge 回 main 的 Git 工作方式。</td>
+</tr>
+<tr>
+<td>Conventional Commits</td>
+<td>一套 commit message 格式約定，例如 <code>feat:</code>、<code>fix:</code>。</td>
+</tr>
+<tr>
+<td>Interpreter</td>
+<td>讀取並執行 Python code 的程式；輸入 <code>python</code> 或 <code>uv run</code> 時啟動的就是它。</td>
+</tr>
+<tr>
+<td>Variable</td>
+<td>（變數）綁定到某個值的名稱，其後可以用這個名稱取得該值。</td>
+</tr>
+<tr>
+<td>Mutable / immutable</td>
+<td>建立後可以原地修改的型別（list、dict、set），以及不可修改的型別（int、str、tuple）。</td>
+</tr>
+<tr>
+<td>Exception</td>
+<td>程式執行期間出現的錯誤；沒有處理便會令程式中止，並印出 traceback。</td>
+</tr>
+<tr>
+<td>Traceback</td>
+<td>程式出錯時 Python 印出的錯誤報告，列出出錯的檔案、行數和原因，應由最後一行讀起。</td>
+</tr>
+<tr>
+<td>Environment variable</td>
+<td>（環境變數）在程式以外設定、由作業系統提供給程式的名稱和值；API key 等 secret 經它傳入。</td>
+</tr>
+<tr>
+<td>Decorator</td>
+<td>包裝另一個函數以加入額外行為的函數，寫法是在函數上方加上 <code>@名稱</code>。</td>
+</tr>
+<tr>
+<td>Context manager</td>
+<td>以 <code>with</code> 使用的 object，保證檔案、連線等資源在用完後釋放。</td>
+</tr>
+<tr>
+<td>Client / server</td>
+<td>發出 request 的一方是 client，持續執行並回應 request 的一方是 server。</td>
+</tr>
+<tr>
+<td>HTTP method</td>
+<td>表示操作類型的動詞，例如 <code>GET</code>（讀取）、<code>POST</code>（建立資料或觸發操作）、<code>DELETE</code>（刪除）。</td>
+</tr>
+<tr>
+<td>Status code</td>
+<td>Response 內表示處理結果的三位數字：2xx 成功，4xx 是 client 的錯誤，5xx 是 server 的錯誤。</td>
+</tr>
+<tr>
+<td>Endpoint</td>
+<td>API 提供的一項功能，以 method 加 URL 路徑識別，例如 <code>POST /tickets</code>。</td>
+</tr>
+<tr>
+<td>Header</td>
+<td>附在 request 或 response 上的「名稱: 值」資料，用來傳遞身份、格式等資訊。</td>
+</tr>
+<tr>
+<td>JSON</td>
+<td>以文字表示結構化數據的通用格式，絕大部分 Web API 都以它作為 request 和 response 的正文。</td>
+</tr>
+<tr>
+<td>Stateless</td>
+<td>Server 不保存上一個 request 的資料，每個 request 都要附上所需的全部資訊；LLM API 亦是如此。</td>
+</tr>
+<tr>
+<td>FastAPI</td>
+<td>Python 的 web framework，以 type hints 和 Pydantic model 自動驗證 request，並產生互動文件。</td>
+</tr>
+<tr>
+<td>Middleware</td>
+<td>在 request 到達業務邏輯之前先執行的一層 code，常用來處理身份驗證、log 和 rate limiting。</td>
+</tr>
+<tr>
+<td>LRU</td>
+<td>（Least recently used）容量已滿時，淘汰最久沒有使用的項目的 cache 策略。</td>
+</tr>
+<tr>
+<td>TTL</td>
+<td>（Time to live）cache 項目的有效期限，過期後須重新取得。</td>
+</tr>
+<tr>
+<td>Idempotency key</td>
+<td>隨寫入類 request 附上的唯一編號，令重複發出的 request 只執行一次。</td>
+</tr>
+<tr>
+<td>Dead-letter queue</td>
+<td>存放多次處理仍然失敗的工作的 queue，留待人手檢視。</td>
+</tr>
+<tr>
+<td>Upsert</td>
+<td>記錄已經存在就更新、不存在才新增的寫入方式，令重複執行的結果保持一致。</td>
+</tr>
+<tr>
+<td>Virtual environment</td>
+<td>每個 project 專用的一套 library，與其他 project 互不影響；<code>uv</code> 會自動建立（<code>.venv</code> 資料夾）。</td>
+</tr>
+<tr>
+<td>f-string</td>
+<td>在引號前加上 <code>f</code> 的字串，<code>{}</code> 內的算式會被換成它的值，常用來組合 prompt。</td>
+</tr>
+<tr>
+<td>Coroutine / event loop</td>
+<td><code>async def</code> 函數產生的可暫停工作，以及負責安排這些工作輪流執行的排程器。</td>
+</tr>
+<tr>
+<td>Topological sort</td>
+<td>為有依賴關係的工作排出可行的執行次序，例如 workflow 中各個步驟的先後。</td>
+</tr>
+<tr>
+<td>Polling / webhook</td>
+<td>Client 定時查詢工作是否完成，或由 server 在完成後主動呼叫 client 提供的 URL。</td>
+</tr>
+<tr>
+<td>Staging area</td>
+<td>Git 中存放「下一個 commit 將會包含的改動」的區域，以 <code>git add</code> 加入。</td>
+</tr>
+<tr>
+<td>Pull request</td>
+<td>要求把一個 branch 的改動 merge 到另一個 branch 的申請，是 code review 進行的地方。</td>
+</tr>
+<tr>
+<td>OpenAPI</td>
+<td>描述 API 的 endpoint、輸入和輸出的標準規格；FastAPI 會自動產生。</td>
+</tr>
+</tbody>
+</table>
+<h3 id="llms-and-rag" class="sub concept"><span>LLM 與 RAG</span></h3>
+<table>
+<thead>
+<tr>
+<th>術語</th>
+<th>解釋</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Token</td>
+<td>模型處理文字的單位，計費和 context 限制都以 token 計算；一個中文字通常是 1 至 2 個 token。</td>
+</tr>
+<tr>
+<td>Context window</td>
+<td>模型一次可以處理的 token 上限，輸入和輸出都計算在內。</td>
+</tr>
+<tr>
+<td>Transformer</td>
+<td>現代 LLM 採用的神經網絡架構，以 attention 計算 token 之間的關係。</td>
+</tr>
+<tr>
+<td>Attention</td>
+<td>（注意力機制）讓每個 token 按相關程度參考其他 token 的計算方式。</td>
+</tr>
+<tr>
+<td>Temperature</td>
+<td>控制輸出隨機程度的 sampling 參數。Claude 較新的模型（Opus 4.7 及之後的 Opus、Fable，以及 5.x 的 Sonnet 和 Haiku）不接受自訂數值，API 版本 2026-10-21 起所有 Claude 模型都會拒絕這類參數，部分其他 provider 的 reasoning 模型亦不接受；應改以 prompt 和 effort 調整輸出。</td>
+</tr>
+<tr>
+<td>Reasoning model</td>
+<td>回答之前先進行內部思考的模型，多步推理較準確，但速度較慢、成本較高。</td>
+</tr>
+<tr>
+<td>Hallucination</td>
+<td>（幻覺）模型自信地給出沒有根據或錯誤的內容。</td>
+</tr>
+<tr>
+<td>Knowledge cutoff</td>
+<td>（知識截止日期）模型訓練數據的截止時間，其後的資訊模型並不知道。</td>
+</tr>
+<tr>
+<td>System prompt</td>
+<td>置於對話開首的指示，用來定義角色、規則和輸出格式。</td>
+</tr>
+<tr>
+<td>Few-shot examples</td>
+<td>在 prompt 中提供數個示範例子，用來控制輸出的格式和風格。</td>
+</tr>
+<tr>
+<td>Chain-of-thought</td>
+<td>要求模型先逐步推理、再給出答案的 prompt 技巧。</td>
+</tr>
+<tr>
+<td>Prompt chaining</td>
+<td>把大任務拆成數個依次執行的 prompt，每一步可以獨立測試。</td>
+</tr>
+<tr>
+<td>Streaming</td>
+<td>逐個 token 返回回應，令用戶更早看到輸出。</td>
+</tr>
+<tr>
+<td>Prompt caching</td>
+<td>把重複出現的長 prefix 緩存起來，降低成本和延遲。</td>
+</tr>
+<tr>
+<td>Batch API</td>
+<td>以非即時方式批量處理 request 的介面，價格通常約為五折。</td>
+</tr>
+<tr>
+<td>Model routing</td>
+<td>按任務難度把 request 分派給不同大小的模型，以節省成本。</td>
+</tr>
+<tr>
+<td>Multimodal</td>
+<td>（多模態）模型可以處理文字以外的輸入，例如圖片、PDF 和音頻。</td>
+</tr>
+<tr>
+<td>Embedding</td>
+<td>（向量表示）把文字轉成一組數字，語義相近的文字在向量空間中距離較近。</td>
+</tr>
+<tr>
+<td>Cosine similarity</td>
+<td>（餘弦相似度）以兩個向量的夾角衡量相似程度，是最常用的相似度計算方法。</td>
+</tr>
+<tr>
+<td>Matryoshka</td>
+<td>一種 embedding 訓練方式，令向量可以截短維度，以少許準確度換取較少的儲存空間。</td>
+</tr>
+<tr>
+<td>Vector database</td>
+<td>（向量資料庫）儲存 embedding 並支援相似度搜尋的資料庫。</td>
+</tr>
+<tr>
+<td>ANN</td>
+<td>（近似最近鄰搜尋）以少許準確度換取速度的向量搜尋方法，無須逐一比較所有向量。</td>
+</tr>
+<tr>
+<td>HNSW</td>
+<td>最常用的 ANN index，採用多層 graph 結構，速度和準確度平衡較佳，但佔用較多 memory。</td>
+</tr>
+<tr>
+<td>BM25</td>
+<td>傳統的關鍵字搜尋排序演算法，擅長處理精確字詞，例如產品編號和人名。</td>
+</tr>
+<tr>
+<td>Hybrid search</td>
+<td>（混合搜尋）同時使用向量搜尋和關鍵字搜尋，再合併兩者的結果。</td>
+</tr>
+<tr>
+<td>RRF</td>
+<td>（Reciprocal Rank Fusion）按各結果在不同搜尋方法中的排名合併結果的方法。</td>
+</tr>
+<tr>
+<td>RAG</td>
+<td>（檢索增強生成）先搜尋相關資料，再讓模型根據這些資料回答。</td>
+</tr>
+<tr>
+<td>Grounding</td>
+<td>要求模型只根據所提供的資料回答，不可自行補充。</td>
+</tr>
+<tr>
+<td>Chunking</td>
+<td>把文件切分成較小段落，以便 embedding 和搜尋。</td>
+</tr>
+<tr>
+<td>Metadata filtering</td>
+<td>以日期、部門、權限等屬性篩選搜尋範圍。</td>
+</tr>
+<tr>
+<td>Contextual enrichment</td>
+<td>在 chunk 前面加上文件標題、章節路徑或一句背景說明，提升 retrieval 準確度。</td>
+</tr>
+<tr>
+<td>Reranking</td>
+<td>（重新排序）以較準確但較慢的模型為初步搜尋結果重新排序。</td>
+</tr>
+<tr>
+<td>Query rewriting</td>
+<td>把用戶的問題改寫成獨立、清楚的搜尋 query。</td>
+</tr>
+<tr>
+<td>HyDE</td>
+<td>先讓 LLM 生成一個假設答案，再以該答案進行搜尋的技巧。</td>
+</tr>
+<tr>
+<td>GraphRAG</td>
+<td>以實體和關係建立 knowledge graph 的 RAG 做法，適合跨文件連結和全局總結，但建立成本高。</td>
+</tr>
+<tr>
+<td>Fine-tuning</td>
+<td>（微調）以額外數據繼續訓練模型，用來改變行為、格式或風格。</td>
+</tr>
+<tr>
+<td>Tokenizer</td>
+<td>把文字切成 token、再把每個 token 換成編號的工具；各模型的 tokenizer 不同，token 數目亦不同。</td>
+</tr>
+<tr>
+<td>Sampling</td>
+<td>按機率分佈抽出下一個 token 的步驟，是 LLM 輸出帶有隨機性的原因。</td>
+</tr>
+<tr>
+<td>top_p</td>
+<td>只在累計機率達到 p 的數個最高機率 token 之中抽樣的 sampling 參數；在 Claude 上的限制與 temperature 相同。</td>
+</tr>
+<tr>
+<td>Zero-shot</td>
+<td>Prompt 內不提供任何示範例子，只以文字說明任務。</td>
+</tr>
+<tr>
+<td>stop_reason</td>
+<td>Response 內說明模型為何停止的欄位，例如 <code>end_turn</code>（已經答完）、<code>max_tokens</code>（達到上限）、<code>tool_use</code>（等待工具結果）。</td>
+</tr>
+<tr>
+<td>Exponential backoff</td>
+<td>每次重試前的等待時間倍增；加上隨機時間（jitter）可以避免多個 client 同時重試。</td>
+</tr>
+<tr>
+<td>Thinking token</td>
+<td>又稱 reasoning token，模型在最終答案之前用於推理的 token，按 output token 計費。</td>
+</tr>
+<tr>
+<td>Adaptive thinking</td>
+<td>由模型自行決定是否思考和思考多少的設定，開發者只以等級給出方向。</td>
+</tr>
+<tr>
+<td>Effort</td>
+<td>開發者給模型的等級，表示願意為一次回應花費多少 token，包括思考的深度。</td>
+</tr>
+<tr>
+<td>Thinking summary</td>
+<td>API 返回的思考摘要，由原始推理濃縮而成，並非原文，不應以程式解析。</td>
+</tr>
+<tr>
+<td>Context rot</td>
+<td>Context 越長，模型越難準確找回和運用其中資訊的現象。</td>
+</tr>
+<tr>
+<td>Just-in-time retrieval</td>
+<td>Context 內只保留檔案路徑或 ID 等引用，到需要時才以工具載入資料。</td>
+</tr>
+<tr>
+<td>Vision 模型</td>
+<td>又稱 VLM，可以接受圖片輸入的 LLM。</td>
+</tr>
+<tr>
+<td>Visual token</td>
+<td>圖片被切成小方格（patch）後轉換而成的 token，與文字 token 一樣佔用 context 並計費。</td>
+</tr>
+<tr>
+<td>OCR</td>
+<td>（Optical character recognition）把圖片中的文字轉成可以搜尋和複製的文字。</td>
+</tr>
+<tr>
+<td>Base64</td>
+<td>把二進制資料編碼成純文字的方法，令圖片可以放進 JSON request。</td>
+</tr>
+<tr>
+<td>STT / TTS</td>
+<td>Speech-to-text 把語音轉成文字（又稱 ASR）；text-to-speech 把文字轉成語音。</td>
+</tr>
+<tr>
+<td>Speech-to-speech 模型</td>
+<td>直接接受語音並輸出語音的模型，中間不必先轉成文字，延遲較低。</td>
+</tr>
+<tr>
+<td>Barge-in</td>
+<td>用戶在 voice agent 說話途中打斷，系統須即時停止播放並聆聽。</td>
+</tr>
+<tr>
+<td>WER / CER</td>
+<td>語音辨識的錯誤率，分別以詞和字元為單位計算；中文一般採用 CER。</td>
+</tr>
+<tr>
+<td>Dot product</td>
+<td>（點積）兩個向量相同位置的數字相乘後加總；向量長度都是 1 時，結果等於 cosine similarity。</td>
+</tr>
+<tr>
+<td>Normalise</td>
+<td>把向量縮放成長度 1 而不改變方向。</td>
+</tr>
+<tr>
+<td>Top-k</td>
+<td>只取分數最高的 k 個結果。</td>
+</tr>
+<tr>
+<td>Brute force</td>
+<td>與全部向量逐一比較的搜尋方法，結果最準確，但數據量大時太慢。</td>
+</tr>
+<tr>
+<td>Pre-filter / post-filter</td>
+<td>先按 metadata 篩選再作向量搜尋，或先搜尋再篩選；後者可能令結果不足 k 個。</td>
+</tr>
+<tr>
+<td>Overlap</td>
+<td>相鄰兩個 chunk 重疊的部分，用來避免句子在切分位置被截斷。</td>
+</tr>
+<tr>
+<td>Bi-encoder / cross-encoder</td>
+<td>Query 和文件分開編碼（速度快，用於第一階段搜尋），或一併輸入後直接評分（較準確，用於 reranking）。</td>
+</tr>
+<tr>
+<td>NFKC</td>
+<td>一種 Unicode 正規化方式，會把全形英數轉成半形，令同一內容的不同寫法統一。</td>
+</tr>
+<tr>
+<td>Bigram</td>
+<td>連續兩個字元組成的片段，可以作為中文關鍵字搜尋的簡單切分方法。</td>
+</tr>
+<tr>
+<td>Code-switching</td>
+<td>同一句之內混用兩種語言，例如中英夾雜。</td>
+</tr>
+</tbody>
+</table>
+<h3 id="agents" class="sub concept"><span>Agents</span></h3>
+<table>
+<thead>
+<tr>
+<th>術語</th>
+<th>解釋</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Tool use</td>
+<td>又稱 function calling，模型返回工具名稱和參數，由你的 code 執行後把結果交回模型。</td>
+</tr>
+<tr>
+<td>Parallel tool calls</td>
+<td>模型在同一輪要求呼叫數個工具，你可以併發執行。</td>
+</tr>
+<tr>
+<td>Structured outputs</td>
+<td>（結構化輸出）令模型的輸出必定符合指定 schema 的功能。</td>
+</tr>
+<tr>
+<td>Constrained decoding</td>
+<td>在生成過程中限制可選的 token，保證輸出符合 schema。</td>
+</tr>
+<tr>
+<td>Instructor</td>
+<td>包裝各 provider 的 library，直接返回 Pydantic object，validation 失敗時會自動 retry。它對 Anthropic 預設強制模型呼叫工具，較新的 Claude 模型不接受，所以本書以 native structured outputs 示範（見 3.2）。</td>
+</tr>
+<tr>
+<td>Agent</td>
+<td>由模型自行決定下一步行動、循環呼叫工具直至完成任務的系統。</td>
+</tr>
+<tr>
+<td>Workflow</td>
+<td>步驟和次序由 code 預先決定的 LLM 流程，比 agent 穩定和易於測試。</td>
+</tr>
+<tr>
+<td>ReAct</td>
+<td>推理（Reason）和行動（Act）交替進行的 agent 模式。</td>
+</tr>
+<tr>
+<td>Human-in-the-loop</td>
+<td>（人類介入）在高風險步驟暫停，等待人類批准後才繼續。</td>
+</tr>
+<tr>
+<td>Routing</td>
+<td>先為輸入分類，再交給對應的 prompt 或模型處理。</td>
+</tr>
+<tr>
+<td>Orchestrator-workers</td>
+<td>由一個 LLM 動態拆分任務並分派給多個 worker，再整合結果。</td>
+</tr>
+<tr>
+<td>Evaluator-optimizer</td>
+<td>一個 LLM 負責生成，另一個負責評分和提出意見，循環改進。</td>
+</tr>
+<tr>
+<td>Plan-and-execute</td>
+<td>先制定完整計劃，再逐步執行，可以中途重新計劃。</td>
+</tr>
+<tr>
+<td>Reflection</td>
+<td>完成後自我檢討並修改輸出的模式。</td>
+</tr>
+<tr>
+<td>LangGraph</td>
+<td>以 graph（state、node、edge）編排 agent 流程的 framework。</td>
+</tr>
+<tr>
+<td>State</td>
+<td>在 graph 的各個 node 之間共享和更新的數據。</td>
+</tr>
+<tr>
+<td>Checkpointing</td>
+<td>每一步自動儲存 state，支援中斷後恢復和人類審批。</td>
+</tr>
+<tr>
+<td>Multi-agent</td>
+<td>由多個各有分工的 agent 合作完成任務的架構。</td>
+</tr>
+<tr>
+<td>Supervisor</td>
+<td>又稱 orchestrator，負責分派工作和整合結果的 agent。</td>
+</tr>
+<tr>
+<td>Handoff</td>
+<td>一個 agent 把對話和控制權轉交給另一個 agent。</td>
+</tr>
+<tr>
+<td>Short-term memory</td>
+<td>當前對話的 context，即 messages list。</td>
+</tr>
+<tr>
+<td>Long-term memory</td>
+<td>跨 session 保存的記憶，例如用戶偏好和過往決定。</td>
+</tr>
+<tr>
+<td>Context compaction</td>
+<td>Context 接近上限時自動總結舊內容，以便繼續工作。</td>
+</tr>
+<tr>
+<td>Context engineering</td>
+<td>設計和管理進入 context 的內容，令模型在每一步都看到合適的資訊。</td>
+</tr>
+<tr>
+<td>Agentic RAG</td>
+<td>由 agent 自行決定是否搜尋、搜尋什麼和搜尋多少次的 RAG。</td>
+</tr>
+<tr>
+<td>MCP</td>
+<td>（Model Context Protocol）連接 AI 應用程式與外部工具和數據的開放協議。</td>
+</tr>
+<tr>
+<td>A2A</td>
+<td>（Agent2Agent）讓不同 agent 互相發現和溝通的開放協議。</td>
+</tr>
+<tr>
+<td>Agent Skills</td>
+<td>以包含 <code>SKILL.md</code> 的資料夾向 agent 傳授做事方法的開放標準。</td>
+</tr>
+<tr>
+<td>Content block</td>
+<td>一則 message 內容的組成單位，常見類型有 text、thinking、tool_use 和 tool_result；讀取文字時應按類型選取，不應按位置。</td>
+</tr>
+<tr>
+<td>Gate</td>
+<td>兩個步驟之間以 code 進行的檢查，通過才繼續。</td>
+</tr>
+<tr>
+<td>Reducer</td>
+<td>LangGraph 中指定新值如何併入舊 state 的函數。</td>
+</tr>
+<tr>
+<td>thread_id</td>
+<td>Checkpointer 用來分辨不同對話或任務的識別碼。</td>
+</tr>
+<tr>
+<td>Durable execution</td>
+<td>進度持久保存，程式重啟後可以由中斷的位置繼續。</td>
+</tr>
+<tr>
+<td>Triage</td>
+<td>（分流）先判斷 request 的類別，再交給負責的 agent。</td>
+</tr>
+<tr>
+<td>Swarm</td>
+<td>多個 agent 以 handoff 互相轉交、沒有中央指揮的組織方式。</td>
+</tr>
+<tr>
+<td>Blackboard</td>
+<td>所有 agent 都可以讀寫的共享工作區。</td>
+</tr>
+<tr>
+<td>Sub-agent</td>
+<td>擁有獨立 context window、完成後只交回精簡結果的受委派 agent。</td>
+</tr>
+<tr>
+<td>Multi-hop</td>
+<td>需要接連數次檢索、後一次用到前一次結果的問題。</td>
+</tr>
+<tr>
+<td>Source routing</td>
+<td>按問題性質選擇資料來源。</td>
+</tr>
+<tr>
+<td>stdio / Streamable HTTP</td>
+<td>MCP 的兩種傳輸方式：本機 subprocess，以及遠端 HTTP。</td>
+</tr>
+<tr>
+<td>Elicitation</td>
+<td>MCP server 在執行中途經 host 向用戶索取資料。</td>
+</tr>
+<tr>
+<td>MCP Inspector</td>
+<td>測試 MCP server 的官方工具。</td>
+</tr>
+<tr>
+<td>Coding agent</td>
+<td>以讀取檔案、修改檔案和執行指令為工具的 agent。</td>
+</tr>
+<tr>
+<td>Harness</td>
+<td>包圍模型的程式層，負責 agent loop、工具、權限和 context 管理。</td>
+</tr>
+<tr>
+<td>項目指示檔案</td>
+<td>放在 repo 內、寫給 agent 閱讀的說明檔案，例如 <code>CLAUDE.md</code> 和 <code>AGENTS.md</code>。</td>
+</tr>
+<tr>
+<td>Permission mode</td>
+<td>決定 agent 哪些操作可以自動執行、哪些要先徵求同意的設定。</td>
+</tr>
+<tr>
+<td>Sandbox</td>
+<td>由作業系統或 container 強制執行的隔離環境，限制程式可以存取的檔案和網絡。</td>
+</tr>
+<tr>
+<td>Allow-list</td>
+<td>只容許清單上列明的項目，其餘一律拒絕。</td>
+</tr>
+<tr>
+<td>Headless 模式</td>
+<td>沒有互動介面，以指令啟動 agent，用於 script 和 CI。</td>
+</tr>
+<tr>
+<td>Computer use</td>
+<td>模型根據截圖輸出滑鼠和鍵盤操作，由應用程式代為執行。</td>
+</tr>
+<tr>
+<td>Browser agent</td>
+<td>專門操作網頁的 agent，可以直接讀取頁面結構。</td>
+</tr>
+</tbody>
+</table>
+<h3 id="ops-and-eval" class="sub concept"><span>Ops 與 Eval</span></h3>
+<table>
+<thead>
+<tr>
+<th>術語</th>
+<th>解釋</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>LLMOps</td>
+<td>把 LLM 應用程式由開發帶到 production 並持續運作的一套做法。</td>
+</tr>
+<tr>
+<td>Feature flag</td>
+<td>（功能開關）不必重新部署便可以為部分用戶開啟或關閉新功能。</td>
+</tr>
+<tr>
+<td>Inference engine</td>
+<td>負責執行模型推理的軟件，例如 vLLM、SGLang、llama.cpp。</td>
+</tr>
+<tr>
+<td>vLLM</td>
+<td>最流行的高吞吐量開源 serving engine，提供 OpenAI-compatible API。</td>
+</tr>
+<tr>
+<td>Quantization</td>
+<td>（量化）降低模型權重的精度，以減少 memory 用量，質素會輕微下降。</td>
+</tr>
+<tr>
+<td>KV cache</td>
+<td>儲存已計算的 attention 數據以加快生成，長 context 時佔用大量 memory。</td>
+</tr>
+<tr>
+<td>Continuous batching</td>
+<td>動態合併不同 request 一併處理，提升吞吐量。</td>
+</tr>
+<tr>
+<td>TTFT</td>
+<td>（Time to first token）由發出 request 至收到第一個 token 的時間。</td>
+</tr>
+<tr>
+<td>Throughput</td>
+<td>（吞吐量）系統每秒可以處理的 request 或 token 數量。</td>
+</tr>
+<tr>
+<td>SSE</td>
+<td>（Server-Sent Events）由 server 向瀏覽器單向推送數據的方式，常用於 streaming。</td>
+</tr>
+<tr>
+<td>Circuit breaker</td>
+<td>（斷路器）下游服務持續失敗時暫停呼叫，避免問題擴散。</td>
+</tr>
+<tr>
+<td>Fallback</td>
+<td>主要模型或 provider 失效時，自動改用後備方案。</td>
+</tr>
+<tr>
+<td>Infrastructure as Code</td>
+<td>以 code 定義和管理基礎設施，例如 Terraform。</td>
+</tr>
+<tr>
+<td>Observability</td>
+<td>（可觀測性）透過 log、metrics 和 trace 了解系統內部狀況。</td>
+</tr>
+<tr>
+<td>Tracing</td>
+<td>記錄一個 request 經過的每一步，包括每次 LLM call、tool call 和 retrieval。</td>
+</tr>
+<tr>
+<td>OpenTelemetry</td>
+<td>業界標準的 tracing 協議，已有 GenAI 專用的 semantic conventions。</td>
+</tr>
+<tr>
+<td>Canary</td>
+<td>先讓小部分流量使用新版本，確認正常後再擴大。</td>
+</tr>
+<tr>
+<td>Shadow deployment</td>
+<td>新版本同時處理真實流量但不返回結果，只用來比較。</td>
+</tr>
+<tr>
+<td>Eval</td>
+<td>以固定的測試數據和評分方法量度系統質素。</td>
+</tr>
+<tr>
+<td>Eval dataset</td>
+<td>一組輸入加上期望輸出或評分標準，又稱 golden set。</td>
+</tr>
+<tr>
+<td>Error analysis</td>
+<td>人手檢視失敗個案並按錯誤類型分類，以決定優先修正哪一項。</td>
+</tr>
+<tr>
+<td>Regression test</td>
+<td>（回歸測試）確保曾經修正的問題不會再次出現的測試。</td>
+</tr>
+<tr>
+<td>LLM-as-a-Judge</td>
+<td>以 LLM 為另一個 LLM 的輸出評分，必須先與人手標註校準。</td>
+</tr>
+<tr>
+<td>Pairwise</td>
+<td>比較兩個輸出並選出較好的一個，通常比直接評分穩定。</td>
+</tr>
+<tr>
+<td>Position bias</td>
+<td>Judge 在 pairwise 比較時偏好某一個位置的偏差。</td>
+</tr>
+<tr>
+<td>Recall@k</td>
+<td>每個問題的正確文件當中，出現在首 k 個搜尋結果之內的比例，再取所有問題的平均；是最重要的 retrieval 指標（見 4.8）。</td>
+</tr>
+<tr>
+<td>Hit rate@k</td>
+<td>首 k 個搜尋結果之內最少有一份正確文件的問題所佔的比例；每個問題只有一份正確文件時與 recall@k 相等（見 4.8）。</td>
+</tr>
+<tr>
+<td>MRR</td>
+<td>（Mean Reciprocal Rank）以第一個正確結果的排名衡量 retrieval 質素。</td>
+</tr>
+<tr>
+<td>NDCG</td>
+<td>考慮排名位置的綜合排序指標。</td>
+</tr>
+<tr>
+<td>Faithfulness</td>
+<td>又稱 groundedness，答案有否超出 retrieved 資料的範圍。</td>
+</tr>
+<tr>
+<td>Trajectory</td>
+<td>Agent 完成任務的過程，包括使用的工具和步驟。</td>
+</tr>
+<tr>
+<td>pass^k</td>
+<td>同一任務連續 k 次都成功的比率，用來衡量 agent 的可靠性。</td>
+</tr>
+<tr>
+<td>Contamination</td>
+<td>Benchmark 題目出現在訓練數據中，令分數虛高。</td>
+</tr>
+<tr>
+<td>Production / staging / dev</td>
+<td>正式環境、上線前的模擬環境，以及開發者自行測試的環境。</td>
+</tr>
+<tr>
+<td>Rollback</td>
+<td>把系統還原到上一個正常的版本。</td>
+</tr>
+<tr>
+<td>Deprecation</td>
+<td>Provider 宣佈舊模型於指定日期停止服務。</td>
+</tr>
+<tr>
+<td>OpenAI-compatible API</td>
+<td>Request 和 response 格式與 OpenAI API 相同的介面，令同一份 client code 可以連接不同的 server。</td>
+</tr>
+<tr>
+<td>Image / container</td>
+<td>Image 是打包好的程式和環境；container 是由 image 啟動、正在執行的實例。</td>
+</tr>
+<tr>
+<td>Serverless</td>
+<td>只提供函數，平台在有 request 時才啟動並按用量收費。</td>
+</tr>
+<tr>
+<td>Reverse proxy / load balancer</td>
+<td>轉發 request 的中介；load balancer 把 request 分配給多個 container。</td>
+</tr>
+<tr>
+<td>Span</td>
+<td>Trace 之內的一個步驟，例如一次 LLM call 或一次 retrieval。</td>
+</tr>
+<tr>
+<td>PII redaction</td>
+<td>寫入 log 之前，把個人資料換成佔位符。</td>
+</tr>
+<tr>
+<td>Mock</td>
+<td>測試時代替真實外部服務、返回預設結果的假物件。</td>
+</tr>
+<tr>
+<td>Smoke eval</td>
+<td>小而快的 eval set，用來在數分鐘內發現明顯的退步。</td>
+</tr>
+<tr>
+<td>Exit code</td>
+<td>程式結束時交回系統的數字，0 代表成功；CI 以它判斷步驟是否通過。</td>
+</tr>
+<tr>
+<td>Blue-green deployment</td>
+<td>同時保留新舊兩套環境，一次切換全部流量，出問題時切回舊環境。</td>
+</tr>
+<tr>
+<td>Pass rate</td>
+<td>通過的 case 佔全部 case 的比例。</td>
+</tr>
+<tr>
+<td>Holdout set</td>
+<td>平時不查看、只在最後驗證時使用的 eval set，用來避免針對 eval set 過度調整。</td>
+</tr>
+<tr>
+<td>Rubric</td>
+<td>評分準則，列明什麼算通過、什麼算不通過。</td>
+</tr>
+<tr>
+<td>Calibration</td>
+<td>以人手標註檢查 judge 與人類判斷的一致程度，並據此修改 judge prompt。</td>
+</tr>
+<tr>
+<td>Cohen's kappa</td>
+<td>扣除巧合因素後，judge 與人類判斷的一致程度。</td>
+</tr>
+<tr>
+<td>Exact match</td>
+<td>輸出與標準答案完全相同才算正確的評分方法。</td>
+</tr>
+<tr>
+<td>Precision@k</td>
+<td>首 k 個搜尋結果之中，確實相關的比例。</td>
+</tr>
+<tr>
+<td>Outcome</td>
+<td>Agent 任務結束後的環境狀態，即任務是否真正完成。</td>
+</tr>
+<tr>
+<td>pass@k</td>
+<td>同一任務嘗試 k 次，最少成功一次的比率。</td>
+</tr>
+<tr>
+<td>Saturation</td>
+<td>頂級模型在某個 benchmark 的分數接近滿分，令它失去區分能力。</td>
+</tr>
+<tr>
+<td>Confidence interval</td>
+<td>（置信區間）因 case 數目有限，量度所得的分數可能偏離真實數值的範圍。</td>
+</tr>
+<tr>
+<td>JSONL</td>
+<td>又稱 JSON Lines，每行一個 JSON object 的文字檔，常用於 eval set、log 和訓練數據。</td>
+</tr>
+</tbody>
+</table>
+<h3 id="safety" class="sub concept"><span>Safety</span></h3>
+<table>
+<thead>
+<tr>
+<th>術語</th>
+<th>解釋</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Prompt injection</td>
+<td>攻擊者把指示混入模型會讀到的內容，令模型違背原本的指示。</td>
+</tr>
+<tr>
+<td>Indirect prompt injection</td>
+<td>惡意指示藏於文件、網頁或工具結果之中，而非由用戶直接輸入。</td>
+</tr>
+<tr>
+<td>Jailbreak</td>
+<td>以特別設計的 prompt 繞過模型的安全限制。</td>
+</tr>
+<tr>
+<td>Excessive agency</td>
+<td>Agent 獲得超出任務所需的權限或自主程度。</td>
+</tr>
+<tr>
+<td>Lethal trifecta</td>
+<td>Agent 同時可以存取私人數據、接觸 untrusted 內容和對外通訊，數據外洩風險便很高。</td>
+</tr>
+<tr>
+<td>Least privilege</td>
+<td>（最小權限）只授予完成任務所必需的權限。</td>
+</tr>
+<tr>
+<td>Defence in depth</td>
+<td>（縱深防禦）以多層保護互相補足，不依賴單一防線。</td>
+</tr>
+<tr>
+<td>Guardrails</td>
+<td>在模型的輸入和輸出兩端加入的檢查，用來攔截不當內容和違規行為。</td>
+</tr>
+<tr>
+<td>PII</td>
+<td>（個人身份資料）可以識別個人的資料，例如姓名、電話和身份證號碼。</td>
+</tr>
+<tr>
+<td>Red teaming</td>
+<td>以攻擊者的角度主動測試系統，找出弱點。</td>
+</tr>
+<tr>
+<td>Fairness</td>
+<td>（公平性）模型對不同群體的表現和結果有否出現不合理的差異。</td>
+</tr>
+<tr>
+<td>Demographic parity</td>
+<td>各群體獲得正面結果的比例應該相近的公平性指標。</td>
+</tr>
+<tr>
+<td>Model card</td>
+<td>說明模型用途、限制、訓練數據和評估結果的文件。</td>
+</tr>
+<tr>
+<td>Audit trail</td>
+<td>（審計記錄）記錄誰人在何時作出什麼決定，以便事後追查。</td>
+</tr>
+<tr>
+<td>EU AI Act</td>
+<td>歐盟的 AI 法律，按風險等級訂明不同的義務。</td>
+</tr>
+<tr>
+<td>NIST AI RMF</td>
+<td>美國的自願性 AI 風險管理框架，包括 Govern、Map、Measure、Manage 四個功能。</td>
+</tr>
+<tr>
+<td>Untrusted 內容</td>
+<td>並非由你或你的系統撰寫的文字，例如網頁、email 和用戶上載的文件。</td>
+</tr>
+<tr>
+<td>Automation bias</td>
+<td>人傾向直接接受電腦給出的建議，而不再自行判斷。</td>
+</tr>
+<tr>
+<td>System card</td>
+<td>描述整個 AI 系統（模型、prompt、工具和保護措施）的說明文件。</td>
+</tr>
+<tr>
+<td>Proxy variable</td>
+<td>本身不是群體屬性，但與群體屬性密切相關的欄位，例如郵政編碼。</td>
+</tr>
+<tr>
+<td>Counterfactual testing</td>
+<td>只更改輸入中的群體屬性，其他內容不變，觀察輸出有否改變。</td>
+</tr>
+<tr>
+<td>Equal opportunity</td>
+<td>合資格的人在不同群體被選中的機率應該相近的公平性指標。</td>
+</tr>
+<tr>
+<td>Data subject</td>
+<td>（數據主體）個人資料所描述的那個人。</td>
+</tr>
+<tr>
+<td>Moderation model</td>
+<td>把文字分類為安全或各種有害類別的小型模型。</td>
+</tr>
+<tr>
+<td>False positive / false negative</td>
+<td>在 guardrail 而言，分別指誤攔正常內容和漏掉有問題的內容。</td>
+</tr>
+<tr>
+<td>Fail-open / fail-closed</td>
+<td>所依賴的服務失效時，選擇照常放行或一律拒絕；安全檢查一般採用後者。</td>
+</tr>
+<tr>
+<td>ACL</td>
+<td>（Access control list）記錄哪些用戶或群組可以查閱某項資源的名單。</td>
+</tr>
+<tr>
+<td>Tool gateway</td>
+<td>模型與後端系統之間的一層 code，核對身份、權限和業務規則後才執行 tool call。</td>
+</tr>
+<tr>
+<td>Hash chain</td>
+<td>每筆記錄記下上一筆的 hash，令事後竄改可以被發現。</td>
+</tr>
+<tr>
+<td>監管 sandbox</td>
+<td>監管機構設立的受控環境，讓企業在監督之下試行新產品。</td>
+</tr>
+</tbody>
+</table>
+<h3 id="ml-fundamentals" class="sub concept"><span>ML 基礎</span></h3>
+<table>
+<thead>
+<tr>
+<th>術語</th>
+<th>解釋</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Overfitting</td>
+<td>（過度擬合）模型在訓練數據表現良好，在新數據表現欠佳。</td>
+</tr>
+<tr>
+<td>Underfitting</td>
+<td>（擬合不足）模型過於簡單，連訓練數據也未能學好。</td>
+</tr>
+<tr>
+<td>Bias-variance trade-off</td>
+<td>簡單模型偏差高、複雜模型變異高，兩者需要取得平衡。</td>
+</tr>
+<tr>
+<td>Data leakage</td>
+<td>（數據洩漏）測試數據的資訊洩漏到訓練過程，令評估結果虛高。</td>
+</tr>
+<tr>
+<td>Precision</td>
+<td>（精確率）預測為正例的個案之中，確實是正例的比例。</td>
+</tr>
+<tr>
+<td>Recall</td>
+<td>（召回率）所有正例之中，成功找出的比例。</td>
+</tr>
+<tr>
+<td>F1</td>
+<td>Precision 和 recall 的調和平均。</td>
+</tr>
+<tr>
+<td>Confusion matrix</td>
+<td>（混淆矩陣）列出 TP、FP、TN、FN 四類結果的表格。</td>
+</tr>
+<tr>
+<td>Cross-validation</td>
+<td>（交叉驗證）把數據分成數份輪流用作驗證，令評估更穩定。</td>
+</tr>
+<tr>
+<td>Baseline</td>
+<td>最簡單的參考模型，其後的改進都與它比較。</td>
+</tr>
+<tr>
+<td>Pipeline</td>
+<td>scikit-learn 中把預處理和模型串連起來的物件，可以避免 data leakage。</td>
+</tr>
+<tr>
+<td>ETL / ELT</td>
+<td>數據處理的兩種次序：先轉換後載入，或先載入再轉換。</td>
+</tr>
+<tr>
+<td>Experiment tracking</td>
+<td>記錄每次訓練的參數、數據版本和結果，確保可以重現。</td>
+</tr>
+<tr>
+<td>Model Registry</td>
+<td>管理模型版本和上線狀態的地方，支援快速 rollback。</td>
+</tr>
+<tr>
+<td>Data drift</td>
+<td>輸入數據的分佈隨時間改變。</td>
+</tr>
+<tr>
+<td>Concept drift</td>
+<td>輸入與輸出之間的關係隨時間改變。</td>
+</tr>
+<tr>
+<td>Training / validation / test set</td>
+<td>同一份數據分成的三部分，分別用來訓練模型、選擇模型和作最終評估。</td>
+</tr>
+<tr>
+<td>Hyperparameter</td>
+<td>訓練之前由人設定的選項（例如樹的深度、learning rate），有別於模型由數據學習得來的參數。</td>
+</tr>
+<tr>
+<td>One-hot encoding</td>
+<td>把一個類別欄位轉成多個只有 0 和 1 的欄位，每個類別佔一欄。</td>
+</tr>
+<tr>
+<td>Estimator</td>
+<td>scikit-learn 內任何可以用 <code>fit</code> 由數據學習的物件。</td>
+</tr>
+<tr>
+<td>Macro F1</td>
+<td>每個類別的 F1 取平均，類別數量不平均時比 accuracy 更能反映表現。</td>
+</tr>
+<tr>
+<td>Schema</td>
+<td>對一個表格或一份數據的描述：有哪些欄位、型別和規則。</td>
+</tr>
+<tr>
+<td>Content hash</td>
+<td>由檔案內容計算出來的一串固定長度的字元，內容有任何改動便會不同。</td>
+</tr>
+<tr>
+<td>Run</td>
+<td>MLflow 中一次實驗的執行，包含其 parameters、metrics 和 artifacts。</td>
+</tr>
+<tr>
+<td>Artifact</td>
+<td>實驗產生的檔案，例如模型檔案和詳細的 eval 結果。</td>
+</tr>
+<tr>
+<td>Training-serving skew</td>
+<td>訓練時和 serving 時對數據的處理不一致，令 production 的預測偏離離線評估。</td>
+</tr>
+<tr>
+<td>Proxy signal</td>
+<td>未有真實標籤時，用來間接推斷模型狀態的指標。</td>
+</tr>
+<tr>
+<td>PSI</td>
+<td>（Population Stability Index）把數值分成區間，比較兩組數據在各區間所佔比例的差異，用來量度 drift。</td>
+</tr>
+<tr>
+<td>Neuron</td>
+<td>Neural network 內最小的計算單位：把輸入乘以 weights、加上 bias，再通過 activation function。</td>
+</tr>
+<tr>
+<td>Weight / bias</td>
+<td>模型內可以調整的數字，合稱 parameters（參數）；訓練就是為它們找出合適的數值。</td>
+</tr>
+<tr>
+<td>Layer</td>
+<td>一組並排的 neuron；「deep」是指 hidden layer 的數目多。</td>
+</tr>
+<tr>
+<td>Activation function</td>
+<td>加在每一層之後的非線性函數，例如 ReLU；沒有它，多層 network 只相當於一層。</td>
+</tr>
+<tr>
+<td>Forward pass</td>
+<td>由輸入開始，一層接一層計算至輸出的過程；推論只需要 forward pass。</td>
+</tr>
+<tr>
+<td>Loss</td>
+<td>以一個數字表示預測與正確答案相差多遠，越小越好。</td>
+</tr>
+<tr>
+<td>Gradient</td>
+<td>Loss 對每個 weight 的斜率，說明該 weight 增加少許時 loss 會上升還是下降。</td>
+</tr>
+<tr>
+<td>Gradient descent</td>
+<td>按 gradient 的相反方向逐步更新 weights 的訓練方法。</td>
+</tr>
+<tr>
+<td>Backpropagation</td>
+<td>由最後一層逐層向前計算每個 weight 的 gradient 的方法。</td>
+</tr>
+<tr>
+<td>Epoch / batch</td>
+<td>把全部訓練數據用過一次是一個 epoch；每次更新 weights 所用的一小批數據是一個 batch。</td>
+</tr>
+<tr>
+<td>Learning rate</td>
+<td>每次更新 weights 時步幅的大小；太大會不穩定，太小則訓練緩慢。</td>
+</tr>
+<tr>
+<td>Dropout</td>
+<td>訓練時隨機把一部分 neuron 的輸出設為 0 的 regularisation 方法，用來減少 overfitting。</td>
+</tr>
+<tr>
+<td>Early stopping</td>
+<td>Validation loss 連續數個 epoch 沒有改善便停止訓練。</td>
+</tr>
+<tr>
+<td>Tensor</td>
+<td>PyTorch 的多維 array，可以放在 GPU 上運算，並記錄運算過程以計算 gradient。</td>
+</tr>
+<tr>
+<td>Autograd</td>
+<td>PyTorch 自動計算 gradient 的機制。</td>
+</tr>
+<tr>
+<td>Logit</td>
+<td>模型最後一層未經 sigmoid 或 softmax 轉換的原始分數。</td>
+</tr>
+<tr>
+<td>Optimiser</td>
+<td>按 gradient 更新模型參數的 object，例如 <code>Adam</code> 和 <code>AdamW</code>。</td>
+</tr>
+<tr>
+<td>DataLoader</td>
+<td>PyTorch 中把數據組成一個一個 batch 並逐個交出的工具。</td>
+</tr>
+<tr>
+<td>state_dict</td>
+<td>記錄模型全部參數名稱和數值的 dict，儲存 PyTorch 模型時儲存的就是它。</td>
+</tr>
+<tr>
+<td>Pre-trained model</td>
+<td>又稱 base model，已經以大量數據訓練好、可以直接使用的模型，是 fine-tuning 的起點。</td>
+</tr>
+<tr>
+<td>PEFT</td>
+<td>（Parameter-efficient fine-tuning）只訓練少量參數的 fine-tuning 方法的統稱。</td>
+</tr>
+<tr>
+<td>LoRA</td>
+<td>一種 PEFT 方法：凍結原有的 weights，在選定的 layer 旁邊加入兩個可以訓練的小矩陣。</td>
+</tr>
+<tr>
+<td>Adapter</td>
+<td>Fine-tuning 時新加入、可以獨立儲存和載入的那一小組參數。</td>
+</tr>
+<tr>
+<td>QLoRA</td>
+<td>先以 4-bit 精度載入並凍結 base model，再訓練 LoRA adapter，以減少所需的 GPU memory。</td>
+</tr>
+<tr>
+<td>Chat template</td>
+<td>把 system、user、assistant 訊息組合成模型實際讀到的一段文字的格式，每個模型各有不同。</td>
+</tr>
+<tr>
+<td>Catastrophic forgetting</td>
+<td>Fine-tuning 令模型在新任務上進步，卻失去部分原有能力的現象。</td>
+</tr>
+<tr>
+<td>Neural network</td>
+<td>由大量簡單計算單位（neuron）分層組成的模型，以數據訓練出 weights。</td>
+</tr>
+<tr>
+<td>MLP / CNN / RNN</td>
+<td>三種基本架構：每層全部相連的基本 network、以 filter 掃描圖像的 network，以及按次序處理序列的 network。</td>
+</tr>
+<tr>
+<td>Weight decay</td>
+<td>每次更新時令 weights 稍微縮小的 regularisation 方法。</td>
+</tr>
+<tr>
+<td>Computation graph</td>
+<td>Forward pass 期間記錄下來的運算關係，autograd 據此計算 gradient。</td>
+</tr>
+<tr>
+<td>Checkpoint</td>
+<td>訓練中途儲存的模型和 optimiser 狀態，用來恢復訓練或挑選最佳版本。</td>
+</tr>
+<tr>
+<td>Distillation</td>
+<td>以較大模型產生的輸出作為訓練數據，訓練較小的模型。</td>
+</tr>
+</tbody>
+</table>
+<h3 id="projects-and-interviews" class="sub concept"><span>項目與面試</span></h3>
+<table>
+<thead>
+<tr>
+<th>術語</th>
+<th>解釋</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>JD</td>
+<td>（Job Description）招聘廣告中的職位要求。</td>
+</tr>
+<tr>
+<td>MVP</td>
+<td>（最小可行產品）只包含核心功能、可以交給用戶試用的第一個版本。</td>
+</tr>
+<tr>
+<td>Walking skeleton</td>
+<td>先以最簡單的方式打通整條流程，其後再逐部分改進。</td>
+</tr>
+<tr>
+<td>Design doc</td>
+<td>（設計文件）動手之前說明問題、方案、取捨和風險的文件。</td>
+</tr>
+<tr>
+<td>ADR</td>
+<td>（Architecture Decision Record）記錄一項架構決定的背景、方案、原因和代價。</td>
+</tr>
+<tr>
+<td>STAR</td>
+<td>Behavioural 面試的答題結構：Situation、Task、Action、Result。</td>
+</tr>
+<tr>
+<td>Whiteboarding</td>
+<td>在白板上解題或畫出系統設計，同時說明思路的面試形式。</td>
+</tr>
+<tr>
+<td>P95</td>
+<td>第 95 百分位數，即 95% 的 request 都不超過的延遲。</td>
+</tr>
+<tr>
+<td>QPS</td>
+<td>（Queries per second）系統每秒收到的 request 數量，system design 估算規模時使用。</td>
+</tr>
+<tr>
+<td>Portfolio</td>
+<td>（作品集）可以向招聘方展示的全部項目，通常包括 repository、demo 和文字說明。</td>
+</tr>
+<tr>
+<td>Gap analysis</td>
+<td>（差距分析）把目標職位要求的技能與自己已有證據的技能逐項對照，找出尚欠哪些。</td>
+</tr>
+<tr>
+<td>Capstone</td>
+<td>總結性的大型項目，把多個範疇的技能整合在同一個系統之內。</td>
+</tr>
+<tr>
+<td>版本 0</td>
+<td>項目最小而仍然有用的版本，通常只有一個 script，可以在一個星期內由頭到尾執行一次。</td>
+</tr>
+<tr>
+<td>ChatGPT wrapper</td>
+<td>只在現成模型的 API 外加上介面的產品，沒有自己的數據、eval 或設計取捨。</td>
+</tr>
+<tr>
+<td>Success metric</td>
+<td>（成功指標）用來判斷項目是否達到目的的數字，寫明對象、數值和量度方法。</td>
+</tr>
+<tr>
+<td>Eval-driven development</td>
+<td>先建立 eval，其後每項改動都以同一套 eval 的數字決定是否保留。</td>
+</tr>
+<tr>
+<td>Edge case</td>
+<td>（邊界情況）罕見或特別難處理、容易令系統出錯的輸入。</td>
+</tr>
+<tr>
+<td>Live demo</td>
+<td>部署在互聯網上、無須安裝便可以試用的版本。</td>
+</tr>
+<tr>
+<td>Dataset card</td>
+<td>隨 dataset 發佈的說明文件，寫明來源、驗證方法和已知限制。</td>
+</tr>
+<tr>
+<td>Mock interview</td>
+<td>（模擬面試）按真實面試的形式和時間進行的練習。</td>
+</tr>
+<tr>
+<td>Live coding</td>
+<td>在面試官面前即時寫 code 的面試形式。</td>
+</tr>
+<tr>
+<td>Take-home</td>
+<td>在數天內自行完成並提交的小型項目。</td>
+</tr>
+<tr>
+<td>Behavioural 面試</td>
+<td>以過往經驗為題，判斷應徵者日後工作方式的面試。</td>
+</tr>
+<tr>
+<td>Dry run</td>
+<td>不使用電腦，以一個具體輸入逐行追蹤 code，用來在面試中自行找出錯誤。</td>
+</tr>
+<tr>
+<td>Pseudo-code</td>
+<td>以接近日常語言的方式寫出 code 的步驟。</td>
+</tr>
+<tr>
+<td>Functional / non-functional requirements</td>
+<td>系統要做到什麼，以及要做得多好（延遲、可用性、成本）。</td>
+</tr>
+</tbody>
+</table>

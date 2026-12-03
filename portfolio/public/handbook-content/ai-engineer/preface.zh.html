@@ -1,0 +1,77 @@
+<section class="preface">
+  <h2 id="preface" class="plain">序</h2>
+  <p>這本手冊是寫給正在走向 Software Engineer 或 AI Engineer 之路的人，也是寫給我自己的。</p>
+  <p>AI 正在改變寫程式的方式。今天，大量 code 可以由 AI 生成，一個完整的功能甚至可以在數分鐘內完成。於是不少人會問：既然 AI 能夠編寫程式，我們還需要學習嗎？</p>
+  <p>我的答案是：需要，而且比以前更需要。</p>
+  <p>你不一定要親手寫每一行 code，但你必須理解它。只有理解，你才能用自己的知識給 AI 清晰準確的指示；才能看出 AI 的錯誤和誤解；才能判斷一個方案是過度設計（over-engineering）還是考慮不足（under-engineering）；才能在 system design 和架構上發現問題。例如：一個其實不需要的 multi-agent 系統、一個沒有任何 eval 的 RAG pipeline、一個把用戶權限交給 prompt 去控制的安全漏洞。這些錯誤，AI 往往會很有自信地寫出來，而只有真正理解的人才會察覺。</p>
+  <p>AI 可以協助你建造，但方向盤必須一直握在你手上。是否應該這樣做、是否值得做、風險能否接受，最後的決定應該由你作出。這種<b>價值判斷</b>，正是我們在 AI 時代仍然有價值的原因。</p>
+  <p>這本手冊整理了我認為在 AI 時代成為工程師需要掌握的知識：由 software 基本功、LLM 和 RAG、agent 與 orchestration，到 production 運作、評估、安全、ML 基礎、實作項目和面試。每個主題都盡量包括概念、核心重點、業界實況和例子，最後附上五個可以把所有主題串連起來的實戰項目。</p>
+  <p>需要說明的是，內容是基於我個人的理解整理而成，當中的建議也是我的個人看法，並不是唯一的答案。AI 領域變化很快，書中提到的工具和做法也會不斷更新，請帶著批判的眼光閱讀，並配合最新的官方資料。</p>
+  <p>希望這本手冊對你有幫助。</p>
+  <div class="sign">Hillman Chan<br>2026 年 11 月</div>
+</section>
+<section class="preface about">
+  <h2 id="about-the-author" class="plain">關於作者</h2>
+  <p>我是 Hillman Chan，一名 AI 軟件工程師，工作橫跨香港和英國。我畢業於英國 University of Leeds，主修 Computer Science with Artificial Intelligence（2021 至 2024 年）。</p>
+  <p>我現時的工作主要有三方面：</p>
+  <ul>
+    <li><b>JARVIS AI Limited 創辦人兼 CEO</b>：我由 2026 年 1 月開始開發 JARVIS，一個原生 macOS AI 助理（Tauri v2、Rust、React），把電郵、日曆、筆記、GitHub 和系統操作整合到同一個工作空間。項目獲選參加 AWS Startup Launcher × HKSTP Co-Ideation Programme，並獲香港科技園 Ideation 預培育計劃有條件取錄。我於 2026 年 9 月在香港註冊成立 JARVIS AI Limited，並出任 CEO。</li>
+    <li><b>AI Software Engineer</b>（2025 年 10 月至今）：建立 AI 醫學研究論壇平台，供香港 8 間院校、300 多名大學生和碩士生使用；開發本地 LLM 平台，包括 web 介面、benchmark 測試工具，以及可以觀察 LLM 推理過程的可視化 agent builder，供香港中學和學生使用。</li>
+    <li><b>Freelance Software Engineer</b>（2025 年 10 月至今）：為香港和英國客戶交付五個以上項目，包括 multi-tenant 財資及外匯平台、英國髮型屋的雙語預約和營運系統，以及電子商務網站；亦為涉及付款和多公司數據的系統，進行上線前的安全和 production-readiness 審查。</li>
+  </ul>
+  <p>此外，我自 2023 年起兼任 programming tutor，教授 Python、Java 和 software engineering 基礎，學生包括在學學生、前香港教師和公司管理人員。</p>
+  <p>Part 07 的最後一個主題列出我的數個公開項目和可以對照的本書主題，並以一次負載測試示範如何把項目寫成附有量度結果的說明。</p>
+  <p>作品集：<code>hillmanchan.com</code><br>GitHub：<code>github.com/ChiFungHillmanChan</code><br>LinkedIn：<code>linkedin.com/in/hillmanchan0709</code></p>
+</section>
+<section class="howto">
+  <h2 id="how-to-use-this-handbook" class="plain">如何使用這本手冊</h2>
+  <p>每個主題都分成以下部分：</p>
+  <table class="legend">
+    <tr><td><span class="pill concept">概念</span></td><td>這是什麼，為何重要。</td></tr>
+    <tr><td><span class="pill starter">新手入門</span></td><td>以日常語言和比喻再解釋一次，列出先備知識，並逐一解釋該主題用到的名詞。</td></tr>
+    <tr><td><span class="pill diagram">圖解</span></td><td>以流程圖、架構圖或時序圖，讓讀者一眼看清整體如何運作。</td></tr>
+    <tr><td><span class="pill core">核心重點</span></td><td>必須掌握的知識點、術語和原理。</td></tr>
+    <tr><td><span class="pill industry">業界實況</span></td><td>業界實際如何使用、常見工具、招聘和面試會如何看待。</td></tr>
+    <tr><td><span class="pill pitfall">常見錯誤</span></td><td>實作時最容易出現的錯誤、後果，以及正確的做法。</td></tr>
+    <tr><td><span class="pill example">例子</span></td><td>Code、prompt 或者具體情境，示範如何應用。</td></tr>
+    <tr><td><span class="pill walk">逐步解說</span></td><td>按執行次序解釋例子的每一步，以及預期會看到的結果。</td></tr>
+    <tr><td><span class="pill qa">面試問答</span></td><td>面試常見問題，每題附「簡答」和「深入」兩個層次的答案。</td></tr>
+    <tr><td><span class="pill practice">動手練習</span></td><td>分為「入門」和「進階」兩級的練習，每題說明完成的標準。</td></tr>
+  </table>
+  <h3 class="plain">按程度閱讀</h3>
+  <p><b>初學者</b>：每個主題先讀概念、新手入門和圖解，再讀例子和逐步解說，然後完成「入門」練習；核心重點、業界實況和面試問答可以留待第二次閱讀。例子內每個函數和主要變數都附有註解。</p>
+  <p><b>已有工作經驗的讀者</b>（例如 junior engineer）：可以略過新手入門，集中閱讀核心重點、業界實況、常見錯誤和面試問答，並完成「進階」練習。</p>
+  
+<div class="fig-legend">
+  <h3 class="plain">圖解的顏色與線條</h3>
+  <p>全書圖解採用同一套標示，閱讀時可按顏色判斷每個方格的角色：</p>
+  <div class="lg-grid">
+    <div><span class="sw hl">橙色實底</span>全圖最關鍵的一步，應首先留意</div>
+    <div><span class="sw soft">淺橙色</span>一般步驟或組件</div>
+    <div><span class="sw dark">深藍色</span>LLM、模型或外部系統</div>
+    <div><span class="sw purple">紫色</span>數據儲存、評估或人手處理</div>
+    <div><span class="sw good">綠色</span>正確路徑、通過檢查或安全的結果</div>
+    <div><span class="sw bad">紅色</span>失敗、攻擊或反模式</div>
+    <div><span class="sw note">灰色虛線框</span>補充說明，不屬於主流程</div>
+    <div><span class="ln solid"></span>實線箭頭：主流程</div>
+    <div><span class="ln dashed"></span>虛線箭頭：回饋、可選步驟或補充關係</div>
+  </div>
+  <p>每幅圖下方的圖題會點出該圖的結論，建議先讀圖題，再沿箭頭方向閱讀。</p>
+</div>
+  <h3 class="plain">網上閱讀</h3><p>手冊分成十個 Part，Part 01 至 09 是正文，Part 10 是附錄（詞彙表、速查表、學習計劃和官方資料）。每個主題是一篇獨立的文章，可以按需要只讀正在學習的那一篇；手冊首頁列出全部 Part 和主題。內容會不斷更新，每篇文章都標明最後核對的日期。</p>
+  <h3 class="plain">建議學習次序</h3>
+  <p>無須由第一頁開始逐頁閱讀。建議的優先次序：</p>
+  <ol>
+    <li><b>由基礎開始：</b>未寫過 Python 或未呼叫過 API 的讀者，先讀 1.5 Python 基礎速覽和 1.6 Web API 基礎，再讀 1.1 Python for AI，然後才進入 Part 02。</li>
+    <li><b>Evaluation 優先：</b>Part 04 的 Evaluation Fundamentals、LLM-as-a-Judge、RAG Evaluation 應該在開始任何 RAG 或 agent 項目之前先學習，因為沒有 eval，所有改動都只能憑感覺判斷。</li>
+    <li><b>LLMs &amp; RAG 和 Agents：</b>這兩部分是 AI engineer 的核心，配合項目一併學習，效果最好。</li>
+    <li><b>Ops 和 Safety：</b>將 demo 變成 production 所需的知識，是 senior 職位面試的常考範圍。</li>
+    <li><b>ML Fundamentals：</b>如果目標是 application 層的 AI engineer，掌握 metrics 和 overfitting 等概念已經足夠；MLflow、DVC 的優先度較低。希望了解模型如何訓練的讀者，可以再讀 6.8 至 6.10（neural network、PyTorch 和 fine-tuning）。</li>
+    <li><b>Build Projects 和 Interviewing：</b>貫穿整個過程。一個有深度、有 eval 數據的項目，價值勝過讀完所有主題。</li>
+  </ol>
+  <p>手冊最後的 <b>Part 09 Project Ideas</b> 有五個實戰項目和一張覆蓋表，完成全部五個項目，就能練習整份 roadmap。建議一邊閱讀一邊實作項目，遇到不明白的地方再回來查閱對應主題。</p>
+  <h3 class="plain">注意</h3>
+  <p>主要例子以英國市場為背景（例如 FCA、HMRC、ICO），內容亦適用於香港。</p>
+  <p>AI 領域變化很快。工具、模型名稱、價格和法規時間表會不斷更新，手冊中提及的具體產品和數字只作參考，實際使用前應查閱最新官方文件。Code 例子是為了說明概念，部分細節（例如模型名稱、library 版本）需要按你的環境調整。</p>
+  <p>本書提及的模型名稱、價格和法規日期，最後核對日期為 2026 年 11 月 28 日；核對範圍和官方資料連結見 Part 10 附錄。</p>
+</section>

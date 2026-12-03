@@ -1,0 +1,216 @@
+<h3 id="concept" class="sub concept"><span>概念</span></h3>
+<p>以下三個示範，把「Preparing for System Design Interviews」的六步框架完整應用一次：概念部分對應 ① 釐清需求，圖解對應 ③ high-level 設計，核心重點對應 ④ 至 ⑥，「容量與成本估算」對應 ② 估算規模。所有數字都是面試時自行提出的假設，重點是算式和推理過程，而不是數字本身。每個示範的「逐步解說」會按 ① 至 ⑥ 的次序重新說明一次，交代每個決定的原因，以及較弱的答案會怎樣回答。</p>
+<p><strong>題目</strong>：「請為一間有 20,000 名員工的跨國專業服務公司，設計一個內部文件問答系統。文件分散在 SharePoint 和 Confluence，合共約 200 萬頁。」</p>
+<p><strong>釐清需求時提出的問題，以及其後採用的假設</strong>：</p>
+<ul>
+<li><strong>文件是否有權限分級？</strong> 假設：有。權限沿用來源系統的群組設定，員工只可以得到自己有權查閱的內容。<strong>對設計的影響</strong>：決定權限檢查放在架構的哪一層，這是整個設計最重要的決定。</li>
+<li><strong>使用什麼語言？</strong> 假設：以英文為主，約兩成是中文文件，用戶可以用任何一種語言提問。<strong>對設計的影響</strong>：embedding model 要支援多語言，並且要處理問題和文件語言不同的情況。</li>
+<li><strong>文件更新有多頻密？</strong> 假設：每天約有 1% 文件變更，更新後一小時內要可以搜尋得到。<strong>對設計的影響</strong>：索引要以增量方式更新，不可以每晚才全部重建一次。</li>
+<li><strong>延遲和準確度要求？</strong> 假設：P95 在 2.5 秒內開始輸出答案；答案必須附 citation；找不到依據時要明確拒答。<strong>對設計的影響</strong>：要為每個階段分配延遲預算，以 streaming 輸出答案，並設計一條拒答的路徑。</li>
+<li><strong>數據限制？</strong> 假設：文件不可離開公司指定的 cloud region，所有查詢都要留有 audit log。<strong>對設計的影響</strong>：限制了可以選用的 model provider 和部署地區，並要求每個查詢都留有記錄。</li>
+</ul>
+<h3 id="for-beginners" class="sub starter"><span>新手入門</span></h3>
+<p>這是本書第一個完整的 system design 答案。閱讀的方法與看棋譜相同：重點不是記住每一步，而是明白每一步為何這樣走，以及換了另一個局面是否仍然這樣走。面試題目的數字和限制一定與這裡不同，背誦這個答案並沒有用處。</p>
+<p>閱讀時請留意四件事。第一是次序：答案先發問和訂立假設，然後才畫圖，而每一條假設其後都影響了設計（見上文各條的「對設計的影響」）。第二是數字：所有數字都以「假設 × 假設 = 結果」的形式出現，面試官因此可以檢查你的推理。第三是取捨：每個決定都說明了代價，以及在什麼條件下會改用另一個方案。第四是不順利的情況：答案主動交代找不到資料、provider 故障和文件藏有惡意內容時，系統如何反應。</p>
+<ul>
+<li><strong>先備知識</strong>：8.2 Preparing for System Design Interviews（六步框架）、2.6 Basic Retrieval Augmented Generation (RAG)、2.8 Advanced Retrieval（hybrid search、reranking）、4.8 RAG Evaluation、5.3 LLM Security and Risk。無須有設計大型系統的經驗。</li>
+<li><strong>名詞解釋</strong>：<ul>
+<li><strong>ACL（access control list）</strong>：記錄哪些用戶或群組可以查閱某份文件的名單。</li>
+<li><strong>SSO（single sign-on）</strong>：員工以公司帳戶登入一次，即可使用多個內部系統；系統亦因此取得已驗證的用戶身份和所屬群組。</li>
+<li><strong>Metadata filter</strong>：搜尋時按 chunk 附帶的資料（例如可查閱的群組）篩選，只在符合條件的 chunk 之中尋找。</li>
+<li><strong>Hybrid search</strong>：同時使用向量搜尋（按語意）和 BM25（按關鍵字），再合併兩者的結果。</li>
+<li><strong>Reranker</strong>：把初步找到的段落按與問題的相關程度重新排序的模型，用來選出最相關的數段。</li>
+<li><strong>Fail closed</strong>：出現故障時選擇拒絕或不返回結果，而不是放行。</li>
+<li><strong>P95</strong>：第 95 百分位數，即 95% 的 request 都不超過的延遲。</li>
+<li><strong>TTFT（time to first token）</strong>：由發出 request 至收到模型第一個 token 的時間，決定用戶要等候多久才開始看到答案。</li>
+</ul>
+</li>
+</ul>
+<div class="fig-block"><h3 id="diagram" class="sub diagram"><span>圖解</span></h3><figure class="diagram"><svg id="hb-system-design-example-1-internal-document-q-a-rag-1" width="100%" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" class="flowchart" style="max-width: 818.140625px;" viewBox="0 0 818.140625 767.7713623046875" role="graphics-document document" aria-roledescription="flowchart-v2"><style>#hb-system-design-example-1-internal-document-q-a-rag-1{font-family:"Noto Sans HK",sans-serif;font-size:14px;fill:#1c1c1e;}#hb-system-design-example-1-internal-document-q-a-rag-1 .error-icon{fill:#f6f4f1;}#hb-system-design-example-1-internal-document-q-a-rag-1 .error-text{fill:#090b0e;stroke:#090b0e;}#hb-system-design-example-1-internal-document-q-a-rag-1 .edge-thickness-normal{stroke-width:1px;}#hb-system-design-example-1-internal-document-q-a-rag-1 .edge-thickness-thick{stroke-width:3.5px;}#hb-system-design-example-1-internal-document-q-a-rag-1 .edge-pattern-solid{stroke-dasharray:0;}#hb-system-design-example-1-internal-document-q-a-rag-1 .edge-thickness-invisible{stroke-width:0;fill:none;}#hb-system-design-example-1-internal-document-q-a-rag-1 .edge-pattern-dashed{stroke-dasharray:3;}#hb-system-design-example-1-internal-document-q-a-rag-1 .edge-pattern-dotted{stroke-dasharray:2;}#hb-system-design-example-1-internal-document-q-a-rag-1 .marker{fill:#6b6b70;stroke:#6b6b70;}#hb-system-design-example-1-internal-document-q-a-rag-1 .marker.cross{stroke:#6b6b70;}#hb-system-design-example-1-internal-document-q-a-rag-1 svg{font-family:"Noto Sans HK",sans-serif;font-size:14px;}#hb-system-design-example-1-internal-document-q-a-rag-1 p{margin:0;}#hb-system-design-example-1-internal-document-q-a-rag-1 .label{font-family:"Noto Sans HK",sans-serif;color:#1c1c1e;}#hb-system-design-example-1-internal-document-q-a-rag-1 .cluster-label text{fill:#090b0e;}#hb-system-design-example-1-internal-document-q-a-rag-1 .cluster-label span{color:#090b0e;}#hb-system-design-example-1-internal-document-q-a-rag-1 .cluster-label span p{background-color:transparent;}#hb-system-design-example-1-internal-document-q-a-rag-1 .label text,#hb-system-design-example-1-internal-document-q-a-rag-1 span{fill:#1c1c1e;color:#1c1c1e;}#hb-system-design-example-1-internal-document-q-a-rag-1 .node rect,#hb-system-design-example-1-internal-document-q-a-rag-1 .node circle,#hb-system-design-example-1-internal-document-q-a-rag-1 .node ellipse,#hb-system-design-example-1-internal-document-q-a-rag-1 .node polygon,#hb-system-design-example-1-internal-document-q-a-rag-1 .node path{fill:#fdf0e6;stroke:#E8701A;stroke-width:1px;}#hb-system-design-example-1-internal-document-q-a-rag-1 .rough-node .label text,#hb-system-design-example-1-internal-document-q-a-rag-1 .node .label text,#hb-system-design-example-1-internal-document-q-a-rag-1 .image-shape .label,#hb-system-design-example-1-internal-document-q-a-rag-1 .icon-shape .label{text-anchor:middle;}#hb-system-design-example-1-internal-document-q-a-rag-1 .node .katex path{fill:#000;stroke:#000;stroke-width:1px;}#hb-system-design-example-1-internal-document-q-a-rag-1 .rough-node .label,#hb-system-design-example-1-internal-document-q-a-rag-1 .node .label,#hb-system-design-example-1-internal-document-q-a-rag-1 .image-shape .label,#hb-system-design-example-1-internal-document-q-a-rag-1 .icon-shape .label{text-align:center;}#hb-system-design-example-1-internal-document-q-a-rag-1 .node.clickable{cursor:pointer;}#hb-system-design-example-1-internal-document-q-a-rag-1 .root .anchor path{fill:#6b6b70!important;stroke-width:0;stroke:#6b6b70;}#hb-system-design-example-1-internal-document-q-a-rag-1 .arrowheadPath{fill:#0b0b0b;}#hb-system-design-example-1-internal-document-q-a-rag-1 .edgePath .path{stroke:#6b6b70;stroke-width:2.0px;}#hb-system-design-example-1-internal-document-q-a-rag-1 .flowchart-link{stroke:#6b6b70;fill:none;}#hb-system-design-example-1-internal-document-q-a-rag-1 .edgeLabel{background-color:#ffffff;text-align:center;}#hb-system-design-example-1-internal-document-q-a-rag-1 .edgeLabel p{background-color:#ffffff;}#hb-system-design-example-1-internal-document-q-a-rag-1 .edgeLabel rect{opacity:0.5;background-color:#ffffff;fill:#ffffff;}#hb-system-design-example-1-internal-document-q-a-rag-1 .labelBkg{background-color:rgba(255, 255, 255, 0.5);}#hb-system-design-example-1-internal-document-q-a-rag-1 .cluster rect{fill:#faf7f3;stroke:#d9d2c8;stroke-width:1px;}#hb-system-design-example-1-internal-document-q-a-rag-1 .cluster text{fill:#090b0e;}#hb-system-design-example-1-internal-document-q-a-rag-1 .cluster span{color:#090b0e;}#hb-system-design-example-1-internal-document-q-a-rag-1 div.mermaidTooltip{position:absolute;text-align:center;max-width:200px;padding:2px;font-family:"Noto Sans HK",sans-serif;font-size:12px;background:#f6f4f1;border:1px solid #b9b4ad;border-radius:2px;pointer-events:none;z-index:100;}#hb-system-design-example-1-internal-document-q-a-rag-1 .flowchartTitleText{text-anchor:middle;font-size:18px;fill:#1c1c1e;}#hb-system-design-example-1-internal-document-q-a-rag-1 rect.text{fill:none;stroke-width:0;}#hb-system-design-example-1-internal-document-q-a-rag-1 .icon-shape,#hb-system-design-example-1-internal-document-q-a-rag-1 .image-shape{background-color:#ffffff;text-align:center;}#hb-system-design-example-1-internal-document-q-a-rag-1 .icon-shape p,#hb-system-design-example-1-internal-document-q-a-rag-1 .image-shape p{background-color:#ffffff;padding:2px;}#hb-system-design-example-1-internal-document-q-a-rag-1 .icon-shape rect,#hb-system-design-example-1-internal-document-q-a-rag-1 .image-shape rect{opacity:0.5;background-color:#ffffff;fill:#ffffff;}#hb-system-design-example-1-internal-document-q-a-rag-1 :root{--mermaid-font-family:"Noto Sans HK",sans-serif;}#hb-system-design-example-1-internal-document-q-a-rag-1 .hl&gt;*{fill:#E8701A!important;stroke:#b85510!important;color:#fff!important;font-weight:bold!important;}#hb-system-design-example-1-internal-document-q-a-rag-1 .hl span{fill:#E8701A!important;stroke:#b85510!important;color:#fff!important;font-weight:bold!important;}#hb-system-design-example-1-internal-document-q-a-rag-1 .hl tspan{fill:#fff!important;}#hb-system-design-example-1-internal-document-q-a-rag-1 .soft&gt;*{fill:#fdf0e6!important;stroke:#E8701A!important;color:#1c1c1e!important;}#hb-system-design-example-1-internal-document-q-a-rag-1 .soft span{fill:#fdf0e6!important;stroke:#E8701A!important;color:#1c1c1e!important;}#hb-system-design-example-1-internal-document-q-a-rag-1 .soft tspan{fill:#1c1c1e!important;}#hb-system-design-example-1-internal-document-q-a-rag-1 .dark&gt;*{fill:#2f3a4a!important;stroke:#2f3a4a!important;color:#fff!important;}#hb-system-design-example-1-internal-document-q-a-rag-1 .dark span{fill:#2f3a4a!important;stroke:#2f3a4a!important;color:#fff!important;}#hb-system-design-example-1-internal-document-q-a-rag-1 .dark tspan{fill:#fff!important;}#hb-system-design-example-1-internal-document-q-a-rag-1 .good&gt;*{fill:#e3f2ee!important;stroke:#2f7d6d!important;color:#1c3d36!important;}#hb-system-design-example-1-internal-document-q-a-rag-1 .good span{fill:#e3f2ee!important;stroke:#2f7d6d!important;color:#1c3d36!important;}#hb-system-design-example-1-internal-document-q-a-rag-1 .good tspan{fill:#1c3d36!important;}#hb-system-design-example-1-internal-document-q-a-rag-1 .bad&gt;*{fill:#fbe6e4!important;stroke:#c0392b!important;color:#7a1f16!important;}#hb-system-design-example-1-internal-document-q-a-rag-1 .bad span{fill:#fbe6e4!important;stroke:#c0392b!important;color:#7a1f16!important;}#hb-system-design-example-1-internal-document-q-a-rag-1 .bad tspan{fill:#7a1f16!important;}#hb-system-design-example-1-internal-document-q-a-rag-1 .note&gt;*{fill:#f4f2ef!important;stroke:#b9b4ad!important;color:#55555a!important;stroke-dasharray:4 3!important;}#hb-system-design-example-1-internal-document-q-a-rag-1 .note span{fill:#f4f2ef!important;stroke:#b9b4ad!important;color:#55555a!important;stroke-dasharray:4 3!important;}#hb-system-design-example-1-internal-document-q-a-rag-1 .note tspan{fill:#55555a!important;}#hb-system-design-example-1-internal-document-q-a-rag-1 .purple&gt;*{fill:#eee8f8!important;stroke:#6c4fb3!important;color:#2e2152!important;}#hb-system-design-example-1-internal-document-q-a-rag-1 .purple span{fill:#eee8f8!important;stroke:#6c4fb3!important;color:#2e2152!important;}#hb-system-design-example-1-internal-document-q-a-rag-1 .purple tspan{fill:#2e2152!important;}</style><g><marker id="hb-system-design-example-1-internal-document-q-a-rag-1_flowchart-v2-pointEnd" class="marker flowchart-v2" viewBox="0 0 10 10" refX="5" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></path></marker><marker id="hb-system-design-example-1-internal-document-q-a-rag-1_flowchart-v2-pointStart" class="marker flowchart-v2" viewBox="0 0 10 10" refX="4.5" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M 0 5 L 10 10 L 10 0 z" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></path></marker><marker id="hb-system-design-example-1-internal-document-q-a-rag-1_flowchart-v2-circleEnd" class="marker flowchart-v2" viewBox="0 0 10 10" refX="11" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></circle></marker><marker id="hb-system-design-example-1-internal-document-q-a-rag-1_flowchart-v2-circleStart" class="marker flowchart-v2" viewBox="0 0 10 10" refX="-1" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></circle></marker><marker id="hb-system-design-example-1-internal-document-q-a-rag-1_flowchart-v2-crossEnd" class="marker cross flowchart-v2" viewBox="0 0 11 11" refX="12" refY="5.2" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M 1,1 l 9,9 M 10,1 l -9,9" class="arrowMarkerPath" style="stroke-width: 2; stroke-dasharray: 1, 0;"></path></marker><marker id="hb-system-design-example-1-internal-document-q-a-rag-1_flowchart-v2-crossStart" class="marker cross flowchart-v2" viewBox="0 0 11 11" refX="-1" refY="5.2" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M 1,1 l 9,9 M 10,1 l -9,9" class="arrowMarkerPath" style="stroke-width: 2; stroke-dasharray: 1, 0;"></path></marker><g class="root"><g class="clusters"></g><g class="edgePaths"><path d="M409.07,170.771L409.07,176.188C409.07,181.605,409.07,192.438,409.07,202.605C409.07,212.771,409.07,222.271,409.07,227.021L409.07,231.771" id="L_ING_Q_8" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-system-design-example-1-internal-document-q-a-rag-1_flowchart-v2-pointEnd)"></path><path d="M409.07,376.771L409.07,380.438C409.07,384.105,409.07,391.438,409.07,398.105C409.07,404.771,409.07,410.771,409.07,413.771L409.07,416.771" id="L_Q_G_9" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-system-design-example-1-internal-document-q-a-rag-1_flowchart-v2-pointEnd)"></path><path d="M409.07,649.771L409.07,653.438C409.07,657.105,409.07,664.438,409.07,671.105C409.07,677.771,409.07,683.771,409.07,686.771L409.07,689.771" id="L_G_OPS_10" class=" edge-thickness-normal edge-pattern-dotted edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-system-design-example-1-internal-document-q-a-rag-1_flowchart-v2-pointEnd)"></path></g><g class="edgeLabels"><g class="edgeLabel" transform="translate(409.0703125, 203.27137756347656)"><g class="label" transform="translate(-49, -10.5)"><foreignObject width="98" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>索引供搜尋使用</p></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g></g><g class="nodes"><g class="root" transform="translate(88.1796875, 412.77137756347656)"><g class="clusters"><g class="cluster " id="G" data-look="classic"><rect style="" x="8" y="8" width="625.78125" height="229"></rect><g class="cluster-label " transform="translate(306.890625, 8)"><foreignObject width="28" height="21"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>生成</p></span></div></foreignObject></g></g></g><g class="edgePaths"><path d="M123.118,114.75L134.182,108.708C145.246,102.667,167.373,90.583,185.853,84.542C204.333,78.5,219.167,78.5,226.583,78.5L234,78.5" id="L_RT_LLM_5" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-system-design-example-1-internal-document-q-a-rag-1_flowchart-v2-pointEnd)"></path><path d="M398,78.5L403.75,78.5C409.5,78.5,421,78.5,431.833,78.5C442.667,78.5,452.833,78.5,457.917,78.5L463,78.5" id="L_LLM_OG_6" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-system-design-example-1-internal-document-q-a-rag-1_flowchart-v2-pointEnd)"></path><path d="M123.118,147.75L134.182,153.625C145.246,159.5,167.373,171.25,190.061,177.125C212.75,183,236,183,247.625,183L259.25,183" id="L_RT_NO_7" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-system-design-example-1-internal-document-q-a-rag-1_flowchart-v2-pointEnd)"></path></g><g class="edgeLabels"><g class="edgeLabel" transform="translate(189.5, 78.5)"><g class="label" transform="translate(-14, -10.5)"><foreignObject width="28" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>足夠</p></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(189.5, 183)"><g class="label" transform="translate(-14, -10.5)"><foreignObject width="28" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>不足</p></span></div></foreignObject></g></g></g><g class="nodes"><g class="node default  " id="flowchart-RT-116" transform="translate(91.75, 130.75)"><polygon points="8.25,0 90.25,0 98.5,-16.5 90.25,-33 8.25,-33 0,-16.5" class="label-container" transform="translate(-49.25,16.5)"></polygon><g class="label" style="" transform="translate(-35, -10.5)"><rect></rect><foreignObject width="70" height="21"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>依據足夠？</p></span></div></foreignObject></g></g><g class="node default dark " id="flowchart-LLM-117" transform="translate(318, 78.5)"><rect class="basic label-container" style="fill:#2f3a4a !important;stroke:#2f3a4a !important" x="-80" y="-43.5" width="160" height="87"></rect><g class="label" style="color:#fff !important" transform="translate(-56, -31.5)"><rect></rect><foreignObject width="112" height="63"><div style="color: rgb(255, 255, 255) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#fff !important" class="nodeLabel "><p>LLM 生成<br>附 citation 的答案<br>簡單問題用小模型</p></span></div></foreignObject></g></g><g class="node default good " id="flowchart-OG-118" transform="translate(533.140625, 78.5)"><rect class="basic label-container" style="fill:#e3f2ee !important;stroke:#2f7d6d !important" rx="27" ry="27" x="-66.140625" y="-27" width="132.28125" height="54"></rect><g class="label" style="color:#1c3d36 !important" transform="translate(-53.390625, -21)"><rect></rect><foreignObject width="106.78125" height="42"><div style="color: rgb(28, 61, 54) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#1c3d36 !important" class="nodeLabel "><p>output guardrail<br>核對 citation</p></span></div></foreignObject></g></g><g class="node default good " id="flowchart-NO-120" transform="translate(318, 183)"><rect class="basic label-container" style="fill:#e3f2ee !important;stroke:#2f7d6d !important" rx="27" ry="27" x="-54.75" y="-27" width="109.5" height="54"></rect><g class="label" style="color:#1c3d36 !important" transform="translate(-42, -21)"><rect></rect><foreignObject width="84" height="42"><div style="color: rgb(28, 61, 54) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#1c3d36 !important" class="nodeLabel "><p>回答「找不到<br>相關資料」</p></span></div></foreignObject></g></g></g></g><g class="root" transform="translate(0, 227.77137756347656)"><g class="clusters"><g class="cluster " id="Q" data-look="classic"><rect style="" x="8" y="8" width="802.140625" height="141"></rect><g class="cluster-label " transform="translate(374.0703125, 8)"><foreignObject width="70" height="21"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>線上：查詢</p></span></div></foreignObject></g></g></g><g class="edgePaths"><path d="M174.5,78.5L180.25,78.5C186,78.5,197.5,78.5,208.333,78.5C219.167,78.5,229.333,78.5,234.417,78.5L239.5,78.5" id="L_U_RW_2" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-system-design-example-1-internal-document-q-a-rag-1_flowchart-v2-pointEnd)"></path><path d="M391.781,78.5L397.531,78.5C403.281,78.5,414.781,78.5,425.615,78.5C436.448,78.5,446.615,78.5,451.698,78.5L456.781,78.5" id="L_RW_HS_3" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-system-design-example-1-internal-document-q-a-rag-1_flowchart-v2-pointEnd)"></path><path d="M602.641,78.5L608.391,78.5C614.141,78.5,625.641,78.5,636.474,78.5C647.307,78.5,657.474,78.5,662.557,78.5L667.641,78.5" id="L_HS_RR_4" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-system-design-example-1-internal-document-q-a-rag-1_flowchart-v2-pointEnd)"></path></g><g class="edgeLabels"><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g></g><g class="nodes"><g class="node default  " id="flowchart-U-112" transform="translate(108.5, 78.5)"><rect class="basic label-container" style="" x="-66" y="-33" width="132" height="66"></rect><g class="label" style="" transform="translate(-42, -21)"><rect></rect><foreignObject width="84" height="42"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>SSO 登入<br>取得用戶群組</p></span></div></foreignObject></g></g><g class="node default dark " id="flowchart-RW-113" transform="translate(317.640625, 78.5)"><rect class="basic label-container" style="fill:#2f3a4a !important;stroke:#2f3a4a !important" x="-74.140625" y="-43.5" width="148.28125" height="87"></rect><g class="label" style="color:#fff !important" transform="translate(-50.140625, -31.5)"><rect></rect><foreignObject width="100.28125" height="63"><div style="color: rgb(255, 255, 255) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#fff !important" class="nodeLabel "><p>query rewriting<br>和難度分類<br>（小模型）</p></span></div></foreignObject></g></g><g class="node default hl " id="flowchart-HS-114" transform="translate(531.7109375, 78.5)"><rect class="basic label-container" style="fill:#E8701A !important;stroke:#b85510 !important" x="-70.9296875" y="-43.5" width="141.859375" height="87"></rect><g class="label" style="color:#fff !important;font-weight:bold !important" transform="translate(-46.9296875, -31.5)"><rect></rect><foreignObject width="93.859375" height="63"><div style="color: rgb(255, 255, 255) !important; font-weight: bold !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#fff !important;font-weight:bold !important" class="nodeLabel "><p>hybrid search<br>以 ACL filter<br>限制可見文件</p></span></div></foreignObject></g></g><g class="node default  " id="flowchart-RR-115" transform="translate(723.640625, 78.5)"><rect class="basic label-container" style="" x="-52" y="-43.5" width="104" height="87"></rect><g class="label" style="" transform="translate(-28, -31.5)"><rect></rect><foreignObject width="56" height="63"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>reranker<br>取最相關<br>的 8 段</p></span></div></foreignObject></g></g></g></g><g class="root" transform="translate(131.1171875, 0)"><g class="clusters"><g class="cluster " id="ING" data-look="classic"><rect style="" x="8" y="8" width="539.90625" height="162.7713851928711"></rect><g class="cluster-label " transform="translate(186.953125, 8)"><foreignObject width="182" height="21"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>離線：文件接入（增量更新）</p></span></div></foreignObject></g></g></g><g class="edgePaths"><path d="M164.313,89.386L170.063,89.386C175.813,89.386,187.313,89.386,198.146,89.386C208.979,89.386,219.146,89.386,224.229,89.386L229.313,89.386" id="L_SRC_PW_0" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-system-design-example-1-internal-document-q-a-rag-1_flowchart-v2-pointEnd)"></path><path d="M342.016,89.386L347.766,89.386C353.516,89.386,365.016,89.386,375.849,89.386C386.682,89.386,396.849,89.386,401.932,89.386L407.016,89.386" id="L_PW_IDX_1" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-system-design-example-1-internal-document-q-a-rag-1_flowchart-v2-pointEnd)"></path></g><g class="edgeLabels"><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g></g><g class="nodes"><g class="node default  " id="flowchart-SRC-109" transform="translate(103.40625, 89.38569259643555)"><rect class="basic label-container" style="" x="-60.90625" y="-43.5" width="121.8125" height="87"></rect><g class="label" style="" transform="translate(-36.90625, -31.5)"><rect></rect><foreignObject width="73.8125" height="63"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>SharePoint<br>Confluence<br>的變更事件</p></span></div></foreignObject></g></g><g class="node default  " id="flowchart-PW-110" transform="translate(287.6640625, 89.38569259643555)"><rect class="basic label-container" style="" x="-54.3515625" y="-43.5" width="108.703125" height="87"></rect><g class="label" style="" transform="translate(-30.3515625, -31.5)"><rect></rect><foreignObject width="60.703125" height="63"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>parse<br>chunking<br>embed</p></span></div></foreignObject></g></g><g class="node default purple " id="flowchart-IDX-111" transform="translate(462.2109375, 89.38569259643555)"><path d="M0,11.25712911427197 a51.1953125,11.25712911427197 0,0,0 102.390625,0 a51.1953125,11.25712911427197 0,0,0 -102.390625,0 l0,86.25712911427198 a51.1953125,11.25712911427197 0,0,0 102.390625,0 l0,-86.25712911427198" class="basic label-container" style="fill:#eee8f8 !important;stroke:#6c4fb3 !important" label-offset-y="11.25712911427197" transform="translate(-51.1953125, -54.38569367140796)"></path><g class="label" style="color:#2e2152 !important" transform="translate(-45.1953125, -23.5)"><rect></rect><foreignObject width="90.390625" height="63"><div style="color: rgb(46, 33, 82) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#2e2152 !important" class="nodeLabel "><p>索引：chunk<br>向量<br>ACL metadata</p></span></div></foreignObject></g></g></g></g><g class="node default note " id="flowchart-OPS-126" transform="translate(409.0703125, 726.7713775634766)"><rect class="basic label-container" style="fill:#f4f2ef !important;stroke:#b9b4ad !important;stroke-dasharray:4 3 !important" x="-95.078125" y="-33" width="190.15625" height="66"></rect><g class="label" style="color:#55555a !important" transform="translate(-71.078125, -21)"><rect></rect><foreignObject width="142.15625" height="42"><div style="color: rgb(85, 85, 90) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#55555a !important" class="nodeLabel "><p>tracing · 成本 · 延遲<br>拒答比率 · 用戶評價</p></span></div></foreignObject></g></g></g></g></g></svg><figcaption>圖 8.6　企業文件問答的架構：權限在 retrieval 層以 ACL filter 強制執行，簡單問題交由小模型回答，找不到依據就拒答</figcaption></figure></div>
+<h3 id="key-points" class="sub core"><span>核心重點</span></h3>
+<ul>
+<li><strong>數據流</strong>：<ul>
+<li><strong>離線接入</strong>：訂閱來源系統的變更事件，只重新處理有變動的文件（parse → 按標題結構 chunking → embed）；每個 chunk 連同來源、更新時間和可查閱的群組（ACL）寫入索引，文件被刪除或權限變更時亦要同步更新。</li>
+<li><strong>線上查詢</strong>：SSO 取得用戶身份和群組 → 小模型改寫問題並判斷難度 → hybrid search（向量加 BM25），以 ACL filter 限制範圍 → reranker 取最相關的 8 段 → LLM 生成附 citation 的答案 → output guardrail 核對 citation。</li>
+</ul>
+</li>
+<li><strong>決定性的取捨</strong>：<ul>
+<li><strong>權限在哪一層執行</strong>：在 retrieval 層以 metadata filter 執行，模型根本不會讀到用戶無權查閱的內容。如果只在 prompt 要求模型「不要洩漏」，或者在生成之後才過濾，一次 prompt injection 就足以洩漏資料。代價是 ACL 必須與來源系統保持同步；同步失敗時應 fail closed，寧願搜尋不到，也不可多給。</li>
+<li><strong>Vector database 的選擇</strong>：約 220 萬個 chunk 屬於中等規模，Postgres 加 pgvector 已經足夠，而且權限 filter、metadata 和全文搜尋可以在同一個資料庫以一條 query 完成。數據量增加一個數量級，或者加上 filter 後 recall 明顯下降時，才考慮專門的 vector database。</li>
+<li><strong>模型 routing</strong>：查詢定義或政策條文的簡單問題交由小模型回答，需要綜合多份文件的問題才使用中型模型，成本大約減半（見下文估算）。代價是多了一個分類步驟，分類出錯會影響質素，所以分類本身亦要有 eval。</li>
+</ul>
+</li>
+<li><strong>失敗情況和降級</strong>：<ul>
+<li><strong>Retrieval 找不到足夠相關的內容</strong>（reranker 分數低於門檻）：直接回答「找不到相關資料」，不讓模型自行發揮。</li>
+<li><strong>LLM provider 故障或超時</strong>：切換到後備模型；全部不可用時，降級為只顯示搜尋結果和原文連結。</li>
+<li><strong>文件內藏有 prompt injection</strong>：檢索得到的內容一律視為數據，放入明確標示的區塊；系統不提供任何寫入類工具，把可能造成的損害限制在答案本身。</li>
+</ul>
+</li>
+<li><strong>Eval 和監控</strong>：<ul>
+<li><strong>Offline</strong>：由各部門提供合共約 300 條附標準答案和來源文件的問題，量度 recall@8、faithfulness、citation 準確度和拒答是否正確；另設權限測試集，以不同身份提出同一個問題，核實無權限者得不到內容。</li>
+<li><strong>Online</strong>：用戶評價、拒答比率（過高代表知識庫有缺口）、每週抽樣以 LLM-as-a-Judge 評分；全程 tracing，記錄每一步的延遲和成本。</li>
+<li><strong>記錄本身亦是敏感資料</strong>：audit log、trace 和評分樣本都保存了問題、檢索得到的段落和答案，所以要沿用同一套 ACL，只有獲授權的人員可以查閱。交人手評分的樣本，只可以由有權查閱相關文件的人員處理；交 LLM-as-a-Judge 評分的樣本，同樣要遵守文件不可離開指定 region 的限制。所有記錄都按公司政策設定保留期限，期滿刪除。</li>
+</ul>
+</li>
+<li><strong>總結時提出的後續改進</strong>：按部門擴充 eval set、為常見問題加入 semantic cache、以 contextual retrieval 改善長文件的 chunk 質素。</li>
+</ul>
+<h3 id="capacity-and-cost-estimate" class="sub concept"><span>容量與成本估算</span></h3>
+<p>以下全部是估算。價格採用 2026 年 11 月的公開定價，以美元計算：Claude Sonnet 5.5 每百萬 token 輸入 $2、輸出 $10；Haiku 5.5 輸入 $0.10、輸出 $0.50。</p>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>假設和算式</th>
+<th>結果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>每天查詢數</td>
+<td>20,000 人 × 30% 每天使用 × 每人 5 個問題</td>
+<td>30,000 個</td>
+</tr>
+<tr>
+<td>平均 QPS</td>
+<td>30,000 ÷ 86,400 秒</td>
+<td>約 0.35</td>
+</tr>
+<tr>
+<td>高峰 QPS</td>
+<td>查詢集中在 8 個工作小時：30,000 ÷ 28,800 ≈ 1.04，再乘以高峰係數 3</td>
+<td>約 3，設計上預留 5</td>
+</tr>
+<tr>
+<td>每個查詢的 token</td>
+<td>改寫（小模型）：500 輸入、40 輸出（只輸出難度標籤和改寫後的查詢，原因見延遲預算）。生成：system prompt 1,000 + 8 段 × 500 + 問題和對話 500 = 5,500 輸入，400 輸出</td>
+<td>見左</td>
+</tr>
+<tr>
+<td>每個查詢成本（全部由 Sonnet 5.5 生成）</td>
+<td>改寫：(500 × $0.10 + 40 × $0.50) ÷ 100 萬 = $0.00007。生成：(5,500 × $2 + 400 × $10) ÷ 100 萬 = $0.011 + $0.004 = $0.015</td>
+<td>約 $0.0151</td>
+</tr>
+<tr>
+<td>每月 LLM 成本</td>
+<td>30,000 × $0.0151 = 每天 $453，再乘以 22 個工作天</td>
+<td>約 $10,000，即每名員工每月約 $0.50</td>
+</tr>
+<tr>
+<td>加入 routing 之後</td>
+<td>一半問題改由 Haiku 5.5 生成：(5,500 × $0.10 + 400 × $0.50) ÷ 100 萬 = $0.00075。平均每個查詢 = $0.00007 + 0.5 × $0.015 + 0.5 × $0.00075 ≈ $0.0079</td>
+<td>每月約 $5,200</td>
+</tr>
+<tr>
+<td>索引規模</td>
+<td>200 萬頁 × 每頁約 500 token = 10 億 token；每個 chunk 500 token，連 overlap 約 220 萬個 chunk</td>
+<td>首次要 embed 約 10 億 token，其後每天約 1,000 萬</td>
+</tr>
+<tr>
+<td>向量儲存</td>
+<td>220 萬 × 1,024 維 × 4 bytes</td>
+<td>約 9 GB（未計索引）</td>
+</tr>
+</tbody>
+</table>
+<p>從算式可以看到兩點。第一，成本由生成步驟的輸入 token 主導：每個查詢 $0.015 之中，8 段文件佔 $0.008，所以減少送入模型的段落（reranker 之後只保留真正相關的內容）比壓縮輸出更有效。第二，prompt caching 可以節省的部分有限，但仍然值得做。每個查詢的文件段落都不相同，可以重用的只有約 1,000 token 的 system prompt；這個長度已經超過 Sonnet 5.5 可以 cache 的最短前綴，cache 讀取價是每百萬 token $0.10。每個查詢因此節省 1,000 × ($2 − $0.10) ÷ 100 萬 = $0.0019，約為成本的 12.6%；全部由 Sonnet 5.5 生成時，每月約 $1,250。這項優化不影響答案質素，改動亦最少。</p>
+<p><strong>延遲預算</strong>（設計目標，上線前須以實測驗證）：</p>
+<table>
+<thead>
+<tr>
+<th>階段</th>
+<th>預算</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>查詢用戶身份和群組（有 cache）</td>
+<td>50 ms</td>
+</tr>
+<tr>
+<td>Query rewriting 和難度分類（小模型，輸出約 40 token）</td>
+<td>500 ms</td>
+</tr>
+<tr>
+<td>把查詢轉為向量（embedding model）</td>
+<td>100 ms</td>
+</tr>
+<tr>
+<td>Hybrid search（包括 ACL filter）</td>
+<td>150 ms</td>
+</tr>
+<tr>
+<td>Reranking</td>
+<td>250 ms</td>
+</tr>
+<tr>
+<td>LLM 輸出第一個 token（TTFT）</td>
+<td>1,000 ms</td>
+</tr>
+<tr>
+<td><strong>合計：開始輸出答案</strong></td>
+<td><strong>2,050 ms，距離 2.5 秒的目標尚餘 450 ms 緩衝</strong></td>
+</tr>
+<tr>
+<td>以 streaming 輸出 400 token（假設每秒約 80 token）</td>
+<td>約 5 秒</td>
+</tr>
+</tbody>
+</table>
+<p>改寫一步輸出的 token 越多就越慢。如果改寫輸出 100 token，小模型的 TTFT 加上生成時間約需 0.8 至 1.1 秒（按每秒約 150 token 估算，須實測），較預算多出 0.3 至 0.6 秒，450 ms 的緩衝所餘無幾，甚至不足，所以改寫只輸出難度標籤和改寫後的查詢。如果實測仍然太慢，可以先以原句開始 BM25 搜尋，與改寫同時進行。</p>
+<h3 id="walkthrough" class="sub walk"><span>逐步解說</span></h3>
+<ol>
+<li><strong>① 釐清需求（約 5 分鐘）</strong>：五個問題各自決定一項設計，見概念部分每條之後的「對設計的影響」。<ul>
+<li><strong>為何這樣做</strong>：題目只提供員工人數和文件數量，沒有提及權限、語言和延遲。這些留白是故意的，用來觀察你會否主動發問。</li>
+<li><strong>較弱的答案</strong>：不發問，直接假設所有員工可以查閱所有文件。這樣設計出來的系統，在真實企業無法上線。</li>
+</ul>
+</li>
+<li><strong>② 估算規模（約 5 分鐘）</strong>：由 20,000 人推算出每天 30,000 個查詢、高峰約 3 QPS；由 200 萬頁推算出約 220 萬個 chunk。兩個數字各自帶來一個結論：流量很低，無須為高併發而設計；chunk 數量屬於中等規模，Postgres 加 pgvector 已經足夠。<ul>
+<li><strong>如何閱讀估算表</strong>：模型的價格以每百萬 token 計算，所以成本的算式最後都除以 100 萬。「高峰係數」是高峰流量相對平均流量的倍數，屬於假設，面試時說明理由即可。</li>
+<li><strong>較弱的答案</strong>：只說「流量不大，成本可以接受」。面試官無法判斷這個結論來自計算還是猜測。</li>
+</ul>
+</li>
+<li><strong>③ High-level 設計（約 10 分鐘）</strong>：圖 8.6 分為離線（文件接入）和線上（查詢）兩條路徑。應先說明這個劃分，因為兩條路徑的要求不同：離線路徑要求完整和及時，線上路徑要求延遲低。<ul>
+<li><strong>較弱的答案</strong>：只畫出線上的查詢流程，沒有交代文件如何進入索引，以及更新和刪除如何處理。</li>
+</ul>
+</li>
+<li><strong>④ 深入：權限在 retrieval 層執行</strong>。這是全題最重要的決定，所以最先說明，亦用了最多時間。理由是模型讀到的內容就有可能被輸出，唯一可靠的做法，是令無權限的內容從不進入 context。<ul>
+<li><strong>代價</strong>：ACL 要與來源系統保持同步；同步失敗時選擇 fail closed。</li>
+<li><strong>較弱的答案</strong>：「在 system prompt 寫明不可透露用戶無權查閱的內容」，或者「生成之後再檢查答案」。兩者都把安全建立在模型是否服從之上。</li>
+</ul>
+</li>
+<li><strong>④ 深入：vector database 和模型 routing</strong>。兩個決定採用同一個模式：先選擇最簡單而足夠的方案，再說明升級的條件。pgvector 的升級條件是數據量增加一個數量級，或者加上 filter 後 recall 明顯下降；routing 的代價是多了一個分類步驟，所以分類本身亦要有 eval。<ul>
+<li><strong>較弱的答案</strong>：直接說出一個流行的專門 vector database，卻說不出為何需要它；或者所有問題一律使用最大的模型，理由只是「準確度最重要」。</li>
+</ul>
+</li>
+<li><strong>⑤ 處理問題</strong>：三個失敗情況各有一個明確的反應，即找不到依據就拒答、provider 故障就切換後備模型或者降級為只顯示搜尋結果、文件內的 prompt injection 則以「不提供任何寫入類工具」限制損害。留意最後一項：答案沒有聲稱可以完全阻止 prompt injection，而是限制它最壞的後果。<ul>
+<li><strong>較弱的答案</strong>：只描述一切順利時的流程。</li>
+</ul>
+</li>
+<li><strong>⑥ Eval、監控和總結</strong>：eval set 有具體的來源（各部門）、大小（約 300 條）和指標（recall@8、faithfulness、citation 準確度、拒答是否正確），另設權限測試集。總結時提出三項後續改進，表示你知道這個設計尚有不足，亦知道下一步的優先次序。<ul>
+<li><strong>較弱的答案</strong>：「上線後會收集用戶回饋，持續改善」，沒有說明上線之前如何知道質素已經足夠。</li>
+</ul>
+</li>
+<li><strong>初學者常見的第一個錯誤</strong>：把這個示範當作標準答案背誦，面試時題目的規模或限制一改變，就不知道哪些部分要跟著改變。修正方法：按下文的動手練習，每次改變一項假設，重新做一次。</li>
+</ol>
+<h3 id="common-mistakes" class="sub pitfall"><span>常見錯誤</span></h3>
+<ul>
+<li><strong>在生成之後才過濾無權限的內容</strong>：內容已經進入模型的 context，模型可以在答案中轉述，過濾亦難以做到完全。正確做法：在 retrieval 層以 ACL filter 排除，令無權限的內容從不進入 context。</li>
+<li><strong>只說「準確度很高」而不交代如何量度</strong>：面試官無法分辨這是設計還是願望。正確做法：說明 eval set 的來源和大小、採用的指標，以及上線的門檻。</li>
+<li><strong>忽略文件的更新和刪除</strong>：已撤回或已過期的文件仍然被引用，在合規要求高的公司後果嚴重。正確做法：以變更事件做增量索引，同時處理刪除和權限變更。</li>
+<li><strong>估算成本時只計算輸出 token</strong>：RAG 的輸入 token 通常是輸出的十倍以上。即使輸出單價是輸入的五倍，只計輸出仍然會把成本低估約三至四倍（本例只計輸出是每個查詢約 $0.004，實際是約 $0.0151）。正確做法：分開列出輸入和輸出的 token 數和單價。</li>
+</ul>
+<h3 id="follow-up-questions" class="sub concept"><span>延伸追問</span></h3>
+<ul>
+<li><strong>「用戶數增加十倍，哪裡最先出現瓶頸？」</strong> 高峰 QPS 會由約 3 升至約 30。Application 和搜尋層可以橫向擴展，最先受限的通常是 LLM provider 的 rate limit 和每月成本（按比例升至約 $52,000）。對策是提早申請更高限額、加入 semantic cache 和 request queue，並擴大小模型處理的比例。</li>
+<li><strong>「掃描 PDF 和表格如何處理？」</strong> Parsing 的質素決定了 retrieval 的上限。掃描文件先以 document parsing 服務或 vision 模型轉為保留結構的 markdown，表格要保留行列關係；並在 eval set 中單獨設立表格類問題，量度這一部分的表現。</li>
+<li><strong>「中文文件和英文問題如何配對？」</strong> 選用多語言 embedding model，令跨語言配對可行，但必須在自己的數據上按語言分開量度 recall。BM25 部分無法跨語言配對，可以在 query rewriting 階段同時生成另一種語言的查詢。</li>
+<li><strong>「權限剛被撤銷的用戶，還可以得到舊答案嗎？」</strong> ACL 變更事件要即時更新索引的 metadata；cache 的 key 必須包含用戶的權限範圍，否則不可 cache 答案。至於對話記錄中的舊答案，屬於已經披露的內容，要按公司政策設定保留期限。</li>
+<li><strong>「如何證明這個系統值得投資？」</strong> 上線前先定義可以比較的指標，例如問題自助解決的比率、各部門收到的查詢數量變化和用戶採納率，再配合每個查詢約 $0.008 的成本計算。沒有這些指標，項目只能以「感覺有用」來爭取資源。</li>
+</ul>
+<h3 id="exercises" class="sub practice"><span>動手練習</span></h3>
+<ul>
+<li><strong>入門一</strong>：只看題目和五條假設，計時 10 分鐘，在紙上重畫圖 8.6，並開口說明離線和線上兩條數據流。完成標準：圖中有 ACL filter 的位置、「依據足夠？」的判斷和拒答分支；說明時沒有翻閱核心重點。</li>
+<li><strong>入門二</strong>：改變一項假設：reranker 之後只保留 5 段而不是 8 段，其餘不變。重新計算全部由 Sonnet 5.5 生成時每個查詢的成本和每月的 LLM 成本。完成標準：寫出完整算式，得出生成步驟的輸入是 4,000 token、每個查詢約 $0.0121、每月約 $8,000；並以一句話說明，為何減少段落比壓縮輸出更有效。</li>
+<li><strong>進階一</strong>：改變一項需求後重做設計：文件由 200 萬頁增至 2,000 萬頁，其餘不變。完成標準：寫出哪些數字隨之改變（首次要 embed 約 100 億 token、約 2,200 萬個 chunk、向量儲存約 90 GB、每天更新約 1 億 token）、哪一個設計決定因此要重新考慮和原因（vector database 的選擇）、哪些部分不受影響（每個查詢的成本），以及你會用什麼量度結果決定是否更換 vector database。</li>
+<li><strong>進階二</strong>：請朋友或 AI 扮演面試官，從「延伸追問」的五個問題中隨機抽問三個，再加上兩個本書沒有的追問，例如「法務部要求部分文件完全不可進入索引，如何處理？」「如何發現某個部門的文件長期沒有被引用？」。每個限時兩分鐘，開口作答並錄音。完成標準：按 8.2 的 system design 自我評分表，「失敗情況」「Eval 和監控」和「Trade-off」三項都取得 2 分；兩條新追問的回答都包含具體做法和代價。</li>
+</ul>

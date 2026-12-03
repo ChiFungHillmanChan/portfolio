@@ -1,0 +1,189 @@
+<h3 id="concept" class="sub concept"><span>概念</span></h3>
+<p>越來越多公司容許甚至要求面試者在 coding 面試中使用 AI 工具（例如 Copilot、Cursor、Claude）。考核重點由「是否懂得寫 code」轉為「是否懂得有效地運用 AI 完成真實任務，同時保持判斷力」。</p>
+<h3 id="for-beginners" class="sub starter"><span>新手入門</span></h3>
+<p>在傳統的 coding 面試，候選人要獨力寫出每一行 code。AI-augmented 面試則容許（甚至要求）你使用 AI coding tool，題目亦相應變得更大、更接近真實工作，例如在一個現有的 codebase 加入功能。寫 code 的工作大部分交給了 AI，所以面試官評分的對象變成你的判斷：你如何拆解任務、能否看出 AI 的錯誤、如何證明結果正確。</p>
+<p>可以把它想像成一場容許使用導航的駕駛考試。考官不再考核你是否記得路線，而是觀察你是否仍然留意路面、導航指示錯誤時能否察覺、是否清楚自己的目的地。全程只盯著導航的人，即使到達終點亦不會合格。這個比喻有一處不成立：導航很少出錯，而 AI 生成的 code 出現錯誤或遺漏是常態，所以審查並不是偶然才需要的步驟，而是你在整場面試的主要工作。</p>
+<p>讀完本主題，你應該能夠按「自己設計、拆小任務、逐段審查、編寫測試」的循環完成一個 45 分鐘的任務，並在過程中說出自己的判斷。</p>
+<ul>
+<li><strong>先備知識</strong>：3.12 Coding Agents 與 Computer Use（AI coding tool 的運作方式）、1.2 Data Structures &amp; Algorithms（判斷複雜度）、1.3 Software System Design（cache、rate limiting 等概念）。無須預先熟習某一種指定的工具，但面試之前應至少實際使用過一種。</li>
+<li><strong>名詞解釋</strong>：<ul>
+<li><strong>AI coding tool</strong>：可以按文字指示生成、修改和解釋 code 的工具，例如 Copilot、Cursor、Claude。</li>
+<li><strong>Codebase</strong>：一個項目的全部 source code。</li>
+<li><strong>Rate limiting</strong>：限制每個用戶在一段時間內可以發出的 request 數量，防止服務被濫用或因流量過大而停頓。</li>
+<li><strong>Sliding window</strong>：rate limiting 的一種計算方法，只計算最近一段時間（例如過去 60 秒）內的 request，窗口隨時間向前移動。</li>
+<li><strong>Middleware</strong>：在 request 到達業務邏輯之前先執行的一層 code，常用來處理登入檢查、rate limiting 和 logging。</li>
+<li><strong>Fail-open 和 fail-closed</strong>：所依賴的服務失效時的兩種選擇。Fail-open 是照常放行，fail-closed 是一律拒絕。</li>
+<li><strong>Edge case（邊界情況）</strong>：容易出錯的特殊情況，例如兩個 request 同時到達，或者 request 剛好落在時間窗口的邊界。</li>
+</ul>
+</li>
+</ul>
+<div class="fig-block"><h3 id="diagram" class="sub diagram"><span>圖解</span></h3><figure class="diagram"><svg id="hb-ai-augmented-interviews-1" width="100%" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" class="flowchart" style="max-width: 711.328125px;" viewBox="0 0 711.328125 724" role="graphics-document document" aria-roledescription="flowchart-v2"><style>#hb-ai-augmented-interviews-1{font-family:"Noto Sans HK",sans-serif;font-size:14px;fill:#1c1c1e;}#hb-ai-augmented-interviews-1 .error-icon{fill:#f6f4f1;}#hb-ai-augmented-interviews-1 .error-text{fill:#090b0e;stroke:#090b0e;}#hb-ai-augmented-interviews-1 .edge-thickness-normal{stroke-width:1px;}#hb-ai-augmented-interviews-1 .edge-thickness-thick{stroke-width:3.5px;}#hb-ai-augmented-interviews-1 .edge-pattern-solid{stroke-dasharray:0;}#hb-ai-augmented-interviews-1 .edge-thickness-invisible{stroke-width:0;fill:none;}#hb-ai-augmented-interviews-1 .edge-pattern-dashed{stroke-dasharray:3;}#hb-ai-augmented-interviews-1 .edge-pattern-dotted{stroke-dasharray:2;}#hb-ai-augmented-interviews-1 .marker{fill:#6b6b70;stroke:#6b6b70;}#hb-ai-augmented-interviews-1 .marker.cross{stroke:#6b6b70;}#hb-ai-augmented-interviews-1 svg{font-family:"Noto Sans HK",sans-serif;font-size:14px;}#hb-ai-augmented-interviews-1 p{margin:0;}#hb-ai-augmented-interviews-1 .label{font-family:"Noto Sans HK",sans-serif;color:#1c1c1e;}#hb-ai-augmented-interviews-1 .cluster-label text{fill:#090b0e;}#hb-ai-augmented-interviews-1 .cluster-label span{color:#090b0e;}#hb-ai-augmented-interviews-1 .cluster-label span p{background-color:transparent;}#hb-ai-augmented-interviews-1 .label text,#hb-ai-augmented-interviews-1 span{fill:#1c1c1e;color:#1c1c1e;}#hb-ai-augmented-interviews-1 .node rect,#hb-ai-augmented-interviews-1 .node circle,#hb-ai-augmented-interviews-1 .node ellipse,#hb-ai-augmented-interviews-1 .node polygon,#hb-ai-augmented-interviews-1 .node path{fill:#fdf0e6;stroke:#E8701A;stroke-width:1px;}#hb-ai-augmented-interviews-1 .rough-node .label text,#hb-ai-augmented-interviews-1 .node .label text,#hb-ai-augmented-interviews-1 .image-shape .label,#hb-ai-augmented-interviews-1 .icon-shape .label{text-anchor:middle;}#hb-ai-augmented-interviews-1 .node .katex path{fill:#000;stroke:#000;stroke-width:1px;}#hb-ai-augmented-interviews-1 .rough-node .label,#hb-ai-augmented-interviews-1 .node .label,#hb-ai-augmented-interviews-1 .image-shape .label,#hb-ai-augmented-interviews-1 .icon-shape .label{text-align:center;}#hb-ai-augmented-interviews-1 .node.clickable{cursor:pointer;}#hb-ai-augmented-interviews-1 .root .anchor path{fill:#6b6b70!important;stroke-width:0;stroke:#6b6b70;}#hb-ai-augmented-interviews-1 .arrowheadPath{fill:#0b0b0b;}#hb-ai-augmented-interviews-1 .edgePath .path{stroke:#6b6b70;stroke-width:2.0px;}#hb-ai-augmented-interviews-1 .flowchart-link{stroke:#6b6b70;fill:none;}#hb-ai-augmented-interviews-1 .edgeLabel{background-color:#ffffff;text-align:center;}#hb-ai-augmented-interviews-1 .edgeLabel p{background-color:#ffffff;}#hb-ai-augmented-interviews-1 .edgeLabel rect{opacity:0.5;background-color:#ffffff;fill:#ffffff;}#hb-ai-augmented-interviews-1 .labelBkg{background-color:rgba(255, 255, 255, 0.5);}#hb-ai-augmented-interviews-1 .cluster rect{fill:#faf7f3;stroke:#d9d2c8;stroke-width:1px;}#hb-ai-augmented-interviews-1 .cluster text{fill:#090b0e;}#hb-ai-augmented-interviews-1 .cluster span{color:#090b0e;}#hb-ai-augmented-interviews-1 div.mermaidTooltip{position:absolute;text-align:center;max-width:200px;padding:2px;font-family:"Noto Sans HK",sans-serif;font-size:12px;background:#f6f4f1;border:1px solid #b9b4ad;border-radius:2px;pointer-events:none;z-index:100;}#hb-ai-augmented-interviews-1 .flowchartTitleText{text-anchor:middle;font-size:18px;fill:#1c1c1e;}#hb-ai-augmented-interviews-1 rect.text{fill:none;stroke-width:0;}#hb-ai-augmented-interviews-1 .icon-shape,#hb-ai-augmented-interviews-1 .image-shape{background-color:#ffffff;text-align:center;}#hb-ai-augmented-interviews-1 .icon-shape p,#hb-ai-augmented-interviews-1 .image-shape p{background-color:#ffffff;padding:2px;}#hb-ai-augmented-interviews-1 .icon-shape rect,#hb-ai-augmented-interviews-1 .image-shape rect{opacity:0.5;background-color:#ffffff;fill:#ffffff;}#hb-ai-augmented-interviews-1 :root{--mermaid-font-family:"Noto Sans HK",sans-serif;}#hb-ai-augmented-interviews-1 .hl&gt;*{fill:#E8701A!important;stroke:#b85510!important;color:#fff!important;font-weight:bold!important;}#hb-ai-augmented-interviews-1 .hl span{fill:#E8701A!important;stroke:#b85510!important;color:#fff!important;font-weight:bold!important;}#hb-ai-augmented-interviews-1 .hl tspan{fill:#fff!important;}#hb-ai-augmented-interviews-1 .soft&gt;*{fill:#fdf0e6!important;stroke:#E8701A!important;color:#1c1c1e!important;}#hb-ai-augmented-interviews-1 .soft span{fill:#fdf0e6!important;stroke:#E8701A!important;color:#1c1c1e!important;}#hb-ai-augmented-interviews-1 .soft tspan{fill:#1c1c1e!important;}#hb-ai-augmented-interviews-1 .dark&gt;*{fill:#2f3a4a!important;stroke:#2f3a4a!important;color:#fff!important;}#hb-ai-augmented-interviews-1 .dark span{fill:#2f3a4a!important;stroke:#2f3a4a!important;color:#fff!important;}#hb-ai-augmented-interviews-1 .dark tspan{fill:#fff!important;}#hb-ai-augmented-interviews-1 .good&gt;*{fill:#e3f2ee!important;stroke:#2f7d6d!important;color:#1c3d36!important;}#hb-ai-augmented-interviews-1 .good span{fill:#e3f2ee!important;stroke:#2f7d6d!important;color:#1c3d36!important;}#hb-ai-augmented-interviews-1 .good tspan{fill:#1c3d36!important;}#hb-ai-augmented-interviews-1 .bad&gt;*{fill:#fbe6e4!important;stroke:#c0392b!important;color:#7a1f16!important;}#hb-ai-augmented-interviews-1 .bad span{fill:#fbe6e4!important;stroke:#c0392b!important;color:#7a1f16!important;}#hb-ai-augmented-interviews-1 .bad tspan{fill:#7a1f16!important;}#hb-ai-augmented-interviews-1 .note&gt;*{fill:#f4f2ef!important;stroke:#b9b4ad!important;color:#55555a!important;stroke-dasharray:4 3!important;}#hb-ai-augmented-interviews-1 .note span{fill:#f4f2ef!important;stroke:#b9b4ad!important;color:#55555a!important;stroke-dasharray:4 3!important;}#hb-ai-augmented-interviews-1 .note tspan{fill:#55555a!important;}#hb-ai-augmented-interviews-1 .purple&gt;*{fill:#eee8f8!important;stroke:#6c4fb3!important;color:#2e2152!important;}#hb-ai-augmented-interviews-1 .purple span{fill:#eee8f8!important;stroke:#6c4fb3!important;color:#2e2152!important;}#hb-ai-augmented-interviews-1 .purple tspan{fill:#2e2152!important;}</style><g><marker id="hb-ai-augmented-interviews-1_flowchart-v2-pointEnd" class="marker flowchart-v2" viewBox="0 0 10 10" refX="5" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></path></marker><marker id="hb-ai-augmented-interviews-1_flowchart-v2-pointStart" class="marker flowchart-v2" viewBox="0 0 10 10" refX="4.5" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M 0 5 L 10 10 L 10 0 z" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></path></marker><marker id="hb-ai-augmented-interviews-1_flowchart-v2-circleEnd" class="marker flowchart-v2" viewBox="0 0 10 10" refX="11" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></circle></marker><marker id="hb-ai-augmented-interviews-1_flowchart-v2-circleStart" class="marker flowchart-v2" viewBox="0 0 10 10" refX="-1" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></circle></marker><marker id="hb-ai-augmented-interviews-1_flowchart-v2-crossEnd" class="marker cross flowchart-v2" viewBox="0 0 11 11" refX="12" refY="5.2" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M 1,1 l 9,9 M 10,1 l -9,9" class="arrowMarkerPath" style="stroke-width: 2; stroke-dasharray: 1, 0;"></path></marker><marker id="hb-ai-augmented-interviews-1_flowchart-v2-crossStart" class="marker cross flowchart-v2" viewBox="0 0 11 11" refX="-1" refY="5.2" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M 1,1 l 9,9 M 10,1 l -9,9" class="arrowMarkerPath" style="stroke-width: 2; stroke-dasharray: 1, 0;"></path></marker><g class="root"><g class="clusters"></g><g class="edgePaths"><path d="M341.664,74L341.664,77.667C341.664,81.333,341.664,88.667,341.664,95.333C341.664,102,341.664,108,341.664,111L341.664,114" id="L_A_C_0" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-ai-augmented-interviews-1_flowchart-v2-pointEnd)"></path><path d="M308.084,163L302.612,166.667C297.139,170.333,286.195,177.667,280.791,184.417C275.387,191.167,275.524,197.334,275.593,200.417L275.661,203.501" id="L_C_D_1" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-ai-augmented-interviews-1_flowchart-v2-pointEnd)"></path><path d="M302.828,240.5L311.634,245.833C320.44,251.167,338.052,261.833,346.858,271.917C355.664,282,355.664,291.5,355.664,296.25L355.664,301" id="L_D_E_2" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-ai-augmented-interviews-1_flowchart-v2-pointEnd)"></path><path d="M248.672,240.5L239.699,245.833C230.727,251.167,212.781,261.833,203.809,278.083C194.836,294.333,194.836,316.167,194.836,336.25C194.836,356.333,194.836,374.667,209.998,388.029C225.16,401.391,255.485,409.781,270.647,413.976L285.809,418.172" id="L_D_F_3" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-ai-augmented-interviews-1_flowchart-v2-pointEnd)"></path><path d="M355.664,371L355.664,374.667C355.664,378.333,355.664,385.667,355.664,392.333C355.664,399,355.664,405,355.664,408L355.664,411" id="L_E_F_4" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-ai-augmented-interviews-1_flowchart-v2-pointEnd)"></path><path d="M421.664,415.389L432.802,411.657C443.94,407.926,466.216,400.463,477.354,387.565C488.492,374.667,488.492,356.333,488.492,336.25C488.492,316.167,488.492,294.333,488.492,275.25C488.492,256.167,488.492,239.833,488.492,225.25C488.492,210.667,488.492,197.833,477.032,187.943C465.572,178.053,442.651,171.107,431.191,167.633L419.731,164.16" id="L_F_C_5" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-ai-augmented-interviews-1_flowchart-v2-pointEnd)"></path><path d="M355.664,460L355.664,463.667C355.664,467.333,355.664,474.667,355.664,481.333C355.664,488,355.664,494,355.664,497L355.664,500" id="L_F_G_6" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-ai-augmented-interviews-1_flowchart-v2-pointEnd)"></path><path d="M355.664,537L355.664,540.667C355.664,544.333,355.664,551.667,355.664,559C355.664,566.333,355.664,573.667,355.664,577.333L355.664,581" id="L_G_P_7" class=" edge-thickness-invisible edge-pattern-solid" style=""></path></g><g class="edgeLabels"><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(355.6640625, 272.5)"><g class="label" transform="translate(-28, -10.5)"><foreignObject width="56" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>發現問題</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(194.8359375, 338)"><g class="label" transform="translate(-28, -10.5)"><foreignObject width="56" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>沒有問題</p></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(488.4921875, 272.5)"><g class="label" transform="translate(-42, -10.5)"><foreignObject width="84" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>下一個小任務</p></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g></g><g class="nodes"><g class="root" transform="translate(0, 573)"><g class="clusters"><g class="cluster " id="P" data-look="classic"><rect style="" x="8" y="8" width="695.328125" height="135"></rect><g class="cluster-label " transform="translate(327.6640625, 8)"><foreignObject width="56" height="21"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>常見陷阱</p></span></div></foreignObject></g></g></g><g class="edgePaths"></g><g class="edgeLabels"></g><g class="nodes"><g class="node default bad " id="flowchart-P1-66" transform="translate(124.4453125, 75.5)"><rect class="basic label-container" style="fill:#fbe6e4 !important;stroke:#c0392b !important" x="-89.4453125" y="-33" width="178.890625" height="66"></rect><g class="label" style="color:#7a1f16 !important" transform="translate(-65.4453125, -21)"><rect></rect><foreignObject width="130.890625" height="42"><div style="color: rgb(122, 31, 22) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#7a1f16 !important" class="nodeLabel "><p>一次要求 AI 寫出全部<br>然後無法解釋</p></span></div></foreignObject></g></g><g class="node default bad " id="flowchart-P2-67" transform="translate(343.234375, 75.5)"><rect class="basic label-container" style="fill:#fbe6e4 !important;stroke:#c0392b !important" x="-95.34375" y="-22.5" width="190.6875" height="45"></rect><g class="label" style="color:#7a1f16 !important" transform="translate(-71.34375, -10.5)"><rect></rect><foreignObject width="142.6875" height="21"><div style="color: rgb(122, 31, 22) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#7a1f16 !important" class="nodeLabel "><p>不加審查就 copy paste</p></span></div></foreignObject></g></g><g class="node default bad " id="flowchart-P3-68" transform="translate(574.453125, 75.5)"><rect class="basic label-container" style="fill:#fbe6e4 !important;stroke:#c0392b !important" x="-101.875" y="-33" width="203.75" height="66"></rect><g class="label" style="color:#7a1f16 !important" transform="translate(-77.875, -21)"><rect></rect><foreignObject width="155.75" height="42"><div style="color: rgb(122, 31, 22) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#7a1f16 !important" class="nodeLabel "><p>過度依賴：AI 無法解決的<br>bug 就束手無策</p></span></div></foreignObject></g></g></g></g><g class="node default hl " id="flowchart-A-52" transform="translate(341.6640625, 41)"><rect class="basic label-container" style="fill:#E8701A !important;stroke:#b85510 !important" x="-101" y="-33" width="202" height="66"></rect><g class="label" style="color:#fff !important;font-weight:bold !important" transform="translate(-77, -21)"><rect></rect><foreignObject width="154" height="42"><div style="color: rgb(255, 255, 255) !important; font-weight: bold !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#fff !important;font-weight:bold !important" class="nodeLabel "><p>自己理解問題和設計方案<br>再將任務拆小</p></span></div></foreignObject></g></g><g class="node default dark " id="flowchart-C-53" transform="translate(341.6640625, 140.5)"><rect class="basic label-container" style="fill:#2f3a4a !important;stroke:#2f3a4a !important" x="-89.4453125" y="-22.5" width="178.890625" height="45"></rect><g class="label" style="color:#fff !important" transform="translate(-65.4453125, -10.5)"><rect></rect><foreignObject width="130.890625" height="21"><div style="color: rgb(255, 255, 255) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#fff !important" class="nodeLabel "><p>要求 AI 生成一小部分</p></span></div></foreignObject></g></g><g class="node default  " id="flowchart-D-55" transform="translate(275.25, 223.5)"><polygon points="8.25,0 174.25,0 182.5,-16.5 174.25,-33 8.25,-33 0,-16.5" class="label-container" transform="translate(-91.25,16.5)"></polygon><g class="label" style="" transform="translate(-77, -10.5)"><rect></rect><foreignObject width="154" height="21"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>逐段審查，同時說出判斷</p></span></div></foreignObject></g></g><g class="node default  " id="flowchart-E-57" transform="translate(355.6640625, 338)"><rect class="basic label-container" style="" x="-105.828125" y="-33" width="211.65625" height="66"></rect><g class="label" style="" transform="translate(-81.828125, -21)"><rect></rect><foreignObject width="163.65625" height="42"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>主動指出並修正<br>例如 O(n²) 改用 hash map</p></span></div></foreignObject></g></g><g class="node default  " id="flowchart-F-59" transform="translate(355.6640625, 437.5)"><rect class="basic label-container" style="" x="-66" y="-22.5" width="132" height="45"></rect><g class="label" style="" transform="translate(-42, -10.5)"><rect></rect><foreignObject width="84" height="21"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>編寫測試驗證</p></span></div></foreignObject></g></g><g class="node default good " id="flowchart-G-65" transform="translate(355.6640625, 520.5)"><rect class="basic label-container" style="fill:#e3f2ee !important;stroke:#2f7d6d !important" rx="16.5" ry="16.5" x="-69.5390625" y="-16.5" width="139.078125" height="33"></rect><g class="label" style="color:#1c3d36 !important" transform="translate(-59.4140625, -10.5)"><rect></rect><foreignObject width="118.828125" height="21"><div style="color: rgb(28, 61, 54) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#1c3d36 !important" class="nodeLabel "><p>你理解最終的 code</p></span></div></foreignObject></g></g></g></g></g></svg><figcaption>圖 8.3　AI-augmented 面試的好做法：方案由自己設計，任務拆小，AI 生成的每一段都要審查和測試</figcaption></figure></div>
+<h3 id="key-points" class="sub core"><span>核心重點</span></h3>
+<ul>
+<li><strong>面試官會觀察</strong>：這種面試評分的對象是你的判斷，而不是 AI 的輸出。面試官通常從以下六方面觀察：<ul>
+<li>你如何拆解問題和寫 prompt。任務拆得越小、指示越具體，生成的 code 越容易審查。</li>
+<li>你是否有審查 AI 生成的 code，還是盲目接受</li>
+<li>你能否發現和修正 AI 的錯誤。常見的問題是遺漏錯誤處理、效率低和忽略 edge case。</li>
+<li>你如何測試和驗證結果</li>
+<li>你是否理解最終的 code。面試官可以指著任何一行，問你它的作用。</li>
+<li>你的效率：時間花在高價值的思考，而不是重複的打字</li>
+</ul>
+</li>
+<li><strong>好的做法</strong>：一個不斷重複的循環，即「自己決定 → 要求 AI 生成一小部分 → 審查 → 測試」（見圖 8.3）。具體做法如下：<ul>
+<li>先自己理解問題和設計方案，再交由 AI 實作。設計是面試官最想評分的部分，把它交給 AI 等於放棄這部分的分數。</li>
+<li>將任務拆小，逐步生成和驗證。每次只生成你能夠在一兩分鐘內讀完的份量。</li>
+<li>一邊做一邊說出你的判斷（「AI 在這裡用了 O(n²) 的做法，我打算改用 hash map」）</li>
+<li>編寫測試以驗證 AI 的 code。測試通過，是「我知道它正確」的客觀證據。</li>
+<li>主動指出 AI 輸出的問題</li>
+</ul>
+</li>
+<li><strong>常見陷阱</strong>：以下三種行為，都會令面試官認為你離開 AI 就無法工作：<ul>
+<li>一次要求 AI 寫出全部，然後無法解釋</li>
+<li>不加審查就 copy paste</li>
+<li>過度依賴，遇到 AI 無法解決的 bug 就束手無策</li>
+</ul>
+</li>
+<li><strong>另一種形式</strong>：面試官提供一個現有 codebase，要求你使用 AI 工具加入功能或者修正 bug，模擬真實工作。這種形式更重視閱讀現有 code 的能力：先找出相關的檔案和項目原有的寫法，再動手修改。</li>
+</ul>
+<h3 id="in-practice" class="sub industry"><span>業界實況</span></h3>
+<ul>
+<li>容許使用 AI 的面試已經由 AI startup 擴展到大型科技公司，但各公司的做法並不一致。以下根據公司博客和媒體報道（2025 至 2026 年），形式仍在調整：<ul>
+<li><strong>Canva</strong>（2025 年 6 月）：後端和前端職位以「AI-Assisted Coding」一輪取代傳統的 computer science fundamentals 篩選，並要求候選人使用自己慣用的 AI 工具，例如 Copilot、Cursor 或 Claude。</li>
+<li><strong>Meta</strong>（2025 年 10 月起）：onsite 的兩輪 coding 之中，一輪改為 AI-enabled coding，約 60 分鐘，在 CoderPad 內使用內置的 AI 對話視窗，並可以選擇不同的模型。</li>
+<li><strong>Google</strong>（2026 年 5 月公佈試行）：只限美國部分團隊的初級和中級職位，候選人必須使用 Gemini，並新增一輪閱讀現有 codebase 的 code comprehension 面試。</li>
+<li><strong>Amazon</strong>（2025 年 2 月的指引）：面試期間禁止使用 AI 工具，違反者可能被取消資格。</li>
+</ul>
+</li>
+<li>這些形式分為兩類。第一類是自備工具（例如 Canva）：你在自己熟悉的環境中工作，面試官透過共享螢幕觀察。第二類是平台內置的 AI（例如 Meta、Google）：工具和模型由公司指定，對話記錄保存在面試平台，面試官可以即時或在 playback 中看到你的每一個 prompt 和 AI 的回應，所以 prompt 本身亦是評分的材料。</li>
+<li>面試之前務必確認可否使用 AI 工具，以及可以使用哪些工具。</li>
+<li>日常工作已經大量使用 AI coding tools 的人在這類面試有明顯優勢。</li>
+</ul>
+<h3 id="common-mistakes" class="sub pitfall"><span>常見錯誤</span></h3>
+<ul>
+<li><strong>沒有確認規則就使用 AI 工具</strong>：公司如果不容許，或者只容許指定工具，可能被視為作弊。正確做法：面試之前和開始時都確認可以使用哪些工具，以及使用範圍。</li>
+<li><strong>全程沉默地與 AI 互動</strong>：面試官只看到 code 不斷出現，看不到你的判斷，無法給予分數。正確做法：寫 prompt 之前說明目的，審查輸出時說出接受或修改的理由。</li>
+<li><strong>沒有執行測試就表示完成</strong>：AI 生成的 code 看似合理，卻可能在 edge case 出錯，被面試官即場找到問題。正確做法：預留時間編寫和執行測試，並說明已覆蓋哪些情況。</li>
+<li><strong>AI 連續失敗仍然重複同一個 prompt</strong>：時間耗盡而問題沒有進展，亦顯示你離開 AI 就無法除錯。正確做法：嘗試兩次仍未解決，就親自閱讀錯誤訊息和相關 code，縮小問題範圍後再決定是否交給 AI。</li>
+</ul>
+<h3 id="examples" class="sub example"><span>例子</span></h3>
+<p><strong>任務：在 45 分鐘內為一個現有 API 加入 rate limiting</strong></p>
+<p><strong>好的流程</strong>：</p>
+<ol>
+<li>（5 分鐘）以 AI 協助快速理解 codebase 結構，但親自確認關鍵檔案</li>
+<li>（5 分鐘）自己決定設計：採用 Redis + sliding window，按 API key 限制，並向面試官說明原因</li>
+<li>（15 分鐘）要求 AI 生成 middleware，逐段審查，發現 AI 沒有處理 Redis 連線失敗，自行加上 fail-open 邏輯並解釋原因</li>
+<li>（10 分鐘）要求 AI 生成測試，自行補充 edge case（併發 request、時間窗口邊界）</li>
+<li>（10 分鐘）執行測試、修正，並與面試官討論 production 部署時需要考慮的事項</li>
+</ol>
+<div class="ex-block long"><p><strong>例子二：審查 AI 生成的 code 時加上 fail-open</strong>（對應上述流程的第 3 步）</p>
+<pre class="long"><code class="hl language-python"><span class="kn">import</span><span class="w"> </span><span class="nn">time</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">collections</span><span class="w"> </span><span class="kn">import</span> <span class="n">deque</span>
+
+<span class="c1"># StoreDown：模擬 Redis 連線失敗時拋出的例外</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">StoreDown</span><span class="p">(</span><span class="ne">Exception</span><span class="p">):</span>
+    <span class="k">pass</span>
+
+<span class="c1"># MemoryStore：以記憶體模擬 Redis，只供練習和測試使用</span>
+<span class="c1">#   hits：每個 API key 對應一個 deque，記錄最近每個 request 的時間</span>
+<span class="c1">#   down：設為 True 時，讀取會拋出 StoreDown，用來模擬故障</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">MemoryStore</span><span class="p">:</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">__init__</span><span class="p">(</span><span class="bp">self</span><span class="p">):</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">hits</span> <span class="o">=</span> <span class="p">{}</span>
+        <span class="bp">self</span><span class="o">.</span><span class="n">down</span> <span class="o">=</span> <span class="kc">False</span>
+
+    <span class="c1"># recent：返回該 key 的時間記錄（deque，由舊至新）</span>
+    <span class="k">def</span><span class="w"> </span><span class="nf">recent</span><span class="p">(</span><span class="bp">self</span><span class="p">,</span> <span class="n">api_key</span><span class="p">):</span>
+        <span class="k">if</span> <span class="bp">self</span><span class="o">.</span><span class="n">down</span><span class="p">:</span>
+            <span class="k">raise</span> <span class="nf">StoreDown</span><span class="p">(</span><span class="s2">"store unavailable"</span><span class="p">)</span>
+        <span class="k">return</span> <span class="bp">self</span><span class="o">.</span><span class="n">hits</span><span class="o">.</span><span class="nf">setdefault</span><span class="p">(</span><span class="n">api_key</span><span class="p">,</span> <span class="nf">deque</span><span class="p">())</span>
+
+<span class="c1"># allow：以 sliding window 判斷是否放行這個 request</span>
+<span class="c1">#   store：保存時間記錄的 object</span>
+<span class="c1">#   api_key：用來區分客戶</span>
+<span class="c1">#   limit：窗口內最多容許的 request 數</span>
+<span class="c1">#   window：窗口長度（秒）</span>
+<span class="c1">#   now：現在的時間；測試時傳入固定數值，無須真正等待</span>
+<span class="c1">#   返回值：True 表示放行，False 表示應回覆 429</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">allow</span><span class="p">(</span><span class="n">store</span><span class="p">,</span> <span class="n">api_key</span><span class="p">,</span> <span class="n">limit</span><span class="o">=</span><span class="mi">3</span><span class="p">,</span> <span class="n">window</span><span class="o">=</span><span class="mf">60.0</span><span class="p">,</span> <span class="n">now</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+    <span class="n">now</span> <span class="o">=</span> <span class="n">time</span><span class="o">.</span><span class="nf">time</span><span class="p">()</span> <span class="k">if</span> <span class="n">now</span> <span class="ow">is</span> <span class="kc">None</span> <span class="k">else</span> <span class="n">now</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="c1"># q：這個 key 在窗口內的 request 時間</span>
+        <span class="n">q</span> <span class="o">=</span> <span class="n">store</span><span class="o">.</span><span class="nf">recent</span><span class="p">(</span><span class="n">api_key</span><span class="p">)</span>
+    <span class="k">except</span> <span class="n">StoreDown</span><span class="p">:</span>
+        <span class="c1"># 審查時自行加上：store 失效就放行（fail-open），</span>
+        <span class="c1"># 否則 Redis 一出問題，整個 API 都會停止服務</span>
+        <span class="k">return</span> <span class="kc">True</span>
+    <span class="c1"># 移除已經離開窗口的舊記錄</span>
+    <span class="k">while</span> <span class="n">q</span> <span class="ow">and</span> <span class="n">q</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span> <span class="o">&lt;=</span> <span class="n">now</span> <span class="o">-</span> <span class="n">window</span><span class="p">:</span>
+        <span class="n">q</span><span class="o">.</span><span class="nf">popleft</span><span class="p">()</span>
+    <span class="k">if</span> <span class="nf">len</span><span class="p">(</span><span class="n">q</span><span class="p">)</span> <span class="o">&gt;=</span> <span class="n">limit</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">False</span>
+    <span class="n">q</span><span class="o">.</span><span class="nf">append</span><span class="p">(</span><span class="n">now</span><span class="p">)</span>
+    <span class="k">return</span> <span class="kc">True</span>
+</code></pre></div>
+<p><code>allow</code> 的主體是 AI 生成的 sliding window 邏輯，<code>try</code> / <code>except</code> 一段是審查時自行加上的。例子以記憶體模擬 Redis，所以無須安裝任何東西就可以執行。接著是流程第 4 步的測試：首兩項由 AI 生成，其餘的 edge case 由自己補充。</p>
+<pre><code class="hl language-python"><span class="n">store</span> <span class="o">=</span> <span class="nf">MemoryStore</span><span class="p">()</span>
+<span class="c1"># 第 0、1、2 秒各一個 request：未達上限，全部放行</span>
+<span class="nf">print</span><span class="p">([</span><span class="nf">allow</span><span class="p">(</span><span class="n">store</span><span class="p">,</span> <span class="s2">"k1"</span><span class="p">,</span> <span class="n">now</span><span class="o">=</span><span class="n">t</span><span class="p">)</span> <span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="p">(</span><span class="mi">0</span><span class="p">,</span> <span class="mi">1</span><span class="p">,</span> <span class="mi">2</span><span class="p">)])</span>
+<span class="nf">print</span><span class="p">(</span><span class="nf">allow</span><span class="p">(</span><span class="n">store</span><span class="p">,</span> <span class="s2">"k1"</span><span class="p">,</span> <span class="n">now</span><span class="o">=</span><span class="mi">3</span><span class="p">))</span>    <span class="c1"># 窗口內已有 3 個</span>
+<span class="nf">print</span><span class="p">(</span><span class="nf">allow</span><span class="p">(</span><span class="n">store</span><span class="p">,</span> <span class="s2">"k2"</span><span class="p">,</span> <span class="n">now</span><span class="o">=</span><span class="mi">3</span><span class="p">))</span>    <span class="c1"># 另一個 key 獨立計算</span>
+<span class="nf">print</span><span class="p">(</span><span class="nf">allow</span><span class="p">(</span><span class="n">store</span><span class="p">,</span> <span class="s2">"k1"</span><span class="p">,</span> <span class="n">now</span><span class="o">=</span><span class="mi">60</span><span class="p">))</span>   <span class="c1"># 第 0 秒的記錄剛好離開窗口</span>
+<span class="n">store</span><span class="o">.</span><span class="n">down</span> <span class="o">=</span> <span class="kc">True</span>
+<span class="nf">print</span><span class="p">(</span><span class="nf">allow</span><span class="p">(</span><span class="n">store</span><span class="p">,</span> <span class="s2">"k1"</span><span class="p">,</span> <span class="n">now</span><span class="o">=</span><span class="mi">61</span><span class="p">))</span>   <span class="c1"># store 失效：fail-open</span>
+</code></pre>
+<div class="ex-block"><p>輸出：</p>
+<pre><code class="language-text">[True, True, True]
+False
+True
+True
+True
+</code></pre></div>
+<h3 id="walkthrough" class="sub walk"><span>逐步解說</span></h3>
+<ol>
+<li><strong>首 5 分鐘：理解 codebase，但不盡信 AI 的摘要</strong>。可以要求 AI 說明項目結構和 request 的處理流程，然後親自打開它提到的關鍵檔案核對，例如現有的 middleware 在哪裡註冊、API key 從哪裡讀取。AI 的摘要可能有遺漏或錯誤，而其後的設計全部建基於此。</li>
+<li><strong>第 5 至 10 分鐘：設計由自己決定，並逐項說出理由</strong>。選用 Redis，是因為 API 通常有多個 server instance，計數必須放在所有 instance 共用的地方；放在各自的記憶體，實際上限就會變成「上限 × instance 數量」。選用 sliding window，是因為固定窗口（例如每分鐘重設一次）容許客戶在窗口交界的前後各用盡一次限額，短時間內流量可達上限的兩倍。按 API key 限制，是因為它比 IP 更能準確區分客戶，多個客戶可能共用同一個 IP。</li>
+<li><strong>第 10 至 25 分鐘：逐段審查 AI 生成的 middleware</strong>。例子二的 <code>allow</code> 是審查之後的結果，執行次序是：<code>store.recent(api_key)</code> 取得這個 key 的時間記錄 <code>q</code>；<code>while</code> 迴圈移除已經離開窗口的舊記錄；<code>len(q) &gt;= limit</code> 時返回 <code>False</code>，middleware 便回覆 429；否則把現在的時間加入 <code>q</code>，並返回 <code>True</code>。</li>
+<li><strong>審查時發現的問題：store 失效時沒有處理</strong>。AI 的版本沒有 <code>try</code> / <code>except</code>，Redis 一旦連線失敗，例外會令每個 request 都返回 500，即 rate limiter 令它本來要保護的 API 停止服務。加上 fail-open 之後，store 失效時照常放行。面試時要同時說出代價：故障期間完全沒有限制，所以要記錄 log 並發出 alert；如果保護的是登入或成本很高的 endpoint，則可能應該選擇 fail-closed。</li>
+<li><strong>第 25 至 35 分鐘：測試交由 AI 生成，edge case 由自己補充</strong>。例子二的五項測試依次核實：未達上限時放行、達到上限時拒絕、不同的 key 獨立計算、舊記錄離開窗口後重新放行，以及 store 失效時放行。<code>now</code> 參數令測試可以傳入固定的時間，無須真正等待 60 秒。</li>
+<li><strong>執行後會看到五行輸出</strong>：<code>[True, True, True]</code>、<code>False</code>、<code>True</code>、<code>True</code>、<code>True</code>。第四行是時間窗口邊界的測試：在第 60 秒，第 0 秒的記錄剛好離開窗口，所以放行。邊界是否計算在內，是一個要由你決定的細節，AI 不會主動詢問。</li>
+<li><strong>最後 10 分鐘：討論 production 的考慮</strong>。記憶體版本的「檢查數量」和「加入記錄」是兩個步驟；換成 Redis 之後，兩個 request 同時到達就可能同時通過檢查，所以要以 Lua script 或 transaction，令兩步成為一個不可分割的操作。其他值得提出的事項包括：回覆 429 時附上 <code>Retry-After</code> header、限額由設定讀取而不是寫在 code 內、監控被拒絕的 request 比率。</li>
+<li><strong>初學者常見的第一個錯誤</strong>：把整個任務一次交給 AI（「為這個 API 加入 rate limiting」），得到一大段 code，執行時出錯卻不知道從何查起。修正方法：先自行寫下設計的要點，再逐個函數要求 AI 生成，每生成一段就閱讀和測試一次。</li>
+</ol>
+<h3 id="exercises" class="sub practice"><span>動手練習</span></h3>
+<ul>
+<li><strong>入門一</strong>：執行例子二，然後把 <code>limit</code> 改為 5、<code>window</code> 改為 10 秒，並自行編寫測試：在第 0 至第 4 秒各發出一個 request，然後核實第 5 秒的第 6 個 request 被拒絕，而第 10 秒整的 request 獲得放行。完成標準：執行之前先寫下預期的輸出，實際輸出與預期完全一致。</li>
+<li><strong>入門二</strong>：使用任何一種 AI coding tool，要求它寫一個「找出 list 內所有重複元素」的函數，錄下畫面和聲音，逐行說出你接受或修改的理由。完成標準：錄音中至少指出一處可以改善的地方（複雜度、edge case 或命名），並自行編寫和執行至少三項測試（空的 list、沒有重複、全部重複）。</li>
+<li><strong>進階一</strong>：計時 45 分鐘，以 AI 工具為自己的一個小項目（或者 1.6 Web API 基礎的 FastAPI 例子）加入 rate limiting middleware，全程錄影並說出判斷。完成標準：測試涵蓋達到上限、窗口邊界和 store 失效三種情況並全部通過；重看錄影後按下表自行評分，達到 8 分或以上（滿分 10 分）。</li>
+<li><strong>進階二</strong>：請朋友或 AI 扮演面試官，就進階一的成果連續追問：「為何選擇 fail-open？如果這是登入 endpoint 呢？」「為何採用 sliding window 而不是固定窗口？」「有多個 server 時，計數放在哪裡？」「AI 生成的 code 之中，你最不放心哪一行？」。完成標準：每個回答都說出所選做法的代價，以及在什麼情況下會改用另一個做法；能夠即場解釋面試官指出的任何一行 code。</li>
+</ul>
+<p><strong>AI-augmented 面試自我評分表</strong>（每項 0 至 2 分，滿分 10 分）：</p>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>2 分的標準</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>設計</td>
+<td>寫第一個 prompt 之前，已經說出方案和理由</td>
+</tr>
+<tr>
+<td>拆解</td>
+<td>每次只要求 AI 生成一小部分，沒有一次生成整個功能</td>
+</tr>
+<tr>
+<td>審查</td>
+<td>至少指出並修正一個 AI 輸出的問題，並說明原因</td>
+</tr>
+<tr>
+<td>測試</td>
+<td>自行補充了 edge case，而且測試實際執行並通過</td>
+</tr>
+<tr>
+<td>理解</td>
+<td>能夠解釋最終 code 的任何一行，以及它的複雜度</td>
+</tr>
+</tbody>
+</table>
