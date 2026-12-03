@@ -33,6 +33,7 @@ test('old PDF links with a version query redirect to the right post', async (t) 
     ['AI_Engineer_Handbook_00_Intro.pdf', `${POSTS}/preface`],
     ['AI_Engineer_Handbook_00_Intro_EN.pdf', `${POSTS}/preface/en`],
     ['AI_Engineer_Handbook_02_LLM_RAG_EN.pdf', `${POSTS}/llm-fundamentals/en`],
+    ['AI_Engineer_Handbook_07_Projects_EN.pdf', `${POSTS}/project-target/en`],
     ['AI_Engineer_Handbook_09_Project_Ideas.pdf', `${POSTS}/overview-choosing-projects-and-planning-the-order`],
     ['AI_Engineer_Handbook_10_Appendix_EN.pdf?v=1#page=4', `${POSTS}/glossary/en`],
   ];
@@ -206,12 +207,20 @@ test('the Stripe session charges exactly the amount typed, once, and comes back 
   assert.equal(fields['line_items[0][price_data][unit_amount]'], '3500');
   assert.equal(fields['line_items[0][price_data][product]'], 'prod_support');
   assert.equal(fields.success_url, 'https://hillmanchan.com/handbook/ai-engineer?thanks=1');
-  assert.equal(fields.cancel_url, 'https://hillmanchan.com/handbook/ai-engineer');
+  // ?back=1 lets the handbook home send the reader back to the post they left for checkout.
+  assert.equal(fields.cancel_url, 'https://hillmanchan.com/handbook/ai-engineer?back=1');
   assert.equal(fields.client_reference_id, 'ai-engineer__p02__en');
   // The webhooks tell handbook payments apart by this tag.
   assert.equal(fields['metadata[source]'], 'handbook');
   assert.equal(fields['payment_intent_data[metadata][source]'], 'handbook');
   assert.ok(Object.values(fields).every((value) => typeof value === 'string'));
+});
+
+test('cancel and success addresses are built from the handbook slug only, never from client input', () => {
+  const order = checkoutRequest({ amount: 35, reference: 'ai-engineer__t03-1__en', returnPath: 'https://evil.example', cancel_url: 'https://evil.example' });
+  const fields = checkoutSessionFields(order, 'prod_support');
+  assert.equal(fields.cancel_url, 'https://hillmanchan.com/handbook/ai-engineer?back=1');
+  assert.equal(fields.success_url, 'https://hillmanchan.com/handbook/ai-engineer?thanks=1');
 });
 
 test('checkout text says the handbook is free to read and never mentions downloading', () => {
@@ -251,7 +260,7 @@ test('checkout creates a Stripe session with the secret key and returns its addr
 
 test('an amount outside HK$5 to HK$5000, or a body that is not JSON, is refused without calling Stripe', async (t) => {
   const stripe = stripeReturns(t, 200, { url: 'https://checkout.stripe.com/c/pay/x' });
-  for (const body of [{ amount: 4, reference: 'ai-engineer__p02__en' }, { amount: 99999, reference: 'ai-engineer__p02__en' }, { amount: 35 }, 'not json']) {
+  for (const body of [{ amount: 4, reference: 'ai-engineer__p02__en' }, { amount: 99999, reference: 'ai-engineer__p02__en' }, { amount: 4, reference: 'bad' }, 'not json', 'null']) {
     const response = await worker.fetch(ask(body), checkoutEnv());
     assert.equal(response.status, 400);
     assert.match((await response.json()).error, /HK\$5 to HK\$5,000/);
@@ -277,9 +286,11 @@ test('too many checkouts from one visitor get 429', async (t) => {
 
 test('impossible topics or parts are refused with 400 without calling Stripe', async (t) => {
   const stripe = stripeReturns(t, 200, { url: 'https://checkout.stripe.com/c/pay/x' });
-  for (const reference of ['ai-engineer__t99-99__en', 'ai-engineer__t03-0__en', 'ai-engineer__t00-5__zh', 'ai-engineer__p11__en']) {
+  for (const reference of ['ai-engineer__t99-99__en', 'ai-engineer__t03-0__en', 'ai-engineer__t00-5__zh', 'ai-engineer__p11__en', undefined, '', 'other-book__p02__en', 42]) {
     const response = await worker.fetch(ask({ amount: 35, reference }), checkoutEnv());
-    assert.equal(response.status, 400, reference);
+    assert.equal(response.status, 400, String(reference));
+    // The amount was fine: the reader is told the page is out of date, not to change the amount.
+    assert.equal((await response.json()).error, 'This support link is out of date. Please reload the page and try again.', String(reference));
   }
   assert.equal(stripe.mock.callCount(), 0);
 });

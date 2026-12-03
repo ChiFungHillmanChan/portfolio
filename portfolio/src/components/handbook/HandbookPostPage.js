@@ -4,6 +4,7 @@ import handbooks from '../../data/handbooks';
 import {
   allPosts, findPost, fragmentUrl, neighbours, paymentReference, postPath,
 } from '../../data/handbookPosts';
+import { postHeading } from '../../data/handbookTitles.mjs';
 import { rememberLanguage } from '../../handbookSupport';
 import AuthorBox from './AuthorBox';
 import SupportBox from './SupportBox';
@@ -130,8 +131,8 @@ const LinkIcon = () => (
 );
 
 const partLabel = (part, lang) => `Part ${String(part.number).padStart(2, '0')} · ${part[lang].title}`;
-// "3.1 Function Calling and Tool Use"; the preface has no topic number.
-const postHeading = (post, lang) => (post.part === 0 ? post[lang].title : `${post.number} ${post[lang].title}`);
+// Phones get a 44px-tall tap target; from sm up the controls keep their compact size.
+const TAP = 'min-h-[44px] sm:min-h-0';
 
 // Uses the phone's share sheet where there is one, otherwise copies the address.
 const CopyLinkButton = ({ path, title }) => {
@@ -165,7 +166,7 @@ const CopyLinkButton = ({ path, title }) => {
       <button
         type="button"
         onClick={share}
-        className="inline-flex items-center gap-1.5 rounded-lg border border-gray-300 dark:border-gray-500 px-3 py-1 font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+        className={`${TAP} inline-flex items-center gap-1.5 rounded-lg border border-gray-300 dark:border-gray-500 px-3 py-2 sm:py-1 font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors`}
       >
         <LinkIcon />
         Copy link
@@ -278,7 +279,7 @@ const NeighbourCard = ({ post, direction, handbookSlug, lang }) => {
 
 const HandbookPostPage = () => {
   const params = useParams();
-  const { pathname, hash } = useLocation();
+  const { pathname, search, hash } = useLocation();
   const handbookSlug = String(params.slug || '').toLowerCase();
   const handbook = handbooks.find((entry) => entry.slug === handbookSlug);
   const book = handbook ? handbook.book : null;
@@ -333,7 +334,7 @@ const HandbookPostPage = () => {
 
   if (!handbook) return <Navigate to="/handbook" replace />;
   if (!post) return <Navigate to={`/handbook/${handbookSlug}`} replace />;
-  if (pathname !== path) return <Navigate to={{ pathname: path, hash }} replace />;
+  if (pathname !== path) return <Navigate to={{ pathname: path, search, hash }} replace />;
 
   const part = book.parts.find((candidate) => candidate.number === post.part) || null;
   const { previous, next } = neighbours(book, post.slug);
@@ -386,10 +387,12 @@ const HandbookPostPage = () => {
                 {LANGUAGES.map((option) => (
                   <Link
                     key={option.code}
-                    to={postPath(handbookSlug, post.slug, option.code)}
+                    // Section ids are the same in both editions, so the other language opens at
+                    // the section being read.
+                    to={{ pathname: postPath(handbookSlug, post.slug, option.code), hash: active ? `#${active}` : '' }}
                     lang={htmlLang(option.code)}
                     aria-current={option.code === lang ? 'page' : undefined}
-                    className={`px-3 py-1 font-semibold transition-colors ${option.code === lang
+                    className={`${TAP} inline-flex items-center px-3 py-2 sm:py-1 font-semibold transition-colors ${option.code === lang
                       ? 'bg-gray-800 text-white dark:bg-white dark:text-gray-900'
                       : 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700'}`}
                   >

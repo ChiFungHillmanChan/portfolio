@@ -5635,7 +5635,7 @@
       },
       "topics": [
         {
-          "slug": "target",
+          "slug": "project-target",
           "number": "7.1",
           "zh": {
             "title": "Target",
@@ -5683,7 +5683,7 @@
               }
             ],
             "readingMinutes": 11,
-            "hash": "7d7543d04c"
+            "hash": "1b71ef468f"
           },
           "en": {
             "title": "Target",
@@ -5731,7 +5731,7 @@
               }
             ],
             "readingMinutes": 13,
-            "hash": "86db1d4d75"
+            "hash": "c8a235757a"
           }
         },
         {

@@ -224,6 +224,58 @@ describe('HandbookPostPage', () => {
     }
   });
 
+  test('the language switch keeps the section being read, and adds nothing when none is', async () => {
+    let report;
+    window.IntersectionObserver = class {
+      constructor(callback) { report = callback; }
+
+      observe() {}
+
+      disconnect() {}
+    };
+    const tops = { concept: 500, 'key-points': 900 };
+    const realRect = Element.prototype.getBoundingClientRect;
+    Element.prototype.getBoundingClientRect = function rect() {
+      return { top: this.id in tops ? tops[this.id] : 0 };
+    };
+    try {
+      renderAt();
+      await articleLoaded();
+      await waitFor(() => expect(report).toBeDefined());
+      const english = () => screen.getByRole('link', { name: 'English' });
+      const chinese = () => screen.getByRole('link', { name: '繁體中文' });
+
+      act(() => report([]));
+      expect(english()).toHaveAttribute('href', EN_PATH);
+      expect(chinese()).toHaveAttribute('href', ZH_PATH);
+
+      tops['key-points'] = 100;
+      tops.concept = -400;
+      act(() => report([]));
+      expect(english()).toHaveAttribute('href', `${EN_PATH}#key-points`);
+      expect(chinese()).toHaveAttribute('href', `${ZH_PATH}#key-points`);
+
+      fireEvent.click(english());
+      await waitFor(() => expect(address()).toBe(`${EN_PATH}#key-points`));
+    } finally {
+      Element.prototype.getBoundingClientRect = realRect;
+    }
+  });
+
+  test('the language switch and Copy link are at least 44px tall on a phone', async () => {
+    renderAt();
+    await articleLoaded();
+    const controls = [
+      screen.getByRole('link', { name: 'English' }),
+      screen.getByRole('link', { name: '繁體中文' }),
+      screen.getByRole('button', { name: /Copy link/ }),
+    ];
+    controls.forEach((control) => {
+      expect(control.className).toMatch(/(^|\s)min-h-\[44px\](\s|$)/);
+      expect(control.className).toMatch(/(^|\s)sm:min-h-0(\s|$)/);
+    });
+  });
+
   describe('unknown or oddly written post addresses', () => {
     test.each([
       ['/handbook/ai-engineer/nope', '/handbook/ai-engineer'],
@@ -232,6 +284,8 @@ describe('HandbookPostPage', () => {
       ['/handbook/ai-engineer/function-calling-and-tool-use/', ZH_PATH],
       ['/handbook/ai-engineer/Function-Calling-And-Tool-Use/EN/', EN_PATH],
       ['/handbook/AI-Engineer/function-calling-and-tool-use#key-points', `${ZH_PATH}#key-points`],
+      ['/handbook/ai-engineer/Function-Calling-And-Tool-Use?ref=newsletter#key-points', `${ZH_PATH}?ref=newsletter#key-points`],
+      ['/handbook/ai-engineer/function-calling-and-tool-use/EN?utm_source=x', `${EN_PATH}?utm_source=x`],
       ['/handbook/no-such-book/function-calling-and-tool-use', '/handbook'],
     ])('%s becomes %s', async (entry, expected) => {
       renderAt(entry);

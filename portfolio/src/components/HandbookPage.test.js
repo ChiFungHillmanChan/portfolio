@@ -50,6 +50,7 @@ const routes = (entry) => (
     <Routes>
       <Route path="/handbook" element={<HandbookIndexPage />} />
       <Route path="/handbook/:slug" element={<HandbookPage />} />
+      <Route path="/handbook/:slug/:post/*" element={<p>A post</p>} />
     </Routes>
     <Address />
   </MemoryRouter>
@@ -205,6 +206,15 @@ describe('handbook home', () => {
     expect(screen.getByRole('link', { name: 'Read the preface' })).toHaveAttribute('href', `${HOME}/preface`);
   });
 
+  test('the language choice is at least 44px tall on a phone', () => {
+    renderAt();
+    ['English', '繁體中文'].forEach((name) => {
+      const radio = screen.getByRole('radio', { name });
+      expect(radio.className).toMatch(/(^|\s)min-h-\[44px\](\s|$)/);
+      expect(radio.className).toMatch(/(^|\s)sm:min-h-0(\s|$)/);
+    });
+  });
+
   test('on a phone a part opens and closes its topics', async () => {
     renderAt();
     const part = handbook.parts[0];
@@ -236,6 +246,51 @@ describe('handbook home', () => {
   });
 });
 
+describe('leaving checkout without paying', () => {
+  test('goes straight back to the post the reader was on, with no dialog', () => {
+    rememberReturnPath(SLUG, `${HOME}/git/en`);
+    renderAt(`${HOME}?back=1`);
+
+    expect(address()).toBe(`${HOME}/git/en`);
+    expect(screen.getByText('A post')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(hasSupported(SLUG)).toBe(false);
+  });
+
+  test('with no remembered post it stays on the handbook home, with a clean address', () => {
+    renderAt(`${HOME}?back=1`);
+
+    expect(address()).toBe(HOME);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('AI 軟件工程師完整學習手冊');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  test('a remembered path outside the handbook, or to no known post, is ignored', () => {
+    for (const path of ['/about', `${HOME}/no-such-post`, `${HOME}/git/fr`, `${HOME}/git/en/extra`]) {
+      rememberReturnPath(SLUG, path);
+      const { unmount } = renderAt(`${HOME}?back=1`);
+      expect(address()).toBe(HOME);
+      unmount();
+    }
+  });
+
+  test('the way back is used once: it is forgotten after the return', () => {
+    rememberReturnPath(SLUG, `${HOME}/git`);
+    const { unmount } = renderAt(`${HOME}?back=1`);
+    expect(address()).toBe(`${HOME}/git`);
+    unmount();
+
+    renderAt(`${HOME}?back=1`);
+    expect(address()).toBe(HOME);
+  });
+
+  test('under StrictMode it still goes back to the post', () => {
+    rememberReturnPath(SLUG, `${HOME}/git`);
+    renderStrictAt(`${HOME}?back=1`);
+    expect(address()).toBe(`${HOME}/git`);
+  });
+});
+
 describe('coming back from checkout', () => {
   const backLink = () => screen.queryByRole('link', { name: /^Back to/ });
 
@@ -262,6 +317,8 @@ describe('coming back from checkout', () => {
     expect(backLink()).toHaveTextContent(`Back to ${topic.en.title}`);
   });
 
+  const NOW_READ_HERE = 'The handbook is now read on this site: every topic is listed below.';
+
   test('thanks dialog without a remembered post', () => {
     jest.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked'); });
     jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked'); });
@@ -271,6 +328,19 @@ describe('coming back from checkout', () => {
     expect(within(screen.getByRole('dialog')).getByRole('heading', { name: 'Thank you for your support' })).toBeInTheDocument();
     expect(backLink()).toBeNull();
     expect(address()).toBe(HOME);
+  });
+
+  test('a supporter with no post to go back to (an old Payment Link) is told the handbook is read here', () => {
+    renderAt(`${HOME}?thanks=1`);
+    expect(within(screen.getByRole('dialog')).getByText(NOW_READ_HERE)).toBeInTheDocument();
+    expectNoDownloads();
+  });
+
+  test('a supporter with a post to go back to is not told that', () => {
+    rememberReturnPath(SLUG, `${HOME}/git`);
+    renderAt(`${HOME}?thanks=1`);
+    expect(backLink()).not.toBeNull();
+    expect(screen.queryByText(NOW_READ_HERE)).toBeNull();
   });
 
   test('a path outside the handbook, or to no known post, gets no way back', () => {

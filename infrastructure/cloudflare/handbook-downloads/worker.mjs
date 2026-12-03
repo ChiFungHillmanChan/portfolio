@@ -26,7 +26,7 @@ export const PART_FIRST_POST = {
   4: 'llmops-fundamentals',
   5: 'responsible-ai-practices',
   6: 'ml-fundamentals-and-metrics',
-  7: 'target',
+  7: 'project-target',
   8: 'guide-to-answering-technical-questions',
   9: 'overview-choosing-projects-and-planning-the-order',
   10: 'glossary',
@@ -42,6 +42,9 @@ const REDIRECT_CACHE = 'public, max-age=86400';
 export const SUPPORT_MIN = 5;
 export const SUPPORT_MAX = 5000;
 const AMOUNT_RULE = `Choose a whole amount from HK$${SUPPORT_MIN} to HK$${SUPPORT_MAX.toLocaleString('en-GB')}.`;
+// A good amount with a reference the Worker does not know: the page was opened before a change.
+const STALE_REFERENCE = 'This support link is out of date. Please reload the page and try again.';
+const validAmount = (amount) => Number.isInteger(amount) && amount >= SUPPORT_MIN && amount <= SUPPORT_MAX;
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status,
@@ -142,7 +145,7 @@ export function paymentFrom(event, handbookLinks) {
 export function checkoutRequest(body) {
   if (!body || typeof body !== 'object') return null;
   const { amount, reference } = body;
-  if (!Number.isInteger(amount) || amount < SUPPORT_MIN || amount > SUPPORT_MAX) return null;
+  if (!validAmount(amount)) return null;
   const parsed = parseReference(reference);
   if (!parsed) return null;
   return { amount, reference, slug: parsed.slug };
@@ -162,7 +165,8 @@ export function checkoutSessionFields({ amount, reference, slug }, product) {
     'line_items[0][price_data][unit_amount]': String(amount * 100),
     'line_items[0][price_data][product]': product,
     success_url: `${page}?thanks=1`,
-    cancel_url: page,
+    // The home page sends a reader who changed their mind back to the post they were reading.
+    cancel_url: `${page}?back=1`,
     client_reference_id: reference,
     'metadata[source]': 'handbook',
     'metadata[tier]': 'custom',
@@ -190,8 +194,9 @@ async function checkout(request, env) {
   if (!(await allowed(env.CHECKOUT_LIMIT, request.headers.get('cf-connecting-ip') || 'unknown'))) {
     return json({ error: 'Too many attempts. Please wait a minute and try again.' }, 429);
   }
-  const order = checkoutRequest(await request.json().catch(() => null));
-  if (!order) return json({ error: AMOUNT_RULE }, 400);
+  const body = await request.json().catch(() => null);
+  const order = checkoutRequest(body);
+  if (!order) return json({ error: body && validAmount(body.amount) ? STALE_REFERENCE : AMOUNT_RULE }, 400);
 
   const failed = () => json({ error: 'Stripe checkout could not be opened. Please try again in a moment.' }, 502);
   let response;

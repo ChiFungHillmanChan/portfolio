@@ -77,10 +77,15 @@ const ThanksDialog = ({ back, onClose }) => (
       Thank you so much. It means a lot, and I will keep doing my best to improve this handbook
       and help you learn more.
     </p>
-    {back && (
+    {back ? (
       <Link to={back.path} className={`${primaryAction} w-full`}>
         <span>Back to <span lang={back.lang}>{back.title}</span></span>
       </Link>
+    ) : (
+      // Most likely an older Payment Link from before the handbook moved onto the site.
+      <p className="text-gray-600 dark:text-gray-300 -mt-3 mb-6">
+        The handbook is now read on this site: every topic is listed below.
+      </p>
     )}
     <button type="button" onClick={onClose} className={back ? quietAction : `${primaryAction} w-full`}>
       Close
@@ -97,6 +102,7 @@ const HandbookPage = () => {
   // Changes once the reader is thanked, so the support box is drawn again and says thank you.
   const [thanked, setThanked] = useState(false);
   const handledReturn = useRef(false);
+  const handledCancel = useRef(false);
   const [expanded, setExpanded] = useState(() => new Set());
   const toggle = (number) => setExpanded((current) => {
     const next = new Set(current);
@@ -109,8 +115,11 @@ const HandbookPage = () => {
     setLanguage(code);
     rememberLanguage(slug, code);
   };
-  // Stripe sends a supporter back here with ?thanks=1 once the payment has gone through.
-  const returned = new URLSearchParams(search).get('thanks') === '1';
+  // Stripe sends a supporter back here with ?thanks=1 once the payment has gone through, and
+  // with ?back=1 when they leave checkout without paying.
+  const query = new URLSearchParams(search);
+  const returned = query.get('thanks') === '1';
+  const cancelled = query.get('back') === '1';
 
   useEffect(() => {
     if (!returned) {
@@ -127,6 +136,20 @@ const HandbookPage = () => {
     // Drop ?thanks=1 so a reload or a shared link does not thank again.
     navigate(pathname, { replace: true });
   }, [returned, handbook, slug, pathname, navigate]);
+
+  // A reader who left checkout goes straight back to the post they were reading, when it is a
+  // post this handbook has; otherwise they stay here and the ?back=1 is dropped.
+  useEffect(() => {
+    if (!cancelled) {
+      handledCancel.current = false;
+      return;
+    }
+    // As above: under StrictMode only the first run may read (and forget) the return path.
+    if (handledCancel.current || !handbook) return;
+    handledCancel.current = true;
+    const back = returnPost(handbook.book, slug, takeReturnPath(slug));
+    navigate(back ? back.path : pathname, { replace: true });
+  }, [cancelled, handbook, slug, pathname, navigate]);
 
   if (!handbook) return <Navigate to="/handbook" replace />;
 
@@ -192,7 +215,7 @@ const HandbookPage = () => {
                 lang={entry.code}
                 aria-checked={language === entry.code}
                 onClick={() => chooseLanguage(entry.code)}
-                className={`px-3 md:px-4 py-1.5 text-sm font-semibold transition-colors ${language === entry.code
+                className={`min-h-[44px] sm:min-h-0 px-3 md:px-4 py-2 sm:py-1.5 text-sm font-semibold transition-colors ${language === entry.code
                   ? 'bg-gray-800 text-white dark:bg-white dark:text-gray-900'
                   : 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700'}`}
               >
