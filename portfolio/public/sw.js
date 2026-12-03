@@ -20,7 +20,7 @@
    authenticated, per-user JSON of the notebook API, which must never sit in a
    shared cache. IndexedDB is that data's cache. Nothing else cross-origin is
    touched. */
-const CACHE = "portfolio-shell-v4";
+const CACHE = "portfolio-shell-v5";
 const PRECACHE = [
   "/index.html"
 ];
@@ -84,9 +84,13 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname === '/room-viewer' || url.pathname.startsWith('/room-viewer/')) return;
 
   if (req.mode === 'navigate') {
+    // Handbook addresses answer with their own prerendered page (the post's title, preview tags
+    // and article text). Still network-first, but never stored as /index.html, or one post
+    // would become the offline shell for every page of the site.
+    const isShell = !url.pathname.startsWith('/handbook/');
     event.respondWith(
       fetch(req).then((resp) => {
-        if (resp.ok && (resp.headers.get('content-type') || '').includes('text/html')) {
+        if (isShell && resp.ok && (resp.headers.get('content-type') || '').includes('text/html')) {
           const copy = resp.clone();
           caches.open(CACHE).then((cache) => cache.put('/index.html', copy));
         }

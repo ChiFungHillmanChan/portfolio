@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import vm from 'node:vm';
 
 const GAMES_DIR = dirname(fileURLToPath(import.meta.url)); // portfolio/public/games
 const PUBLIC_DIR = resolve(GAMES_DIR, '..');               // portfolio/public
@@ -235,6 +236,50 @@ test('shell: root service worker precaches the app shell', () => {
   assert.ok(sw.includes('/\\.[0-9a-f]{8}\\./'), 'shell SW must only cache hashed /static/ files');
   assert.match(sw, /req\.headers\.has\('range'\)/, 'shell SW must skip range requests');
   assert.match(sw, /text\/html/, 'shell SW must only cache HTML under the fallback key');
+});
+
+/* Runs the shell worker's fetch handler against fake caches and network. A handbook address
+   answers with its own prerendered HTML (title, preview tags, article text); storing that as
+   /index.html would make one post the offline shell for every page of the site. */
+async function shellNavigation(pathname, { offline = false } = {}) {
+  const handlers = {};
+  const stored = [];
+  const context = vm.createContext({
+    URL, Request, Headers, Promise, console,
+    self: {
+      location: { origin: 'https://hillmanchan.com' },
+      addEventListener: (type, fn) => { handlers[type] = fn; },
+    },
+    caches: {
+      open: async () => ({ put: async (key) => { stored.push(key); } }),
+      match: async (key) => (key === '/index.html' ? 'cached-shell' : undefined),
+    },
+    fetch: async () => {
+      if (offline) throw new TypeError('offline');
+      return { ok: true, status: 200, headers: new Headers({ 'content-type': 'text/html; charset=utf-8' }), clone() { return this; } };
+    },
+  });
+  vm.runInContext(read(PUBLIC_DIR, 'sw.js'), context);
+  let responded;
+  handlers.fetch({
+    request: { method: 'GET', headers: new Headers(), url: `https://hillmanchan.com${pathname}`, mode: 'navigate' },
+    respondWith: (promise) => { responded = promise; },
+  });
+  assert.ok(responded, `${pathname}: the shell SW must answer navigations`);
+  const response = await responded;
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  return { response, stored };
+}
+
+test('shell: handbook pages are fetched fresh but never stored as the offline shell', async () => {
+  for (const path of ['/handbook/ai-engineer', '/handbook/ai-engineer/function-calling-and-tool-use/en']) {
+    const online = await shellNavigation(path);
+    assert.equal(online.response.status, 200, `${path} is network-first`);
+    assert.deepEqual(online.stored, [], `${path} must not overwrite /index.html in the shell cache`);
+    const offline = await shellNavigation(path, { offline: true });
+    assert.equal(offline.response, 'cached-shell', `${path} offline falls back to the shell`);
+  }
+  assert.deepEqual((await shellNavigation('/about')).stored, ['/index.html'], 'other pages still refresh the shell');
 });
 
 test('shell: root service worker caches Google Fonts via an explicit two-host allowlist', () => {
