@@ -345,9 +345,9 @@ const HandbookPostPage = () => {
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 md:py-8 lg:grid lg:grid-cols-[13rem_minmax(0,1fr)_10rem] xl:grid-cols-[15rem_minmax(0,1fr)_12rem] lg:gap-8 xl:gap-12">
       <aside className="hidden lg:block">
-        <div className="sticky top-6">
+        <div className="sticky top-24">
           <p className="px-2 mb-2 text-sm font-semibold text-gray-900 dark:text-white">Book contents</p>
-          <div ref={contentsRef} className="relative max-h-[calc(100vh-5rem)] overflow-y-auto pr-1">
+          <div ref={contentsRef} className="relative max-h-[calc(100vh-8rem)] overflow-y-auto pr-1">
             <BookContents book={book} handbookSlug={handbookSlug} current={post.slug} lang={lang} label="Book contents" />
           </div>
         </div>
@@ -462,7 +462,7 @@ const HandbookPostPage = () => {
 
       <aside className="hidden lg:block">
         {sections.length > 0 && (
-          <div className="sticky top-6 max-h-[calc(100vh-3rem)] overflow-y-auto">
+          <div className="sticky top-24 max-h-[calc(100vh-7rem)] overflow-y-auto">
             <p className="mb-2 text-sm font-semibold text-gray-900 dark:text-white">On this page</p>
             <OnThisPage sections={sections} active={active} lang={lang} label="On this page" />
           </div>

@@ -47,7 +47,7 @@ const Layout = () => {
             <div className="bg-khaki dark:bg-gray-800 dark:text-white transition-colors duration-300">
                 
                 {/* Navigation/Header */}
-                <header className="bg-white dark:bg-gray-700 shadow-md relative">
+                <header className="sticky top-0 z-40 bg-white dark:bg-gray-700 shadow-md">
                     <nav className="container mx-auto flex items-center justify-between py-4 px-4">
                         <div className="font-bold text-2xl">
                             <Link to="/" className="hover:text-blue-500 transition-colors duration-300">

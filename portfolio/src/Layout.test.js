@@ -68,3 +68,12 @@ test('only the current page is highlighted in the phone menu', async () => {
     .map((link) => link.getAttribute('href'));
   expect(highlighted).toEqual(['/about']);
 });
+
+test('the site header stays pinned to the top while the page scrolls', () => {
+  renderSite();
+
+  const header = screen.getByRole('banner');
+  expect(header).toHaveClass('sticky', 'top-0');
+  // Above the page, so content scrolling underneath never covers it.
+  expect(header.className).toMatch(/\bz-40\b/);
+});

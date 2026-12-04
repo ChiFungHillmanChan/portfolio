@@ -22,7 +22,9 @@
 }
 
 .handbook-article [id] {
-  scroll-margin-top: 1.5rem;
+  /* The site header stays fixed at the top (about 4.5rem), so a heading
+     reached from a #link must stop below it, not behind it. */
+  scroll-margin-top: 6rem;
 }
 
 /* Text */
