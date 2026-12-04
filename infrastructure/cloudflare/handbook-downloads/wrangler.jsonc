@@ -5,7 +5,7 @@
   "compatibility_date": "2026-11-01",
   "workers_dev": false,
   "preview_urls": false,
-  // Only the handbook PDFs and the handbook API go through this Worker; the rest of the site does not.
+  // Only the old handbook PDF addresses (now redirects) and the handbook API go through this Worker.
   "routes": [
     { "pattern": "hillmanchan.com/downloads/ai-engineer-handbook/*", "zone_name": "hillmanchan.com" },
     { "pattern": "hillmanchan.com/api/handbook/*", "zone_name": "hillmanchan.com" }
@@ -15,10 +15,6 @@
   ],
   // Per visitor (IP address), counted at each Cloudflare location.
   "ratelimits": [
-    // Whole-file downloads: 10 a minute is far more than a reader needs (there are 8 files).
-    { "name": "DOWNLOAD_LIMIT", "namespace_id": "4101", "simple": { "limit": 10, "period": 60 } },
-    // Every PDF request, including the byte ranges a browser's PDF viewer asks for.
-    { "name": "REQUEST_LIMIT", "namespace_id": "4102", "simple": { "limit": 120, "period": 60 } },
     // "Customise" checkouts: each opens a Stripe Checkout Session, and a reader needs one or two.
     { "name": "CHECKOUT_LIMIT", "namespace_id": "4103", "simple": { "limit": 10, "period": 60 } }
   ],

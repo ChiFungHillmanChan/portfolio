@@ -1,82 +1,72 @@
 import { StrictMode } from 'react';
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import HandbookIndexPage from './HandbookIndexPage';
 import HandbookPage from './HandbookPage';
 import handbook from '../data/handbook';
 import handbooks from '../data/handbooks';
-import supportLinks, { isHandbookCheckout, isStripeCheckoutUrl } from '../data/supportLinks';
+import { postPath } from '../data/handbookPosts';
 import * as handbookSupport from '../handbookSupport';
 
-const { hasSupported, rememberPendingDownload } = handbookSupport;
+const { hasSupported, readLanguage, rememberReturnPath } = handbookSupport;
 
 const SLUG = 'ai-engineer';
-const PENDING_KEY = 'handbook-pending-download';
-const RELEASED = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
+const HOME = '/handbook/ai-engineer';
 const pad = (number) => String(number).padStart(2, '0');
-const released = handbook.parts.filter((part) => part.released);
-// Every file a reader can download straight away: the intro booklet (Part 00) and the released parts.
-const downloadable = [handbook.intro, ...released];
-const english = (part) => ({ ...part, ...part.en });
-const chooseEnglish = () => userEvent.click(screen.getByRole('radio', { name: 'English' }));
-const upcoming = handbook.parts.filter((part) => !part.released);
-const hrefOf = (part) => `${handbook.basePath}${part.file}?v=${part.version}`;
-// The download links: topic links point into the same PDFs but end in #page=<n>.
-const pdfLinks = () => [...document.querySelectorAll('a[href*=".pdf"]:not([href*="#page="])')];
 const partCard = (part) => document.querySelector(`[data-part="${part.number}"]`);
-const openDialog = async (part) => {
-  await userEvent.click(within(partCard(part)).getByRole('button', { name: /^Download Part/ }));
-  return screen.getByRole('dialog');
+const topicList = (part) => within(partCard(part)).getByRole('list', { name: `Topics in Part ${pad(part.number)}` });
+// user-event 13 fires events outside React's act(), so React 18 applies the update a moment
+// later: every click is awaited.
+const chooseEnglish = async () => userEvent.click(screen.getByRole('radio', { name: 'English' }));
+const chooseChinese = async () => userEvent.click(screen.getByRole('radio', { name: '繁體中文' }));
+
+// Text written by the handbook itself (titles, intros) may mention anything; the page's own
+// words may not mention downloads or PDFs. This strips the handbook's text before checking.
+const contentStrings = () => ['zh', 'en'].flatMap((lang) => [
+  handbook.preface[lang].title,
+  ...handbook.parts.flatMap((part) => [
+    part[lang].title,
+    part[lang].intro,
+    ...part.topics.map((topic) => topic[lang].title),
+  ]),
+]).sort((a, b) => b.length - a.length);
+const pageChrome = () => contentStrings()
+  .reduce((text, content) => text.split(content).join(' '), document.body.textContent);
+const expectNoDownloads = () => {
+  expect(document.querySelectorAll('a[href*=".pdf"]')).toHaveLength(0);
+  expect(document.querySelectorAll('[download]')).toHaveLength(0);
+  expect(pageChrome()).not.toMatch(/download|PDF/i);
 };
 
 const Address = () => {
   const { pathname, search } = useLocation();
   return <output data-testid="address">{pathname}{search}</output>;
 };
+const address = () => screen.getByTestId('address').textContent;
 
 const routes = (entry) => (
   <MemoryRouter initialEntries={[entry]}>
     <Routes>
       <Route path="/handbook" element={<HandbookIndexPage />} />
       <Route path="/handbook/:slug" element={<HandbookPage />} />
+      <Route path="/handbook/:slug/:post/*" element={<p>A post</p>} />
     </Routes>
     <Address />
   </MemoryRouter>
 );
-const renderAt = (entry = '/handbook/ai-engineer') => render(routes(entry));
+const renderAt = (entry = HOME) => render(routes(entry));
 // StrictMode as in src/index.js: in development React mounts, unmounts and remounts each
 // component, so an effect that only works on a single mount fails here as it would in the app.
-const renderStrictAt = (entry = '/handbook/ai-engineer') => render(<StrictMode>{routes(entry)}</StrictMode>);
+const renderStrictAt = (entry = HOME) => render(<StrictMode>{routes(entry)}</StrictMode>);
 
-const configuredTiers = supportLinks.handbookTiers;
-const configuredCustom = supportLinks.handbookCustom;
 const configuredHandbooks = [...handbooks];
-let openSpy;
-let autoDownloads;
-let autoDownloadSpy;
-let checkoutSpy;
-const realFetch = global.fetch;
 beforeEach(() => {
   window.localStorage.clear();
-  openSpy = jest.spyOn(window, 'open').mockImplementation(() => null);
-  // Leaving for Stripe is recorded instead of navigating (jsdom cannot navigate).
-  checkoutSpy = jest.spyOn(handbookSupport, 'goToCheckout').mockImplementation(() => {});
-  global.fetch = jest.fn(() => Promise.reject(new Error('fetch not stubbed in this test')));
-  // A download the page starts by itself calls click() on a link it made; a person's click does not.
-  autoDownloads = [];
-  autoDownloadSpy = jest.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function recordClick() {
-    autoDownloads.push({ href: this.getAttribute('href'), download: this.getAttribute('download') });
-  });
 });
 afterEach(() => {
-  supportLinks.handbookTiers = configuredTiers;
-  supportLinks.handbookCustom = configuredCustom;
   handbooks.splice(0, handbooks.length, ...configuredHandbooks);
-  openSpy.mockRestore();
-  autoDownloadSpy.mockRestore();
-  checkoutSpy.mockRestore();
-  global.fetch = realFetch;
+  jest.restoreAllMocks();
 });
 
 describe('handbook catalogue', () => {
@@ -87,11 +77,16 @@ describe('handbook catalogue', () => {
     expect(screen.queryByRole('heading', { name: 'Paid' })).not.toBeInTheDocument();
     const links = screen.getAllByRole('link');
     expect(links).toHaveLength(1);
-    expect(links[0]).toHaveAttribute('href', '/handbook/ai-engineer');
+    expect(links[0]).toHaveAttribute('href', HOME);
     expect(links[0]).toHaveTextContent('AI 軟件工程師完整學習手冊');
-    expect(links[0]).toHaveTextContent('All 10 parts available');
+    expect(links[0]).toHaveTextContent('10 parts · 80 topics · Free to read');
     expect(links[0]).toHaveTextContent('目標：成為 Software Engineer 或 AI Engineer 之路');
-    expect(pdfLinks()).toHaveLength(0);
+    expect(screen.getByText('Study guides I have written, to read on this site one topic at a time.')).toBeInTheDocument();
+  });
+
+  test('says nothing about downloads or PDFs', () => {
+    renderAt('/handbook');
+    expectNoDownloads();
   });
 
   test('a paid handbook appears in its own Paid section', () => {
@@ -108,620 +103,283 @@ describe('handbook catalogue', () => {
     renderAt('/handbook/does-not-exist');
 
     expect(screen.getByRole('heading', { name: 'Handbooks' })).toBeInTheDocument();
+    expect(address()).toBe('/handbook');
   });
 });
 
-describe('handbook page', () => {
-  test('every downloadable file carries its own version, so an updated PDF gets a new address', () => {
-    const files = downloadable.flatMap((part) => [part, part.en]);
-    files.forEach((file) => expect(file.version).toMatch(/^[0-9a-f]{10}$/));
-    expect(new Set(files.map((file) => file.version)).size).toBe(files.length);
-    upcoming.forEach((part) => expect(part).not.toHaveProperty('version'));
-  });
-
-  test('all ten parts are released, and each has a file', () => {
-    expect(released.map((part) => part.number)).toEqual(RELEASED);
-    expect(upcoming).toEqual([]);
-    released.forEach((part) => expect(part.file).toMatch(/\.pdf$/));
-  });
-
-  test('shows the contents: every part with every topic title', () => {
+describe('handbook home', () => {
+  test('shows the title, the 目標, the numbers and that it is free to read', () => {
     renderAt();
 
-    expect(screen.getByRole('heading', { name: 'Contents' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('AI 軟件工程師完整學習手冊');
+    expect(document.querySelector('header')).toHaveTextContent('目標：成為 Software Engineer 或 AI Engineer 之路');
+    const stats = document.querySelector('dl');
+    expect(stats).toHaveTextContent(`${handbook.stats.parts}parts`);
+    expect(stats).toHaveTextContent(`${handbook.stats.topics}topics`);
+    expect(stats).toHaveTextContent(`${handbook.stats.diagrams}diagrams`);
+    expect(stats).toHaveTextContent(`${handbook.stats.questions}Q&As`);
+    expect(screen.getAllByText('80 topics in 10 parts, free to read.').length).toBeGreaterThan(0);
+  });
+
+  test('says nothing about downloads or PDFs, in either language', async () => {
+    renderAt();
+    expectNoDownloads();
+    await chooseEnglish();
+    expectNoDownloads();
+  });
+
+  test('every topic is a link to its post, with its reading time', () => {
+    renderAt();
+
+    let count = 0;
     handbook.parts.forEach((part) => {
-      const card = within(partCard(part));
-      expect(card.getByRole('heading', { name: new RegExp(part.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) })).toBeInTheDocument();
-      part.topics.forEach((topic) => expect(card.getByText(topic)).toBeInTheDocument());
+      const links = within(topicList(part)).getAllByRole('link');
+      expect(links).toHaveLength(part.topics.length);
+      part.topics.forEach((topic, index) => {
+        expect(links[index]).toHaveAttribute('href', `${HOME}/${topic.slug}`);
+        expect(links[index]).toHaveTextContent(topic.number);
+        expect(links[index]).toHaveTextContent(topic.zh.title);
+        expect(links[index]).toHaveTextContent(`${topic.zh.readingMinutes} min`);
+      });
+      count += links.length;
+    });
+    expect(count).toBe(80);
+  });
+
+  test('each part shows its title and what it is for', () => {
+    renderAt();
+
+    handbook.parts.forEach((part) => {
+      const card = partCard(part);
+      expect(within(card).getByRole('heading', { level: 3 })).toHaveTextContent(`${pad(part.number)}${part.zh.title}`);
+      expect(card).toHaveTextContent(part.zh.intro);
+      expect(card).toHaveTextContent(`${part.topics.length} topics`);
     });
   });
 
-  test('shows the 目標 of the handbook', () => {
-    renderAt();
-    const { goal } = configuredHandbooks[0];
-
-    expect(screen.getByRole('banner')).toHaveTextContent(`目標：${goal.lead}`);
-    expect(screen.getAllByText(goal.text).length).toBeGreaterThan(0);
-  });
-
-  test('each part shows what it is for', () => {
+  test('each part’s Start reading goes to its first topic', () => {
     renderAt();
 
     handbook.parts.forEach((part) => {
-      expect(part.intro.length).toBeGreaterThan(20);
-      expect(within(partCard(part)).getByText(part.intro)).toBeInTheDocument();
+      const start = within(partCard(part)).getByRole('link', { name: new RegExp(`^Start reading Part ${pad(part.number)}`) });
+      expect(start).toHaveAttribute('href', `${HOME}/${part.topics[0].slug}`);
+      expect(start).toHaveTextContent(/^Start reading$/);
+    });
+  });
+
+  test('links to the preface', () => {
+    renderAt();
+    expect(screen.getByRole('link', { name: 'Read the preface' })).toHaveAttribute('href', `${HOME}/preface`);
+  });
+
+  test('choosing English links every post in English, and the choice is remembered', async () => {
+    const { unmount } = renderAt();
+    expect(screen.getByRole('radio', { name: '繁體中文' })).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByText('Language')).toBeInTheDocument();
+
+    await chooseEnglish();
+    expect(screen.getByRole('radio', { name: 'English' })).toHaveAttribute('aria-checked', 'true');
+    expect(readLanguage(SLUG)).toBe('en');
+    const check = () => {
+      handbook.parts.forEach((part) => {
+        const links = within(topicList(part)).getAllByRole('link');
+        part.topics.forEach((topic, index) => {
+          expect(links[index]).toHaveAttribute('href', postPath(SLUG, topic.slug, 'en'));
+          expect(links[index]).toHaveTextContent(topic.en.title);
+          expect(links[index]).toHaveTextContent(`${topic.en.readingMinutes} min`);
+        });
+        expect(partCard(part)).toHaveTextContent(part.en.intro);
+        expect(within(partCard(part)).getByRole('link', { name: /^Start reading/ }))
+          .toHaveAttribute('href', postPath(SLUG, part.topics[0].slug, 'en'));
+      });
+      expect(screen.getByRole('link', { name: 'Read the preface' })).toHaveAttribute('href', `${HOME}/preface/en`);
+    };
+    check();
+
+    unmount();
+    renderAt();
+    expect(screen.getByRole('radio', { name: 'English' })).toHaveAttribute('aria-checked', 'true');
+    check();
+
+    await chooseChinese();
+    expect(readLanguage(SLUG)).toBe('zh-HK');
+    expect(screen.getByRole('link', { name: 'Read the preface' })).toHaveAttribute('href', `${HOME}/preface`);
+  });
+
+  test('the language choice is at least 44px tall on a phone', () => {
+    renderAt();
+    ['English', '繁體中文'].forEach((name) => {
+      const radio = screen.getByRole('radio', { name });
+      expect(radio.className).toMatch(/(^|\s)min-h-\[44px\](\s|$)/);
+      expect(radio.className).toMatch(/(^|\s)sm:min-h-0(\s|$)/);
     });
   });
 
   test('on a phone a part opens and closes its topics', async () => {
     renderAt();
-    const card = within(partCard(released[1]));
-    const toggle = card.getByRole('button', { name: `What is inside (${released[1].topics.length} topics)` });
+    const part = handbook.parts[0];
+    const toggle = within(partCard(part)).getByRole('button', { name: `What is inside (${part.topics.length} topics)` });
     const details = document.getElementById(toggle.getAttribute('aria-controls'));
 
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
-    expect(details).toHaveClass('hidden', 'md:block');
+    expect(details.className).toMatch(/(^|\s)hidden(\s|$)/);
     await userEvent.click(toggle);
-    expect(card.getByRole('button', { name: 'Hide topics' })).toHaveAttribute('aria-expanded', 'true');
-    expect(details).not.toHaveClass('hidden');
-    await userEvent.click(card.getByRole('button', { name: 'Hide topics' }));
-    expect(details).toHaveClass('hidden');
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(toggle).toHaveTextContent('Hide topics');
+    expect(details.className).toMatch(/(^|\s)block(\s|$)/);
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
   });
 
-  test('every part can be downloaded and none says coming soon', () => {
+  test('ends with the optional support box, carrying the home reference in the chosen language', async () => {
     renderAt();
-
-    released.forEach((part) => {
-      expect(within(partCard(part)).getByRole('button', { name: /^Download Part/ })).toBeInTheDocument();
-    });
-    expect(screen.queryAllByText('Coming soon')).toHaveLength(0);
-    expect(screen.getAllByText(/Parts 01–10 are available now\./).length).toBeGreaterThan(0);
-    expect(screen.queryAllByText(/coming soon/i)).toHaveLength(0);
+    expect(screen.getByRole('heading', { name: 'Found this useful?' })).toBeInTheDocument();
+    const reference = () => new URL(screen.getByRole('link', { name: 'HK$10' }).href).searchParams.get('client_reference_id');
+    expect(reference()).toBe('ai-engineer__home__zh');
+    await chooseEnglish();
+    expect(reference()).toBe('ai-engineer__home__en');
   });
 
-  test('there is no full-book download and no file link before the pop-up opens', () => {
+  test('says when model names and prices were last checked', () => {
     renderAt();
-
-    expect(pdfLinks()).toHaveLength(0);
-    expect(screen.queryByText(/full book/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/last checked on 28 November 2026/)).toBeInTheDocument();
   });
+});
 
-  test('the pop-up thanks the reader, says support is optional, and offers HK$0, HK$10, HK$20 and Customise', async () => {
-    renderAt();
-    const dialog = await openDialog(released[0]);
+describe('leaving checkout without paying', () => {
+  test('goes straight back to the post the reader was on, with no dialog', () => {
+    rememberReturnPath(SLUG, `${HOME}/git/en`);
+    renderAt(`${HOME}?back=1`);
 
-    expect(dialog).toHaveTextContent('Thank you so much for your interest!');
-    expect(dialog).toHaveTextContent('completely optional');
-    expect(dialog).toHaveTextContent('I will keep doing my best to improve it and help you learn more');
-    expect(within(dialog).getAllByRole('radio').map((option) => option.textContent))
-      .toEqual(['HK$0', 'HK$10', 'HK$20', 'Customise']);
-    within(dialog).getAllByRole('radio').forEach((option) => expect(option).toHaveAttribute('aria-checked', 'false'));
-    expect(dialog).not.toHaveTextContent('HK$50');
-    expect(dialog).not.toHaveTextContent('Just Download');
-  });
-
-  test('Download is disabled, and there is no file link, until an amount is chosen', async () => {
-    renderAt();
-    const dialog = await openDialog(released[0]);
-
-    expect(within(dialog).getByRole('button', { name: 'Download' })).toBeDisabled();
-    expect(within(dialog).queryByRole('link')).not.toBeInTheDocument();
-    expect(pdfLinks()).toHaveLength(0);
-    expect(dialog).toHaveTextContent('Choose an amount to download. HK$0 is perfectly fine.');
-  });
-
-  test.each(RELEASED)('Part %i: choosing HK$0 downloads the file without going to Stripe', async (number) => {
-    renderAt();
-    const part = handbook.parts.find((entry) => entry.number === number);
-    const dialog = await openDialog(part);
-
-    expect(dialog).toHaveTextContent(`Download Part ${pad(number)}`);
-    await userEvent.click(within(dialog).getByRole('radio', { name: 'HK$0' }));
-    expect(within(dialog).getByRole('radio', { name: 'HK$0' })).toHaveAttribute('aria-checked', 'true');
-    expect(dialog).toHaveTextContent('No payment. Your download starts straight away.');
-    const free = within(dialog).getByRole('link', { name: 'Download' });
-    expect(free).toHaveAttribute('href', hrefOf(part));
-    expect(free).toHaveAttribute('download', part.file);
-
-    expect(fireEvent.click(free)).toBe(true);
-    expect(openSpy).not.toHaveBeenCalled();
-    expect(window.localStorage.getItem(PENDING_KEY)).toBeNull();
+    expect(address()).toBe(`${HOME}/git/en`);
+    expect(screen.getByText('A post')).toBeInTheDocument();
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(hasSupported(SLUG)).toBe(false);
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   });
 
-  test.each(RELEASED)('Part %i: each fixed amount goes to its Stripe checkout and remembers that part', async (number) => {
-    renderAt();
-    const part = handbook.parts.find((entry) => entry.number === number);
-    const dialog = await openDialog(part);
+  test('with no remembered post it stays on the handbook home, with a clean address', () => {
+    renderAt(`${HOME}?back=1`);
 
-    for (const tier of configuredTiers) {
-      await userEvent.click(within(dialog).getByRole('radio', { name: `HK$${tier.amount}` }));
-      expect(within(dialog).getAllByRole('radio').filter((option) => option.getAttribute('aria-checked') === 'true'))
-        .toHaveLength(1);
-      const pay = within(dialog).getByRole('link', { name: 'Support and download' });
-      const checkout = new URL(pay.getAttribute('href'));
-      expect(`${checkout.origin}${checkout.pathname}`).toBe(tier.url);
-      expect(checkout.searchParams.get('client_reference_id')).toBe(`${SLUG}__p${pad(number)}__zh`);
-      expect(pay).not.toHaveAttribute('target');
-      expect(pay).not.toHaveAttribute('download');
-      expect(pdfLinks()).toHaveLength(0);
+    expect(address()).toBe(HOME);
+    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent('AI 軟件工程師完整學習手冊');
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
 
-      window.localStorage.clear();
-      expect(fireEvent.click(pay)).toBe(true);
-      expect(JSON.parse(window.localStorage.getItem(PENDING_KEY))).toMatchObject({ slug: SLUG, number });
+  test('a remembered path outside the handbook, or to no known post, is ignored', () => {
+    for (const path of ['/about', `${HOME}/no-such-post`, `${HOME}/git/fr`, `${HOME}/git/en/extra`]) {
+      rememberReturnPath(SLUG, path);
+      const { unmount } = renderAt(`${HOME}?back=1`);
+      expect(address()).toBe(HOME);
+      unmount();
     }
-    expect(openSpy).not.toHaveBeenCalled();
-    expect(autoDownloads).toEqual([]);
-    expect(hasSupported(SLUG)).toBe(false);
   });
 
-  describe('Customise', () => {
-    const STRIPE_URL = 'https://checkout.stripe.com/c/pay/cs_live_abc';
-    const answer = (status, body) => {
-      global.fetch.mockImplementation(() => Promise.resolve({
-        ok: status >= 200 && status < 300,
-        status,
-        json: () => (typeof body === 'string' ? Promise.reject(new SyntaxError('not JSON')) : Promise.resolve(body)),
-      }));
-    };
-    const chooseCustomise = async (part = released[0]) => {
-      renderStrictAt();
-      const dialog = await openDialog(part);
-      await userEvent.click(within(dialog).getByRole('radio', { name: 'Customise' }));
-      return { dialog, amount: within(dialog).getByRole('textbox', { name: 'Your amount in HK$' }) };
-    };
-    const payButton = (dialog) => within(dialog).getByRole('button', { name: /Support and download|Opening Stripe/ });
+  test('the way back is used once: it is forgotten after the return', () => {
+    rememberReturnPath(SLUG, `${HOME}/git`);
+    const { unmount } = renderAt(`${HOME}?back=1`);
+    expect(address()).toBe(`${HOME}/git`);
+    unmount();
 
-    test('choosing Customise shows an amount box, focused, and asks for HK$5 to HK$5,000', async () => {
-      const { dialog, amount } = await chooseCustomise();
-
-      expect(amount).toHaveFocus();
-      expect(amount).toHaveValue('');
-      expect(amount).toHaveAttribute('inputmode', 'numeric');
-      expect(dialog).toHaveTextContent('Type any whole amount from HK$5 to HK$5,000.');
-      expect(payButton(dialog)).toBeDisabled();
-      expect(within(dialog).queryByRole('link')).not.toBeInTheDocument();
-    });
-
-    test('the amount box is only shown for Customise', async () => {
-      renderAt();
-      const dialog = await openDialog(released[0]);
-      expect(within(dialog).queryByRole('textbox')).not.toBeInTheDocument();
-      await userEvent.click(within(dialog).getByRole('radio', { name: 'Customise' }));
-      expect(within(dialog).getByRole('textbox')).toBeInTheDocument();
-      await userEvent.click(within(dialog).getByRole('radio', { name: 'HK$10' }));
-      expect(within(dialog).queryByRole('textbox')).not.toBeInTheDocument();
-    });
-
-    test('only digits can be typed, and amounts outside HK$5 to HK$5,000 cannot be paid', async () => {
-      const { dialog, amount } = await chooseCustomise();
-
-      userEvent.type(amount, '3a5.5');
-      expect(amount).toHaveValue('355');
-      expect(payButton(dialog)).toBeEnabled();
-
-      for (const [typed, enabled] of [['4', false], ['5', true], ['5000', true], ['5001', false], ['0', false]]) {
-        userEvent.clear(amount);
-        userEvent.type(amount, typed);
-        expect(amount).toHaveValue(typed);
-        if (enabled) {
-          expect(payButton(dialog)).toBeEnabled();
-          expect(amount).not.toHaveAttribute('aria-invalid', 'true');
-        } else {
-          expect(payButton(dialog)).toBeDisabled();
-          expect(amount).toHaveAttribute('aria-invalid', 'true');
-          expect(dialog).toHaveTextContent('Choose a whole amount from HK$5 to HK$5,000.');
-        }
-      }
-      expect(global.fetch).not.toHaveBeenCalled();
-    });
-
-    test.each(RELEASED)('Part %i: the typed amount opens Stripe checkout for exactly that amount', async (number) => {
-      answer(200, { url: STRIPE_URL });
-      const part = handbook.parts.find((entry) => entry.number === number);
-      const { dialog, amount } = await chooseCustomise(part);
-
-      userEvent.type(amount, '35');
-      expect(dialog).toHaveTextContent('You will pay HK$35 on Stripe’s secure checkout');
-      await userEvent.click(payButton(dialog));
-
-      expect(global.fetch).toHaveBeenCalledTimes(1);
-      const [url, init] = global.fetch.mock.calls[0];
-      expect(url).toBe('/api/handbook/checkout');
-      expect(init.method).toBe('POST');
-      expect(init.headers).toEqual({ 'content-type': 'application/json' });
-      expect(JSON.parse(init.body)).toEqual({ amount: 35, reference: `${SLUG}__p${pad(number)}__zh` });
-      await waitFor(() => expect(checkoutSpy).toHaveBeenCalledWith(STRIPE_URL));
-      expect(JSON.parse(window.localStorage.getItem(PENDING_KEY))).toMatchObject({ slug: SLUG, number });
-      expect(payButton(dialog)).toHaveTextContent('Opening Stripe…');
-      expect(payButton(dialog)).toBeDisabled();
-      expect(openSpy).not.toHaveBeenCalled();
-      expect(autoDownloads).toEqual([]);
-      expect(hasSupported(SLUG)).toBe(false);
-    });
-
-    test('pressing Enter in the amount box pays too', async () => {
-      answer(200, { url: STRIPE_URL });
-      const { amount } = await chooseCustomise();
-
-      userEvent.type(amount, '120{enter}');
-      await waitFor(() => expect(checkoutSpy).toHaveBeenCalledWith(STRIPE_URL));
-      expect(JSON.parse(global.fetch.mock.calls[0][1].body).amount).toBe(120);
-    });
-
-    test('the English edition sends the English reference', async () => {
-      answer(200, { url: STRIPE_URL });
-      renderStrictAt();
-      await chooseEnglish();
-      const dialog = await openDialog(released[1]);
-      await userEvent.click(within(dialog).getByRole('radio', { name: 'Customise' }));
-      userEvent.type(within(dialog).getByRole('textbox'), '50');
-      await userEvent.click(payButton(dialog));
-
-      await waitFor(() => expect(checkoutSpy).toHaveBeenCalled());
-      expect(JSON.parse(global.fetch.mock.calls[0][1].body).reference).toBe(`${SLUG}__p02__en`);
-    });
-
-    test.each([
-      ['the server explains', () => answer(429, { error: 'Too many attempts. Please wait a minute and try again.' }), 'Too many attempts. Please wait a minute and try again.'],
-      ['the server is unreachable', () => global.fetch.mockImplementation(() => Promise.reject(new TypeError('Failed to fetch'))), 'Stripe checkout could not be opened.'],
-      ['the answer is not JSON', () => answer(404, '<html>'), 'Stripe checkout could not be opened.'],
-      ['the address is not Stripe checkout', () => answer(200, { url: 'https://evil.example/pay' }), 'Stripe checkout could not be opened.'],
-    ])('when %s, the reader stays, sees why, and can try again or download free', async (_, fail, message) => {
-      fail();
-      const { dialog, amount } = await chooseCustomise();
-
-      userEvent.type(amount, '35');
-      await userEvent.click(payButton(dialog));
-
-      expect(await within(dialog).findByRole('alert')).toHaveTextContent(message);
-      expect(checkoutSpy).not.toHaveBeenCalled();
-      expect(window.localStorage.getItem(PENDING_KEY)).toBeNull();
-      expect(payButton(dialog)).toHaveTextContent('Support and download');
-      expect(payButton(dialog)).toBeEnabled();
-      expect(dialog).toHaveTextContent('choose HK$0 to download for free');
-
-      answer(200, { url: STRIPE_URL });
-      await userEvent.click(payButton(dialog));
-      await waitFor(() => expect(checkoutSpy).toHaveBeenCalledWith(STRIPE_URL));
-      expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
-    });
-
-    test('cancelling while checkout opens never leaves for Stripe', async () => {
-      let reply;
-      global.fetch.mockImplementation(() => new Promise((resolve) => { reply = resolve; }));
-      const { dialog, amount } = await chooseCustomise();
-
-      userEvent.type(amount, '35');
-      await userEvent.click(payButton(dialog));
-      expect(payButton(dialog)).toBeDisabled();
-      within(dialog).getAllByRole('radio').forEach((option) => expect(option).toBeDisabled());
-      await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-
-      await act(async () => reply({ ok: true, status: 200, json: () => Promise.resolve({ url: STRIPE_URL }) }));
-      expect(checkoutSpy).not.toHaveBeenCalled();
-      expect(window.localStorage.getItem(PENDING_KEY)).toBeNull();
-    });
-
-    test('coming back with the browser Back button lets the reader try again', async () => {
-      answer(200, { url: STRIPE_URL });
-      const { dialog, amount } = await chooseCustomise();
-
-      userEvent.type(amount, '35');
-      await userEvent.click(payButton(dialog));
-      await waitFor(() => expect(checkoutSpy).toHaveBeenCalled());
-      expect(payButton(dialog)).toBeDisabled();
-
-      act(() => {
-        const restored = new Event('pageshow');
-        restored.persisted = true;
-        window.dispatchEvent(restored);
-      });
-      expect(payButton(dialog)).toBeEnabled();
-      expect(payButton(dialog)).toHaveTextContent('Support and download');
-    });
+    renderAt(`${HOME}?back=1`);
+    expect(address()).toBe(HOME);
   });
 
-  test('the pop-up closes with Cancel or Escape without downloading or paying', async () => {
-    renderAt();
+  test('under StrictMode it still goes back to the post', () => {
+    rememberReturnPath(SLUG, `${HOME}/git`);
+    renderStrictAt(`${HOME}?back=1`);
+    expect(address()).toBe(`${HOME}/git`);
+  });
+});
 
-    let dialog = await openDialog(released[0]);
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+describe('coming back from checkout', () => {
+  const backLink = () => screen.queryByRole('link', { name: /^Back to/ });
 
-    dialog = await openDialog(released[0]);
+  test('thanks the reader, offers the way back to the post, and cleans the address', () => {
+    rememberReturnPath(SLUG, `${HOME}/git`);
+    renderAt(`${HOME}?thanks=1`);
+
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByRole('heading', { name: 'Thank you for your support' })).toBeInTheDocument();
+    expect(backLink()).toHaveAttribute('href', `${HOME}/git`);
+    expect(backLink()).toHaveTextContent('Back to Git');
+    expect(address()).toBe(HOME);
+    expect(hasSupported(SLUG)).toBe(true);
+    expect(screen.getByRole('heading', { name: 'Thank you for supporting this handbook' })).toBeInTheDocument();
+    expectNoDownloads();
+  });
+
+  test('the way back keeps the language of the post', () => {
+    const topic = handbook.parts[2].topics[0];
+    rememberReturnPath(SLUG, `${HOME}/${topic.slug}/en`);
+    renderAt(`${HOME}?thanks=1`);
+
+    expect(backLink()).toHaveAttribute('href', `${HOME}/${topic.slug}/en`);
+    expect(backLink()).toHaveTextContent(`Back to ${topic.en.title}`);
+  });
+
+  const NOW_READ_HERE = 'The handbook is now read on this site: every topic is listed below.';
+
+  test('thanks dialog without a remembered post', () => {
+    jest.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked'); });
+    jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked'); });
+    jest.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => { throw new Error('blocked'); });
+    renderAt(`${HOME}?thanks=1`);
+
+    expect(within(screen.getByRole('dialog')).getByRole('heading', { name: 'Thank you for your support' })).toBeInTheDocument();
+    expect(backLink()).toBeNull();
+    expect(address()).toBe(HOME);
+  });
+
+  test('a supporter with no post to go back to (an old Payment Link) is told the handbook is read here', () => {
+    renderAt(`${HOME}?thanks=1`);
+    expect(within(screen.getByRole('dialog')).getByText(NOW_READ_HERE)).toBeInTheDocument();
+    expectNoDownloads();
+  });
+
+  test('a supporter with a post to go back to is not told that', () => {
+    rememberReturnPath(SLUG, `${HOME}/git`);
+    renderAt(`${HOME}?thanks=1`);
+    expect(backLink()).not.toBeNull();
+    expect(screen.queryByText(NOW_READ_HERE)).toBeNull();
+  });
+
+  test('a path outside the handbook, or to no known post, gets no way back', () => {
+    rememberReturnPath(SLUG, '/about');
+    const { unmount } = renderAt(`${HOME}?thanks=1`);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(backLink()).toBeNull();
+    unmount();
+
+    rememberReturnPath(SLUG, `${HOME}/no-such-post`);
+    renderAt(`${HOME}?thanks=1`);
+    expect(screen.getByRole('dialog')).toBeInTheDocument();
+    expect(backLink()).toBeNull();
+  });
+
+  test('under StrictMode it thanks only once and still offers the way back', () => {
+    const mark = jest.spyOn(handbookSupport, 'markSupported');
+    rememberReturnPath(SLUG, `${HOME}/git`);
+    renderStrictAt(`${HOME}?thanks=1`);
+
+    expect(screen.getAllByRole('dialog')).toHaveLength(1);
+    expect(mark).toHaveBeenCalledTimes(1);
+    expect(backLink()).toHaveAttribute('href', `${HOME}/git`);
+    expect(address()).toBe(HOME);
+  });
+
+  test('the dialog closes with Close or Escape, and a plain visit does not thank again', async () => {
+    const { unmount } = renderAt(`${HOME}?thanks=1`);
+    await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    unmount();
+
+    const again = renderAt(`${HOME}?thanks=1`);
     fireEvent.keyDown(document, { key: 'Escape' });
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-    expect(openSpy).not.toHaveBeenCalled();
-  });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    again.unmount();
 
-  test('every fixed amount is a distinct Stripe checkout link, and Customise uses the site’s own checkout', () => {
-    const urls = configuredTiers.map((tier) => tier.url);
-
-    expect(configuredTiers.map((tier) => tier.amount)).toEqual([10, 20]);
-    expect(new Set(urls).size).toBe(urls.length);
-    urls.forEach((url) => expect(isStripeCheckoutUrl(url)).toBe(true));
-    expect(configuredCustom).toEqual({ checkout: '/api/handbook/checkout', minimum: 5, maximum: 5000 });
-    expect(isHandbookCheckout(configuredCustom.checkout)).toBe(true);
-  });
-
-  test('only Stripe’s hosted checkout counts as a place to pay', () => {
-    expect(isStripeCheckoutUrl('https://buy.stripe.com/abc')).toBe(true);
-    expect(isStripeCheckoutUrl('https://checkout.stripe.com/c/pay/cs_live_abc')).toBe(true);
-    ['http://checkout.stripe.com/c/pay/x', 'https://checkout.stripe.com.example.net/x', 'https://evil.example/checkout.stripe.com',
-      'javascript:alert(1)', '/api/handbook/checkout', undefined].forEach((url) => expect(isStripeCheckoutUrl(url)).toBe(false));
-  });
-
-  test('a Customise checkout that is not the site’s own handbook API is left out', async () => {
-    supportLinks.handbookCustom = { checkout: 'https://evil.example/api/handbook/checkout', minimum: 5, maximum: 5000 };
     renderAt();
-    const dialog = await openDialog(released[0]);
-
-    expect(within(dialog).getAllByRole('radio').map((option) => option.textContent)).toEqual(['HK$0', 'HK$10', 'HK$20']);
-  });
-
-  test('a tier that does not point at Stripe checkout is never offered', () => {
-    supportLinks.handbookTiers = [
-      { amount: 10, url: 'https://buy.stripe.com.example.net/abc' },
-      { amount: 20, url: 'http://buy.stripe.com/abc' },
-      { amount: 50, url: 'not a url' },
-    ];
-    supportLinks.handbookCustom = { checkout: 'javascript:alert(1)', minimum: 5, maximum: 5000 };
-    renderAt();
-
-    // With nothing to offer there is no pop-up: each released part is a plain download link.
-    expect(pdfLinks().map((link) => link.getAttribute('href'))).toEqual(downloadable.map(hrefOf));
-    pdfLinks().forEach((link, index) => expect(link).toHaveAttribute('download', downloadable[index].file));
-    expect(screen.getByRole('link', { name: 'Buy me a coffee' })).toHaveAttribute('href', supportLinks.buyMeACoffee);
-    expect(fireEvent.click(pdfLinks()[0])).toBe(true);
-    expect(openSpy).not.toHaveBeenCalled();
-  });
-
-  describe('coming back from checkout', () => {
-    const thanksDialog = () => screen.getByRole('dialog', { name: 'Thank you for your support' });
-
-    test.each(RELEASED)('thanks the supporter and downloads Part %i, the part chosen before paying', (number) => {
-      const part = handbook.parts.find((entry) => entry.number === number);
-      rememberPendingDownload(SLUG, number);
-      renderAt('/handbook/ai-engineer?thanks=1');
-
-      expect(thanksDialog()).toHaveTextContent(`Part ${pad(number)} · ${part.title} is downloading now`);
-      expect(autoDownloads).toEqual([{ href: hrefOf(part), download: part.file }]);
-      const again = within(thanksDialog()).getByRole('link', { name: `Download Part ${pad(number)}` });
-      expect(again).toHaveAttribute('href', hrefOf(part));
-      expect(again).toHaveAttribute('download', part.file);
-    });
-
-    test('the address is cleaned and the chosen part forgotten, so a reload does not download again', () => {
-      rememberPendingDownload(SLUG, 2);
-      const first = renderAt('/handbook/ai-engineer?thanks=1');
-
-      expect(screen.getByTestId('address').textContent).toBe('/handbook/ai-engineer');
-      expect(window.localStorage.getItem(PENDING_KEY)).toBeNull();
-      first.unmount();
-
-      renderAt('/handbook/ai-engineer?thanks=1');
-      expect(thanksDialog()).toBeInTheDocument();
-      expect(autoDownloads).toHaveLength(1);
-    });
-
-    test('with no part chosen it still says thank you and points at the parts', () => {
-      renderAt('/handbook/ai-engineer?thanks=1');
-
-      expect(thanksDialog()).toHaveTextContent('Every released part is ready to download on this page');
-      expect(within(thanksDialog()).queryByRole('link')).not.toBeInTheDocument();
-      expect(autoDownloads).toEqual([]);
-    });
-
-    test.each([
-      ['a part that does not exist', () => rememberPendingDownload(SLUG, 11)],
-      ['a choice made for another handbook', () => rememberPendingDownload('another', 1)],
-      ['a choice made long ago', () => rememberPendingDownload(SLUG, 1, Date.now() - 7 * 60 * 60 * 1000)],
-      ['a damaged record', () => window.localStorage.setItem(PENDING_KEY, '{not json')],
-      ['a record with a made-up part', () => window.localStorage.setItem(PENDING_KEY, JSON.stringify({ slug: SLUG, number: '../x', at: Date.now() }))],
-    ])('never downloads for %s', (_, arrange) => {
-      arrange();
-      renderAt('/handbook/ai-engineer?thanks=1');
-
-      expect(thanksDialog()).toBeInTheDocument();
-      expect(autoDownloads).toEqual([]);
-    });
-
-    test('after the thank-you closes, every released part downloads straight away with no pop-up', async () => {
-      rememberPendingDownload(SLUG, 1);
-      renderAt('/handbook/ai-engineer?thanks=1');
-
-      await userEvent.click(screen.getByRole('button', { name: 'Close' }));
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-      expect(hasSupported(SLUG)).toBe(true);
-      expect(pdfLinks().map((link) => link.getAttribute('href'))).toEqual(downloadable.map(hrefOf));
-      pdfLinks().forEach((link, index) => expect(link).toHaveAttribute('download', downloadable[index].file));
-      expect(screen.queryByRole('button', { name: /^Download Part/ })).not.toBeInTheDocument();
-      expect(screen.getByText(/Thank you for supporting this handbook\. Downloads start straight away\./)).toBeInTheDocument();
-    });
-
-    test('a supporter who comes back later still downloads straight away, and nothing starts by itself', () => {
-      rememberPendingDownload(SLUG, 1);
-      renderAt('/handbook/ai-engineer?thanks=1').unmount();
-      autoDownloads.length = 0;
-
-      renderAt();
-      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-      expect(pdfLinks().map((link) => link.getAttribute('href'))).toEqual(downloadable.map(hrefOf));
-      expect(autoDownloads).toEqual([]);
-    });
-
-    test('someone who has not supported still gets the pop-up, with the free download in it', async () => {
-      renderAt();
-
-      expect(pdfLinks()).toHaveLength(0);
-      const dialog = await openDialog(released[0]);
-      await userEvent.click(within(dialog).getByRole('radio', { name: 'HK$0' }));
-      expect(within(dialog).getByRole('link', { name: 'Download' })).toHaveAttribute('href', hrefOf(released[0]));
-    });
-  });
-});
-
-describe('PDF language', () => {
-
-  test('every part has an English edition with the same number of topics, and released parts have an English file', () => {
-    for (const part of handbook.parts) {
-      expect(part.en.topics).toHaveLength(part.topics.length);
-      if (part.released) {
-        expect(part.en.file).toMatch(/_EN\.pdf$/);
-        expect(part.en.file).not.toBe(part.file);
-      } else {
-        expect(part.en.file).toBeUndefined();
-      }
-    }
-  });
-
-  test('Traditional Chinese is chosen by default and the Chinese file downloads', async () => {
-    renderAt();
-
-    expect(screen.getByRole('radio', { name: '繁體中文' })).toHaveAttribute('aria-checked', 'true');
-    const dialog = await openDialog(released[0]);
-    expect(dialog).toHaveTextContent('Traditional Chinese');
-    await userEvent.click(within(dialog).getByRole('radio', { name: 'HK$0' }));
-    expect(within(dialog).getByRole('link', { name: 'Download' })).toHaveAttribute('href', hrefOf(released[0]));
-  });
-
-  test('choosing English shows the English topics, including for parts still to come', async () => {
-    renderAt();
-    await chooseEnglish();
-
-    expect(screen.getByRole('radio', { name: 'English' })).toHaveAttribute('aria-checked', 'true');
-    for (const part of handbook.parts) {
-      const card = partCard(part);
-      expect(card).toHaveTextContent(part.en.title);
-      for (const topic of part.en.topics) expect(card).toHaveTextContent(topic);
-    }
-  });
-
-  test.each(RELEASED)('Part %i: with English chosen, HK$0 downloads the English file', async (number) => {
-    renderAt();
-    await chooseEnglish();
-    const part = handbook.parts.find((entry) => entry.number === number);
-    const dialog = await openDialog(part);
-
-    expect(dialog).toHaveTextContent(`${part.en.title} · English · ${part.en.pages} pages`);
-    await userEvent.click(within(dialog).getByRole('radio', { name: 'HK$0' }));
-    expect(within(dialog).getByRole('link', { name: 'Download' })).toHaveAttribute('href', hrefOf(english(part)));
-  });
-
-  test('the choice is remembered, so the English file is the one delivered after checkout', async () => {
-    const first = renderAt();
-    await chooseEnglish();
-    first.unmount();
-
-    const part = released[1];
-    rememberPendingDownload(SLUG, part.number);
-    renderAt('/handbook/ai-engineer?thanks=1');
-
-    expect(autoDownloads).toEqual([{ href: hrefOf(english(part)), download: english(part).file }]);
-    expect(screen.getByRole('dialog', { name: 'Thank you for your support' }))
-      .toHaveTextContent(`Part ${pad(part.number)} · ${part.en.title} is downloading now`);
-  });
-
-  test('a supporter downloads the English files straight away', async () => {
-    markSupportedForTest();
-    renderAt();
-    await chooseEnglish();
-
-    expect(pdfLinks().map((link) => link.getAttribute('href'))).toEqual(downloadable.map((part) => hrefOf(english(part))));
-  });
-});
-
-describe('file sizes', () => {
-  test('the page shows topics and pages for every part, and never a file size', async () => {
-    renderAt();
-    for (const part of handbook.parts) {
-      expect(partCard(part)).toHaveTextContent(`${part.topics.length} topics · ${part.pages} pages`);
-    }
-    expect(document.body).not.toHaveTextContent(/\d MB/);
-    const dialog = await openDialog(released[0]);
-    expect(dialog).toHaveTextContent(`${released[0].pages} pages`);
-    expect(dialog).not.toHaveTextContent(/MB/);
-  });
-});
-
-function markSupportedForTest() {
-  window.localStorage.setItem(`handbook-supported:${SLUG}`, '1');
-}
-
-describe('intro booklet', () => {
-  test('Part 00 is listed first, in both languages, with its sections and pages', async () => {
-    renderAt();
-    const cards = [...document.querySelectorAll('[data-part]')];
-    expect(cards[0]).toBe(partCard(handbook.intro));
-    expect(cards[0]).toHaveTextContent(`00${handbook.intro.title}`);
-    expect(cards[0]).toHaveTextContent(`${handbook.intro.topics.length} sections · ${handbook.intro.pages} pages`);
-    handbook.intro.topics.forEach((section) => expect(cards[0]).toHaveTextContent(section));
-
-    await chooseEnglish();
-    handbook.intro.en.topics.forEach((section) => expect(partCard(handbook.intro)).toHaveTextContent(section));
-  });
-
-  test('Part 00 downloads through the same pop-up, in the chosen language', async () => {
-    renderAt();
-    let dialog = await openDialog(handbook.intro);
-    expect(dialog).toHaveTextContent('Download Part 00');
-    await userEvent.click(within(dialog).getByRole('radio', { name: 'HK$0' }));
-    expect(within(dialog).getByRole('link', { name: 'Download' })).toHaveAttribute('href', hrefOf(handbook.intro));
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-
-    await chooseEnglish();
-    dialog = await openDialog(handbook.intro);
-    await userEvent.click(within(dialog).getByRole('radio', { name: 'HK$0' }));
-    expect(within(dialog).getByRole('link', { name: 'Download' })).toHaveAttribute('href', hrefOf(handbook.intro.en));
-  });
-
-  test('coming back from checkout after choosing Part 00 downloads the intro', () => {
-    rememberPendingDownload(SLUG, 0);
-    renderAt('/handbook/ai-engineer?thanks=1');
-    expect(autoDownloads).toEqual([{ href: hrefOf(handbook.intro), download: handbook.intro.file }]);
-  });
-});
-
-describe('topic pages', () => {
-  const topicLinks = (part) => [...partCard(part).querySelectorAll('a[href*="#page="]')];
-
-  test('every topic shows the page it starts on, counted in its own booklet', () => {
-    for (const part of [handbook.intro, ...handbook.parts]) {
-      expect(part.topicPages).toHaveLength(part.topics.length);
-      expect(part.en.topicPages).toHaveLength(part.en.topics.length);
-      [[part.topicPages, part.pages], [part.en.topicPages, part.en.pages]].forEach(([pages, total]) => {
-        expect([...pages].sort((a, b) => a - b)).toEqual(pages);
-        expect(pages[0]).toBeGreaterThan(1);
-        expect(pages[pages.length - 1]).toBeLessThanOrEqual(total);
-      });
-    }
-  });
-
-  test('a released topic opens its PDF at that page in a new tab; an unreleased one is not a link', () => {
-    renderAt();
-    for (const part of [handbook.intro, ...released]) {
-      const links = topicLinks(part);
-      expect(links.map((link) => link.getAttribute('href')))
-        .toEqual(part.topicPages.map((page) => `${hrefOf(part)}#page=${page}`));
-      links.forEach((link, index) => {
-        expect(link).toHaveAttribute('target', '_blank');
-        expect(link).toHaveTextContent(`p.${part.topicPages[index]}`);
-      });
-    }
-    for (const part of upcoming) {
-      expect(topicLinks(part)).toHaveLength(0);
-      expect(partCard(part)).toHaveTextContent(`p.${part.topicPages[0]}`);
-    }
-  });
-
-  test('in English the links go to the English booklet and its own page numbers', async () => {
-    renderAt();
-    await chooseEnglish();
-    const part = released[0];
-    expect(topicLinks(part).map((link) => link.getAttribute('href')))
-      .toEqual(part.en.topicPages.map((page) => `${hrefOf(part.en)}#page=${page}`));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('heading', { name: 'Thank you for supporting this handbook' })).toBeInTheDocument();
   });
 });

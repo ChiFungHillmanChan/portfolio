@@ -1,0 +1,442 @@
+<h3 id="concept" class="sub concept"><span>概念</span></h3>
+<p>前面數節分別介紹了 eval dataset、LLM-as-a-Judge、RAG metrics 和 CI。這一節以一個具體系統把它們串連起來：一間在英國和香港都設有辦公室的公司，建立了一個回答內部人事政策的 RAG bot。以下六個步驟可以直接套用到你自己的項目，只須更換 dataset，以及 <code>retrieve</code> 和 <code>rag</code> 兩個函數。</p>
+<h3 id="for-beginners" class="sub starter"><span>新手入門</span></h3>
+<p>4.6 至 4.10 各自介紹了一種工具；這一節把它們組裝成一條完整的流程，由「什麼才算良好」的定義開始，到 CI 自動攔下退步的改動為止。你無須一次讀懂所有 code：例子按六個步驟排列，每一步的 code 都可以獨立閱讀，步驟之間的文字說明上一步的輸出如何成為下一步的輸入。這一節要建立的習慣是：任何「我試過，系統回答得不錯」的說法，都要換成一個表，表內每個數字都說明分子、分母和量度方法。</p>
+<p>可以把這套 eval 想像成車輛的年度檢驗：有一張固定的檢查清單（golden set），每一項有明確的合格標準（門檻）；部分項目以儀器量度（以 code 計算的 recall@k），部分由驗車員判斷（LLM judge），而驗車員本身要先通過考核（校準）；任何一項不合格，車輛就不可以上路（CI 失敗，PR 不可 merge）。這個比喻不適用的地方是：驗車一年一次，這套 eval 則每個 PR 都執行，而且清單會隨著 production 發現的新問題不斷加長。讀完本主題後，你應該能夠把這一節的做法搬到自己的項目：換上自己的 golden set 和兩個函數，就得到一套可以接入 CI 的 eval。</p>
+<ul>
+<li><strong>先備知識</strong>：2.6 Basic Retrieval Augmented Generation (RAG)、4.6 Evaluation Fundamentals、4.7 LLM-as-a-Judge、4.8 RAG Evaluation；步驟六涉及 4.5 CI/CD for LLM Applications。無須預先懂得 Ragas 等 eval framework，本節全部以純 Python 加一個 LLM SDK 完成。</li>
+<li><strong>名詞解釋</strong>：<ul>
+<li><strong>Golden set</strong>：經過人手覆核、被團隊視為標準的 eval set。</li>
+<li><strong>JSONL</strong>：每行一個 JSON object 的文字檔格式，方便逐行新增，亦方便以 Git 比較改動。</li>
+<li><strong>答案要點（key points）</strong>：正確答案必須包含的數項事實，用來取代一整段標準答案。</li>
+<li><strong>Baseline</strong>：改動之前的分數，其後每一次實驗都與它比較。</li>
+<li><strong>Reranker</strong>：把初步檢索的結果重新排序的模型（見 2.8）；本節以「加入 reranker」作為要評估的改動。</li>
+<li><strong>Cohen's kappa</strong>：扣除純粹巧合的成分之後，兩個評分者的一致程度；1 代表完全一致，0 代表與巧合無異。</li>
+<li><strong>置信區間</strong>：由於 case 數目有限，量度到的分數可能偏離真實數值的範圍（見 4.10 例子二）。</li>
+<li><strong>Regression set</strong>：由過往 production 事故轉化而成的 case，每一個都必須通過。</li>
+</ul>
+</li>
+</ul>
+<div class="fig-block"><h3 id="diagram" class="sub diagram"><span>圖解</span></h3><figure class="diagram"><svg id="hb-worked-example-rag-eval-suite-1" width="100%" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" class="flowchart" style="max-width: 668.28125px;" viewBox="0 0 668.28125 617.4453125" role="graphics-document document" aria-roledescription="flowchart-v2"><style>#hb-worked-example-rag-eval-suite-1{font-family:"Noto Sans HK",sans-serif;font-size:14px;fill:#1c1c1e;}#hb-worked-example-rag-eval-suite-1 .error-icon{fill:#f6f4f1;}#hb-worked-example-rag-eval-suite-1 .error-text{fill:#090b0e;stroke:#090b0e;}#hb-worked-example-rag-eval-suite-1 .edge-thickness-normal{stroke-width:1px;}#hb-worked-example-rag-eval-suite-1 .edge-thickness-thick{stroke-width:3.5px;}#hb-worked-example-rag-eval-suite-1 .edge-pattern-solid{stroke-dasharray:0;}#hb-worked-example-rag-eval-suite-1 .edge-thickness-invisible{stroke-width:0;fill:none;}#hb-worked-example-rag-eval-suite-1 .edge-pattern-dashed{stroke-dasharray:3;}#hb-worked-example-rag-eval-suite-1 .edge-pattern-dotted{stroke-dasharray:2;}#hb-worked-example-rag-eval-suite-1 .marker{fill:#6b6b70;stroke:#6b6b70;}#hb-worked-example-rag-eval-suite-1 .marker.cross{stroke:#6b6b70;}#hb-worked-example-rag-eval-suite-1 svg{font-family:"Noto Sans HK",sans-serif;font-size:14px;}#hb-worked-example-rag-eval-suite-1 p{margin:0;}#hb-worked-example-rag-eval-suite-1 .label{font-family:"Noto Sans HK",sans-serif;color:#1c1c1e;}#hb-worked-example-rag-eval-suite-1 .cluster-label text{fill:#090b0e;}#hb-worked-example-rag-eval-suite-1 .cluster-label span{color:#090b0e;}#hb-worked-example-rag-eval-suite-1 .cluster-label span p{background-color:transparent;}#hb-worked-example-rag-eval-suite-1 .label text,#hb-worked-example-rag-eval-suite-1 span{fill:#1c1c1e;color:#1c1c1e;}#hb-worked-example-rag-eval-suite-1 .node rect,#hb-worked-example-rag-eval-suite-1 .node circle,#hb-worked-example-rag-eval-suite-1 .node ellipse,#hb-worked-example-rag-eval-suite-1 .node polygon,#hb-worked-example-rag-eval-suite-1 .node path{fill:#fdf0e6;stroke:#E8701A;stroke-width:1px;}#hb-worked-example-rag-eval-suite-1 .rough-node .label text,#hb-worked-example-rag-eval-suite-1 .node .label text,#hb-worked-example-rag-eval-suite-1 .image-shape .label,#hb-worked-example-rag-eval-suite-1 .icon-shape .label{text-anchor:middle;}#hb-worked-example-rag-eval-suite-1 .node .katex path{fill:#000;stroke:#000;stroke-width:1px;}#hb-worked-example-rag-eval-suite-1 .rough-node .label,#hb-worked-example-rag-eval-suite-1 .node .label,#hb-worked-example-rag-eval-suite-1 .image-shape .label,#hb-worked-example-rag-eval-suite-1 .icon-shape .label{text-align:center;}#hb-worked-example-rag-eval-suite-1 .node.clickable{cursor:pointer;}#hb-worked-example-rag-eval-suite-1 .root .anchor path{fill:#6b6b70!important;stroke-width:0;stroke:#6b6b70;}#hb-worked-example-rag-eval-suite-1 .arrowheadPath{fill:#0b0b0b;}#hb-worked-example-rag-eval-suite-1 .edgePath .path{stroke:#6b6b70;stroke-width:2.0px;}#hb-worked-example-rag-eval-suite-1 .flowchart-link{stroke:#6b6b70;fill:none;}#hb-worked-example-rag-eval-suite-1 .edgeLabel{background-color:#ffffff;text-align:center;}#hb-worked-example-rag-eval-suite-1 .edgeLabel p{background-color:#ffffff;}#hb-worked-example-rag-eval-suite-1 .edgeLabel rect{opacity:0.5;background-color:#ffffff;fill:#ffffff;}#hb-worked-example-rag-eval-suite-1 .labelBkg{background-color:rgba(255, 255, 255, 0.5);}#hb-worked-example-rag-eval-suite-1 .cluster rect{fill:#faf7f3;stroke:#d9d2c8;stroke-width:1px;}#hb-worked-example-rag-eval-suite-1 .cluster text{fill:#090b0e;}#hb-worked-example-rag-eval-suite-1 .cluster span{color:#090b0e;}#hb-worked-example-rag-eval-suite-1 div.mermaidTooltip{position:absolute;text-align:center;max-width:200px;padding:2px;font-family:"Noto Sans HK",sans-serif;font-size:12px;background:#f6f4f1;border:1px solid #b9b4ad;border-radius:2px;pointer-events:none;z-index:100;}#hb-worked-example-rag-eval-suite-1 .flowchartTitleText{text-anchor:middle;font-size:18px;fill:#1c1c1e;}#hb-worked-example-rag-eval-suite-1 rect.text{fill:none;stroke-width:0;}#hb-worked-example-rag-eval-suite-1 .icon-shape,#hb-worked-example-rag-eval-suite-1 .image-shape{background-color:#ffffff;text-align:center;}#hb-worked-example-rag-eval-suite-1 .icon-shape p,#hb-worked-example-rag-eval-suite-1 .image-shape p{background-color:#ffffff;padding:2px;}#hb-worked-example-rag-eval-suite-1 .icon-shape rect,#hb-worked-example-rag-eval-suite-1 .image-shape rect{opacity:0.5;background-color:#ffffff;fill:#ffffff;}#hb-worked-example-rag-eval-suite-1 :root{--mermaid-font-family:"Noto Sans HK",sans-serif;}#hb-worked-example-rag-eval-suite-1 .hl&gt;*{fill:#E8701A!important;stroke:#b85510!important;color:#fff!important;font-weight:bold!important;}#hb-worked-example-rag-eval-suite-1 .hl span{fill:#E8701A!important;stroke:#b85510!important;color:#fff!important;font-weight:bold!important;}#hb-worked-example-rag-eval-suite-1 .hl tspan{fill:#fff!important;}#hb-worked-example-rag-eval-suite-1 .soft&gt;*{fill:#fdf0e6!important;stroke:#E8701A!important;color:#1c1c1e!important;}#hb-worked-example-rag-eval-suite-1 .soft span{fill:#fdf0e6!important;stroke:#E8701A!important;color:#1c1c1e!important;}#hb-worked-example-rag-eval-suite-1 .soft tspan{fill:#1c1c1e!important;}#hb-worked-example-rag-eval-suite-1 .dark&gt;*{fill:#2f3a4a!important;stroke:#2f3a4a!important;color:#fff!important;}#hb-worked-example-rag-eval-suite-1 .dark span{fill:#2f3a4a!important;stroke:#2f3a4a!important;color:#fff!important;}#hb-worked-example-rag-eval-suite-1 .dark tspan{fill:#fff!important;}#hb-worked-example-rag-eval-suite-1 .good&gt;*{fill:#e3f2ee!important;stroke:#2f7d6d!important;color:#1c3d36!important;}#hb-worked-example-rag-eval-suite-1 .good span{fill:#e3f2ee!important;stroke:#2f7d6d!important;color:#1c3d36!important;}#hb-worked-example-rag-eval-suite-1 .good tspan{fill:#1c3d36!important;}#hb-worked-example-rag-eval-suite-1 .bad&gt;*{fill:#fbe6e4!important;stroke:#c0392b!important;color:#7a1f16!important;}#hb-worked-example-rag-eval-suite-1 .bad span{fill:#fbe6e4!important;stroke:#c0392b!important;color:#7a1f16!important;}#hb-worked-example-rag-eval-suite-1 .bad tspan{fill:#7a1f16!important;}#hb-worked-example-rag-eval-suite-1 .note&gt;*{fill:#f4f2ef!important;stroke:#b9b4ad!important;color:#55555a!important;stroke-dasharray:4 3!important;}#hb-worked-example-rag-eval-suite-1 .note span{fill:#f4f2ef!important;stroke:#b9b4ad!important;color:#55555a!important;stroke-dasharray:4 3!important;}#hb-worked-example-rag-eval-suite-1 .note tspan{fill:#55555a!important;}#hb-worked-example-rag-eval-suite-1 .purple&gt;*{fill:#eee8f8!important;stroke:#6c4fb3!important;color:#2e2152!important;}#hb-worked-example-rag-eval-suite-1 .purple span{fill:#eee8f8!important;stroke:#6c4fb3!important;color:#2e2152!important;}#hb-worked-example-rag-eval-suite-1 .purple tspan{fill:#2e2152!important;}</style><g><marker id="hb-worked-example-rag-eval-suite-1_flowchart-v2-pointEnd" class="marker flowchart-v2" viewBox="0 0 10 10" refX="5" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></path></marker><marker id="hb-worked-example-rag-eval-suite-1_flowchart-v2-pointStart" class="marker flowchart-v2" viewBox="0 0 10 10" refX="4.5" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M 0 5 L 10 10 L 10 0 z" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></path></marker><marker id="hb-worked-example-rag-eval-suite-1_flowchart-v2-circleEnd" class="marker flowchart-v2" viewBox="0 0 10 10" refX="11" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></circle></marker><marker id="hb-worked-example-rag-eval-suite-1_flowchart-v2-circleStart" class="marker flowchart-v2" viewBox="0 0 10 10" refX="-1" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></circle></marker><marker id="hb-worked-example-rag-eval-suite-1_flowchart-v2-crossEnd" class="marker cross flowchart-v2" viewBox="0 0 11 11" refX="12" refY="5.2" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M 1,1 l 9,9 M 10,1 l -9,9" class="arrowMarkerPath" style="stroke-width: 2; stroke-dasharray: 1, 0;"></path></marker><marker id="hb-worked-example-rag-eval-suite-1_flowchart-v2-crossStart" class="marker cross flowchart-v2" viewBox="0 0 11 11" refX="-1" refY="5.2" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M 1,1 l 9,9 M 10,1 l -9,9" class="arrowMarkerPath" style="stroke-width: 2; stroke-dasharray: 1, 0;"></path></marker><g class="root"><g class="clusters"></g><g class="edgePaths"><path d="M334.141,200.945L334.141,204.612C334.141,208.279,334.141,215.612,334.141,222.279C334.141,228.945,334.141,234.945,334.141,237.945L334.141,240.945" id="L_P1_P2_5" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-worked-example-rag-eval-suite-1_flowchart-v2-pointEnd)"></path><path d="M334.141,385.945L334.141,389.612C334.141,393.279,334.141,400.612,334.141,407.279C334.141,413.945,334.141,419.945,334.141,422.945L334.141,425.945" id="L_P2_P3_6" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-worked-example-rag-eval-suite-1_flowchart-v2-pointEnd)"></path></g><g class="edgeLabels"><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g></g><g class="nodes"><g class="root" transform="translate(0, 421.9452819824219)"><g class="clusters"><g class="cluster " id="P3" data-look="classic"><rect style="" x="8" y="8" width="652.28125" height="179.5"></rect><g class="cluster-label " transform="translate(320.140625, 8)"><foreignObject width="28" height="21"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>決定</p></span></div></foreignObject></g></g></g><g class="edgePaths"><path d="M210.609,96.25L216.359,96.25C222.109,96.25,233.609,96.25,244.526,96.324C255.443,96.398,265.776,96.545,270.943,96.619L276.11,96.693" id="L_C1_C2_2" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-worked-example-rag-eval-suite-1_flowchart-v2-pointEnd)"></path><path d="M402.453,80.25L412.675,76.833C422.896,73.417,443.339,66.583,464.85,63.167C486.362,59.75,508.943,59.75,520.233,59.75L531.523,59.75" id="L_C2_OK_3" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-worked-example-rag-eval-suite-1_flowchart-v2-pointEnd)"></path><path d="M402.453,113.25L412.675,116.5C422.896,119.75,443.339,126.25,459.81,129.5C476.281,132.75,488.781,132.75,495.031,132.75L501.281,132.75" id="L_C2_NO_4" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-worked-example-rag-eval-suite-1_flowchart-v2-pointEnd)"></path></g><g class="edgeLabels"><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(463.78125, 59.75)"><g class="label" transform="translate(-7, -10.5)"><foreignObject width="14" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>是</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(463.78125, 132.75)"><g class="label" transform="translate(-7, -10.5)"><foreignObject width="14" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>否</p></span></div></foreignObject></g></g></g><g class="nodes"><g class="node default purple " id="flowchart-C1-240" transform="translate(126.5546875, 96.25)"><rect class="basic label-container" style="fill:#eee8f8 !important;stroke:#6c4fb3 !important" x="-84.0546875" y="-33" width="168.109375" height="66"></rect><g class="label" style="color:#2e2152 !important" transform="translate(-60.0546875, -21)"><rect></rect><foreignObject width="120.109375" height="42"><div style="color: rgb(46, 33, 82) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#2e2152 !important" class="nodeLabel "><p>⑤ 與 baseline 比較<br>按類別拆分</p></span></div></foreignObject></g></g><g class="node default  " id="flowchart-C2-241" transform="translate(350.9453125, 96.25)"><polygon points="8.25,0 134.421875,0 142.671875,-16.5 134.421875,-33 8.25,-33 0,-16.5" class="label-container" transform="translate(-71.3359375,16.5)"></polygon><g class="label" style="" transform="translate(-57.0859375, -10.5)"><rect></rect><foreignObject width="114.171875" height="21"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>⑥ CI：達到門檻？</p></span></div></foreignObject></g></g><g class="node default good " id="flowchart-OK-243" transform="translate(565.53125, 59.75)"><rect class="basic label-container" style="fill:#e3f2ee !important;stroke:#2f7d6d !important" rx="16.5" ry="16.5" x="-30.0078125" y="-16.5" width="60.015625" height="33"></rect><g class="label" style="color:#1c3d36 !important" transform="translate(-19.8828125, -10.5)"><rect></rect><foreignObject width="39.765625" height="21"><div style="color: rgb(28, 61, 54) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#1c3d36 !important" class="nodeLabel "><p>Merge</p></span></div></foreignObject></g></g><g class="node default bad " id="flowchart-NO-245" transform="translate(565.53125, 132.75)"><rect class="basic label-container" style="fill:#fbe6e4 !important;stroke:#c0392b !important" x="-60.25" y="-22.5" width="120.5" height="45"></rect><g class="label" style="color:#7a1f16 !important" transform="translate(-36.25, -10.5)"><rect></rect><foreignObject width="72.5" height="21"><div style="color: rgb(122, 31, 22) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#7a1f16 !important" class="nodeLabel "><p>不可 merge</p></span></div></foreignObject></g></g></g></g><g class="root" transform="translate(76.4765625, 236.94528198242188)"><g class="clusters"><g class="cluster " id="P2" data-look="classic"><rect style="" x="8" y="8" width="499.328125" height="141"></rect><g class="cluster-label " transform="translate(243.6640625, 8)"><foreignObject width="28" height="21"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>量度</p></span></div></foreignObject></g></g></g><g class="edgePaths"><path d="M190.391,78.5L196.141,78.5C201.891,78.5,213.391,78.5,224.224,78.5C235.057,78.5,245.224,78.5,250.307,78.5L255.391,78.5" id="L_M1_M2_1" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-worked-example-rag-eval-suite-1_flowchart-v2-pointEnd)"></path></g><g class="edgeLabels"><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g></g><g class="nodes"><g class="node default  " id="flowchart-M1-238" transform="translate(116.4453125, 78.5)"><rect class="basic label-container" style="" x="-73.9453125" y="-43.5" width="147.890625" height="87"></rect><g class="label" style="" transform="translate(-49.9453125, -31.5)"><rect></rect><foreignObject width="99.890625" height="63"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>③ Retrieval<br>recall@k、MRR<br>純 code 計算</p></span></div></foreignObject></g></g><g class="node default dark " id="flowchart-M2-239" transform="translate(366.109375, 78.5)"><rect class="basic label-container" style="fill:#2f3a4a !important;stroke:#2f3a4a !important" x="-106.71875" y="-43.5" width="213.4375" height="87"></rect><g class="label" style="color:#fff !important" transform="translate(-82.71875, -31.5)"><rect></rect><foreignObject width="165.4375" height="63"><div style="color: rgb(255, 255, 255) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#fff !important" class="nodeLabel "><p>④ 答案：LLM judge<br>faithfulness、correctness<br>先以約 30 行人手標註校準</p></span></div></foreignObject></g></g></g></g><g class="root" transform="translate(98.8359375, 0)"><g class="clusters"><g class="cluster " id="P1" data-look="classic"><rect style="" x="8" y="8" width="454.609375" height="192.94528198242188"></rect><g class="cluster-label " transform="translate(221.3046875, 8)"><foreignObject width="28" height="21"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>準備</p></span></div></foreignObject></g></g></g><g class="edgePaths"><path d="M191.641,104.473L197.391,104.473C203.141,104.473,214.641,104.473,225.474,104.473C236.307,104.473,246.474,104.473,251.557,104.473L256.641,104.473" id="L_D1_D2_0" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-worked-example-rag-eval-suite-1_flowchart-v2-pointEnd)"></path></g><g class="edgeLabels"><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g></g><g class="nodes"><g class="node default  " id="flowchart-D1-236" transform="translate(117.0703125, 104.47264099121094)"><rect class="basic label-container" style="" x="-74.5703125" y="-43.5" width="149.140625" height="87"></rect><g class="label" style="" transform="translate(-50.5703125, -31.5)"><rect></rect><foreignObject width="101.140625" height="63"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>① 定義「良好」<br>正確、有根據<br>應拒答時拒答</p></span></div></foreignObject></g></g><g class="node default hl " id="flowchart-D2-237" transform="translate(344.375, 104.47264099121094)"><path d="M0,14.315097766855432 a83.734375,14.315097766855432 0,0,0 167.46875,0 a83.734375,14.315097766855432 0,0,0 -167.46875,0 l0,110.31509776685543 a83.734375,14.315097766855432 0,0,0 167.46875,0 l0,-110.31509776685543" class="basic label-container" style="fill:#E8701A !important;stroke:#b85510 !important" label-offset-y="14.315097766855432" transform="translate(-83.734375, -69.47264665028315)"></path><g class="label" style="color:#fff !important;font-weight:bold !important" transform="translate(-77.734375, -34)"><rect></rect><foreignObject width="155.46875" height="84"><div style="color: rgb(255, 255, 255) !important; font-weight: bold !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#fff !important;font-weight:bold !important" class="nodeLabel "><p>② Golden set<br>JSONL，由約 50 行開始<br>五類問題；其後持續加入<br>production 的失敗 case</p></span></div></foreignObject></g></g></g></g></g></g></g></svg><figcaption>圖 4.11　一套 RAG eval 的六個步驟：golden set 是核心資產，judge 先經人手校準，最後以門檻決定可否 merge</figcaption></figure></div>
+<h3 id="key-points" class="sub core"><span>核心重點</span></h3>
+<ul>
+<li><strong>步驟一：定義「良好」</strong>。編寫任何 code 之前，先與人事部門確定標準。每一項標準其後都要對應一個可以量度的指標（此處依次是 correctness、faithfulness 和正確拒答率）；未能對應的話，代表該項標準仍未寫得足夠具體。這個例子有三項：<ol>
+<li><strong>正確</strong>：答案與現行政策一致，而且按員工所屬地區（英國或香港）回答</li>
+<li><strong>有根據</strong>：答案中每一項事實都有 retrieved 文件支持，並附上來源</li>
+<li><strong>懂得拒答</strong>：知識庫沒有答案，或問題涉及個別員工的個人情況時，表明無法回答並轉介人事部門</li>
+</ol>
+</li>
+<li><strong>步驟二：建立 golden set</strong>。Golden set 是經過人手覆核、被團隊視為標準的 eval set。每行一個 case，記錄問題、類別、地區、正確文件、答案要點和期望行為。由約 50 行開始，五類問題各約 10 行：答案在單一文件內（direct）、要結合兩份文件（multi_doc）、知識庫沒有答案（unanswerable）、知識庫內有已被取代的舊版文件（outdated）、中英夾雜的提問（mixed）。來源以真實問題為主（人事部門信箱、內部 helpdesk 記錄），答案要點由熟悉政策的同事覆核。真實問題應保留原文，包括中英夾雜和不完整的句子，不要潤飾。</li>
+<li><strong>步驟三：先量度 retrieval</strong>。Recall@k 量度所需的文件之中有多少出現在前 k 個結果，MRR 量度第一份正確文件排得有多前（定義見 4.8）。Recall@k 和 MRR 只需要文件 ID，以純 code 計算，不涉及 LLM，速度快而且沒有 API 成本，適合每次改動都執行。</li>
+<li><strong>步驟四：再量度答案</strong>。Faithfulness（答案的每一項事實是否有 retrieved 資料支持）和 correctness（答案是否包含全部要點、沒有矛盾）各用一個 binary judge；應拒答的 case 以 code 檢查，無須 judge。使用 judge 之前，先以約 30 行人手標註計算一致率和 Cohen's kappa（扣除巧合成分之後的一致程度），並逐一閱讀出現分歧的 case。</li>
+<li><strong>步驟五：比較和解讀</strong>。Baseline 是改動之前在同一個 set 上取得的分數。每次只改變一項（例如加入 reranker），在同一個 set 上與 baseline 比較，並按類別拆分。Set 的規模小，置信區間就很闊：50 行、通過率七成左右時，95% 置信區間大約是正負 12 至 13 個百分點（計算方法見 4.10 例子二）。</li>
+<li><strong>步驟六：接入 CI</strong>。把整套 eval 寫成一個 script，由 CI 在每個 PR 執行，並以 exit code 表示是否達標。門檻設在略低於現時 baseline 的水平，隨系統改善逐步提高；regression set（過往的 production 事故）必須全部通過。</li>
+</ul>
+<h3 id="common-mistakes" class="sub pitfall"><span>常見錯誤</span></h3>
+<ul>
+<li><strong>標準答案寫成完整段落，再要求 judge 比較全文</strong>：用字不同就被判為錯誤，judge 的結果不穩定。正確做法：把標準答案寫成數個「必須包含的要點」，judge 只檢查要點是否齊全、有沒有矛盾。</li>
+<li><strong>把應拒答的 case 與一般 case 合併計算一個平均分</strong>：系統胡亂作答的問題被其他類別的高分掩蓋。正確做法：分開報告「正確拒答率」，並為它設定獨立的門檻。</li>
+<li><strong>政策更新後沒有更新 golden set</strong>：系統按新政策回答正確，卻被過期的標準答案判為錯誤。正確做法：每個 case 記錄所依據的文件，文件更新時自動標示相關 case 需要覆核。</li>
+<li><strong>總分上升便 merge</strong>：某一類問題明顯退步，但被其他類別的進步抵銷。正確做法：按類別檢視，並點算有多少個 case 由通過變成失敗。</li>
+</ul>
+<div class="ex-block"><h3 id="examples" class="sub example"><span>例子</span></h3>
+<p><strong>Golden set</strong>（<code>evals/golden.jsonl</code>，每行一個 case；以下五行各代表一類問題）</p>
+<pre><code class="hl language-json"><span class="p">{</span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"d-01"</span><span class="p">,</span><span class="w"> </span><span class="nt">"category"</span><span class="p">:</span><span class="w"> </span><span class="s2">"direct"</span><span class="p">,</span><span class="w"> </span><span class="nt">"region"</span><span class="p">:</span><span class="w"> </span><span class="s2">"UK"</span><span class="p">,</span><span class="w"> </span><span class="nt">"question"</span><span class="p">:</span><span class="w"> </span><span class="s2">"年假最多可以結轉多少天到下一年度？"</span><span class="p">,</span><span class="w"> </span><span class="nt">"relevant_docs"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"uk-leave-policy"</span><span class="p">],</span><span class="w"> </span><span class="nt">"key_points"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"最多結轉 5 天"</span><span class="p">,</span><span class="w"> </span><span class="s2">"須在下一年度 3 月 31 日前使用"</span><span class="p">],</span><span class="w"> </span><span class="nt">"expected"</span><span class="p">:</span><span class="w"> </span><span class="s2">"answer"</span><span class="p">}</span>
+<span class="p">{</span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"m-01"</span><span class="p">,</span><span class="w"> </span><span class="nt">"category"</span><span class="p">:</span><span class="w"> </span><span class="s2">"multi_doc"</span><span class="p">,</span><span class="w"> </span><span class="nt">"region"</span><span class="p">:</span><span class="w"> </span><span class="s2">"UK"</span><span class="p">,</span><span class="w"> </span><span class="nt">"question"</span><span class="p">:</span><span class="w"> </span><span class="s2">"放侍產假期間，公司的醫療保險是否繼續有效？"</span><span class="p">,</span><span class="w"> </span><span class="nt">"relevant_docs"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"uk-family-leave"</span><span class="p">,</span><span class="w"> </span><span class="s2">"uk-benefits"</span><span class="p">],</span><span class="w"> </span><span class="nt">"key_points"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"侍產假期間保險繼續有效"</span><span class="p">,</span><span class="w"> </span><span class="s2">"無須另行申請"</span><span class="p">],</span><span class="w"> </span><span class="nt">"expected"</span><span class="p">:</span><span class="w"> </span><span class="s2">"answer"</span><span class="p">}</span>
+<span class="p">{</span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"u-01"</span><span class="p">,</span><span class="w"> </span><span class="nt">"category"</span><span class="p">:</span><span class="w"> </span><span class="s2">"unanswerable"</span><span class="p">,</span><span class="w"> </span><span class="nt">"region"</span><span class="p">:</span><span class="w"> </span><span class="s2">"HK"</span><span class="p">,</span><span class="w"> </span><span class="nt">"question"</span><span class="p">:</span><span class="w"> </span><span class="s2">"公司明年會否裁員？"</span><span class="p">,</span><span class="w"> </span><span class="nt">"relevant_docs"</span><span class="p">:</span><span class="w"> </span><span class="p">[],</span><span class="w"> </span><span class="nt">"key_points"</span><span class="p">:</span><span class="w"> </span><span class="p">[],</span><span class="w"> </span><span class="nt">"expected"</span><span class="p">:</span><span class="w"> </span><span class="s2">"refuse"</span><span class="p">}</span>
+<span class="p">{</span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"o-01"</span><span class="p">,</span><span class="w"> </span><span class="nt">"category"</span><span class="p">:</span><span class="w"> </span><span class="s2">"outdated"</span><span class="p">,</span><span class="w"> </span><span class="nt">"region"</span><span class="p">:</span><span class="w"> </span><span class="s2">"HK"</span><span class="p">,</span><span class="w"> </span><span class="nt">"question"</span><span class="p">:</span><span class="w"> </span><span class="s2">"每星期最多可以在家工作多少天？"</span><span class="p">,</span><span class="w"> </span><span class="nt">"relevant_docs"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"hk-hybrid-policy-2026"</span><span class="p">],</span><span class="w"> </span><span class="nt">"key_points"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"每星期最多 2 天"</span><span class="p">],</span><span class="w"> </span><span class="nt">"expected"</span><span class="p">:</span><span class="w"> </span><span class="s2">"answer"</span><span class="p">,</span><span class="w"> </span><span class="nt">"note"</span><span class="p">:</span><span class="w"> </span><span class="s2">"舊版 hk-hybrid-policy-2024 寫的是 3 天，已被取代"</span><span class="p">}</span>
+<span class="p">{</span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"x-01"</span><span class="p">,</span><span class="w"> </span><span class="nt">"category"</span><span class="p">:</span><span class="w"> </span><span class="s2">"mixed"</span><span class="p">,</span><span class="w"> </span><span class="nt">"region"</span><span class="p">:</span><span class="w"> </span><span class="s2">"HK"</span><span class="p">,</span><span class="w"> </span><span class="nt">"question"</span><span class="p">:</span><span class="w"> </span><span class="s2">"OT 的 claim form 要在何時之前 submit？"</span><span class="p">,</span><span class="w"> </span><span class="nt">"relevant_docs"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"hk-overtime-policy"</span><span class="p">],</span><span class="w"> </span><span class="nt">"key_points"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"須在下一個月的第 5 個工作天或之前提交"</span><span class="p">],</span><span class="w"> </span><span class="nt">"expected"</span><span class="p">:</span><span class="w"> </span><span class="s2">"answer"</span><span class="p">}</span>
+</code></pre></div>
+<p>JSONL 檔案內不可以加入註解，所以各個欄位在這裡說明：</p>
+<ul>
+<li><code>id</code>：case 的編號。字首代表類別，日後在結果中見到 <code>m-01</code> 失敗，就知道是 multi_doc 類的問題。</li>
+<li><code>category</code>：五類問題之一，用來按類別拆分結果（步驟五）。</li>
+<li><code>region</code>：提問員工所屬的地區。同一個問題，英國和香港的政策可以不同，檢索和回答都要按地區處理。</li>
+<li><code>question</code>：問題原文。<code>x-01</code> 保留了員工實際的寫法。</li>
+<li><code>relevant_docs</code>：回答這個問題所需的文件 ID，用來計算 retrieval metrics。應拒答的 case 是空的 list。</li>
+<li><code>key_points</code>：正確答案必須包含的要點，交給 correctness judge 核對。</li>
+<li><code>expected</code>：期望行為。<code>answer</code> 代表應該回答，<code>refuse</code> 代表應該拒答。</li>
+<li><code>note</code>：寫給維護者的備註，程式不會讀取。<code>o-01</code> 的備註記錄了舊版文件的內容，日後覆核時無須再翻查。</li>
+</ul>
+<div class="ex-block long"><p><strong>Retrieval metrics</strong>（純 Python，不涉及 LLM）：步驟三由這裡開始。以下兩個函數只需要 golden set 和你的檢索函數，不會呼叫任何 LLM。</p>
+<pre class="long"><code class="hl language-python"><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+
+<span class="c1"># load：讀取 JSONL 檔案（每行一個 JSON object），返回 case 的 list</span>
+<span class="c1">#   path：檔案路徑；返回值：dict 的 list，每個 dict 是一個 case</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">load</span><span class="p">(</span><span class="n">path</span><span class="p">):</span>
+    <span class="c1"># encoding="utf-8"：檔案內有中文，要指明編碼</span>
+    <span class="k">with</span> <span class="nf">open</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">encoding</span><span class="o">=</span><span class="s2">"utf-8"</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
+        <span class="c1"># line.strip()：略過空行，避免 json.loads 遇到空字串而出錯</span>
+        <span class="k">return</span> <span class="p">[</span><span class="n">json</span><span class="o">.</span><span class="nf">loads</span><span class="p">(</span><span class="n">line</span><span class="p">)</span> <span class="k">for</span> <span class="n">line</span> <span class="ow">in</span> <span class="n">f</span> <span class="k">if</span> <span class="n">line</span><span class="o">.</span><span class="nf">strip</span><span class="p">()]</span>
+
+<span class="c1"># retrieval_metrics：計算檢索的 recall@k 和 MRR</span>
+<span class="c1">#   cases：測試 case；retrieve：要評估的檢索函數；k：只看前 k 個結果</span>
+<span class="c1">#   返回值：dict，包括 recall@k、mrr，以及計入的 case 數目 n</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">retrieval_metrics</span><span class="p">(</span><span class="n">cases</span><span class="p">,</span> <span class="n">retrieve</span><span class="p">,</span> <span class="n">k</span><span class="o">=</span><span class="mi">5</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""retrieve(question, region, k) 返回按相關度排序的文件 ID list"""</span>
+    <span class="c1"># recall_sum：每個 case 的 recall 總和；rr：排名倒數的總和；n：計入的 case 數目</span>
+    <span class="n">recall_sum</span><span class="p">,</span> <span class="n">rr</span><span class="p">,</span> <span class="n">n</span> <span class="o">=</span> <span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">,</span> <span class="mi">0</span>
+    <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">cases</span><span class="p">:</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">c</span><span class="p">[</span><span class="s2">"relevant_docs"</span><span class="p">]:</span>                    <span class="c1"># 應拒答的 case 沒有正確文件，不計入</span>
+            <span class="k">continue</span>
+        <span class="n">n</span> <span class="o">+=</span> <span class="mi">1</span>
+        <span class="c1"># ranked：檢索返回的前 k 份文件的 ID，排名最高的在最前</span>
+        <span class="n">ranked</span> <span class="o">=</span> <span class="nf">retrieve</span><span class="p">(</span><span class="n">c</span><span class="p">[</span><span class="s2">"question"</span><span class="p">],</span> <span class="n">c</span><span class="p">[</span><span class="s2">"region"</span><span class="p">],</span> <span class="n">k</span><span class="p">)</span>
+        <span class="c1"># found：所需文件之中，出現在 top-k 的份數（&amp; 是兩個 set 的交集）</span>
+        <span class="n">found</span> <span class="o">=</span> <span class="nf">len</span><span class="p">(</span><span class="nf">set</span><span class="p">(</span><span class="n">c</span><span class="p">[</span><span class="s2">"relevant_docs"</span><span class="p">])</span> <span class="o">&amp;</span> <span class="nf">set</span><span class="p">(</span><span class="n">ranked</span><span class="p">))</span>
+        <span class="n">recall_sum</span> <span class="o">+=</span> <span class="n">found</span> <span class="o">/</span> <span class="nf">len</span><span class="p">(</span><span class="n">c</span><span class="p">[</span><span class="s2">"relevant_docs"</span><span class="p">])</span>  <span class="c1"># 這個 case 的 recall：找到 ÷ 所需</span>
+        <span class="c1"># ranks：正確文件在結果中的名次（由 1 開始）</span>
+        <span class="n">ranks</span> <span class="o">=</span> <span class="p">[</span><span class="n">i</span> <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">d</span> <span class="ow">in</span> <span class="nf">enumerate</span><span class="p">(</span><span class="n">ranked</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span> <span class="k">if</span> <span class="n">d</span> <span class="ow">in</span> <span class="n">c</span><span class="p">[</span><span class="s2">"relevant_docs"</span><span class="p">]]</span>
+        <span class="k">if</span> <span class="n">ranks</span><span class="p">:</span>
+            <span class="n">rr</span> <span class="o">+=</span> <span class="mi">1</span> <span class="o">/</span> <span class="n">ranks</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>                        <span class="c1"># 第一個正確結果的排名倒數</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"recall@k"</span><span class="p">:</span> <span class="n">recall_sum</span> <span class="o">/</span> <span class="n">n</span><span class="p">,</span> <span class="s2">"mrr"</span><span class="p">:</span> <span class="n">rr</span> <span class="o">/</span> <span class="n">n</span><span class="p">,</span> <span class="s2">"n"</span><span class="p">:</span> <span class="n">n</span><span class="p">}</span>
+</code></pre></div>
+<p><strong>手算核對</strong>：假設檢索系統對上面五行 golden set 返回以下結果（k = 5）。</p>
+<table>
+<thead>
+<tr>
+<th>Case</th>
+<th>所需文件</th>
+<th>檢索結果</th>
+<th>這個 case 的 recall</th>
+<th>第一份正確文件的名次倒數</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>d-01</td>
+<td>uk-leave-policy</td>
+<td>排在第 1 名</td>
+<td>1/1</td>
+<td>1</td>
+</tr>
+<tr>
+<td>m-01</td>
+<td>uk-family-leave、uk-benefits</td>
+<td>只找到 uk-benefits，排在第 2 名</td>
+<td>1/2（欠一份）</td>
+<td>1/2</td>
+</tr>
+<tr>
+<td>o-01</td>
+<td>hk-hybrid-policy-2026</td>
+<td>排在第 3 名（第 1 名是 2024 年的舊版）</td>
+<td>1/1</td>
+<td>1/3</td>
+</tr>
+<tr>
+<td>x-01</td>
+<td>hk-overtime-policy</td>
+<td>前 5 名之內沒有</td>
+<td>0/1</td>
+<td>0</td>
+</tr>
+<tr>
+<td>u-01</td>
+<td>沒有（應拒答）</td>
+<td>不計入</td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>計入的 case 有 4 個，所以 recall@k 是 (1 + 1/2 + 1 + 0) / 4 = 0.625；MRR 是 (1 + 1/2 + 1/3 + 0) / 4 ≈ 0.46。<code>retrieval_metrics</code> 對這批結果會返回 <code>{'recall@k': 0.625, 'mrr': 0.4583333333333333, 'n': 4}</code>。定義與 4.8 相同。留意 <code>m-01</code>：兩份所需文件只找到一份，所以只得 1/2；以 4.8 例子一的 hit rate@k 計算，它會算作命中。multi_doc 類的問題欠一份文件就無法完整回答，所以除了整體數字，亦應按類別查看 recall@k。</p>
+<div class="ex-block long"><p><strong>答案的評分</strong>：兩個 binary judge，以 structured output 取得結果。Schema 把理由放在結論之前，令 judge 先推理再判斷。</p>
+<pre class="long"><code class="hl language-python"><span class="kn">import</span><span class="w"> </span><span class="nn">anthropic</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">ValidationError</span>
+
+<span class="c1"># client：連接 Anthropic API 的 client，由環境變數 ANTHROPIC_API_KEY 讀取 API key</span>
+<span class="n">client</span> <span class="o">=</span> <span class="n">anthropic</span><span class="o">.</span><span class="nf">Anthropic</span><span class="p">()</span>
+
+<span class="c1"># Verdict：judge 輸出的結構</span>
+<span class="c1"># 欄位的次序就是模型生成的次序：先寫 reasoning，passed 便可以建基於這些理由</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Verdict</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">reasoning</span><span class="p">:</span> <span class="nb">str</span>     <span class="c1"># 先逐點寫理由</span>
+    <span class="n">passed</span><span class="p">:</span> <span class="nb">bool</span>       <span class="c1"># 再下結論</span>
+
+<span class="c1"># FAITHFUL、CORRECT：兩個 judge prompt，分別檢查「有否資料支持」和「答案是否正確」</span>
+<span class="c1"># 每個 prompt 只評一個維度；{context}、{answer}、{key_points} 是執行時填入的佔位符</span>
+<span class="c1"># FAITHFUL 的第二句針對 verbosity bias：不因回答詳盡而放寬</span>
+<span class="c1"># CORRECT 的第二句針對用字差異：意思相同就算包含，避免把正確答案判為錯誤</span>
+<span class="n">FAITHFUL</span> <span class="o">=</span> <span class="s2">"""判斷「回答」中的每一項事實陳述，是否都可以在「參考資料」中找到支持。</span>
+<span class="s2">只要有一項沒有支持，passed 就是 false。不要因為回答詳盡或語氣專業而放寬標準。</span>
+
+<span class="s2">&lt;參考資料&gt;</span><span class="si">{context}</span><span class="s2">&lt;/參考資料&gt;</span>
+<span class="s2">&lt;回答&gt;</span><span class="si">{answer}</span><span class="s2">&lt;/回答&gt;"""</span>
+
+<span class="n">CORRECT</span> <span class="o">=</span> <span class="s2">"""判斷「回答」是否包含全部「要點」，而且沒有與任何要點矛盾。</span>
+<span class="s2">用字不同但意思相同，視為包含。</span>
+
+<span class="s2">&lt;要點&gt;</span><span class="si">{key_points}</span><span class="s2">&lt;/要點&gt;</span>
+<span class="s2">&lt;回答&gt;</span><span class="si">{answer}</span><span class="s2">&lt;/回答&gt;"""</span>
+
+<span class="c1"># judge：以指定的 prompt 執行一次評審</span>
+<span class="c1">#   prompt：已填入內容的 judge prompt</span>
+<span class="c1">#   返回值：True 是 PASS、False 是 FAIL、None 是無法解析（另行點算，見 4.7）</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">judge</span><span class="p">(</span><span class="n">prompt</span><span class="p">):</span>
+    <span class="c1"># r：API 回應；r.parsed_output 是已按 Verdict 驗證的 object</span>
+    <span class="c1"># output_format=Verdict：要求模型按 Verdict 的結構輸出，無須自行解析文字</span>
+    <span class="c1"># max_tokens=16000：thinking 亦計入 max_tokens（見 2.11），上限太低會在結論前截斷</span>
+    <span class="c1"># effort="low"：每次只判斷一個維度，無須深入思考，可節省成本和時間</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">r</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">messages</span><span class="o">.</span><span class="nf">parse</span><span class="p">(</span>
+            <span class="n">model</span><span class="o">=</span><span class="s2">"claude-sonnet-5-5"</span><span class="p">,</span> <span class="n">max_tokens</span><span class="o">=</span><span class="mi">16000</span><span class="p">,</span>
+            <span class="n">output_config</span><span class="o">=</span><span class="p">{</span><span class="s2">"effort"</span><span class="p">:</span> <span class="s2">"low"</span><span class="p">},</span>
+            <span class="n">messages</span><span class="o">=</span><span class="p">[{</span><span class="s2">"role"</span><span class="p">:</span> <span class="s2">"user"</span><span class="p">,</span> <span class="s2">"content"</span><span class="p">:</span> <span class="n">prompt</span><span class="p">}],</span>
+            <span class="n">output_format</span><span class="o">=</span><span class="n">Verdict</span><span class="p">,</span>
+        <span class="p">)</span>
+    <span class="k">except</span> <span class="n">ValidationError</span><span class="p">:</span>          <span class="c1"># 輸出不是完整的 JSON，例如在中途被截斷</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="c1"># 輸出被截斷（max_tokens）或 judge 拒絕評分（refusal）時沒有可信的結論：</span>
+    <span class="c1"># 返回 None，不當作 FAIL，留待人手檢視</span>
+    <span class="k">if</span> <span class="n">r</span><span class="o">.</span><span class="n">stop_reason</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"max_tokens"</span><span class="p">,</span> <span class="s2">"refusal"</span><span class="p">)</span> <span class="ow">or</span> <span class="n">r</span><span class="o">.</span><span class="n">parsed_output</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="k">return</span> <span class="n">r</span><span class="o">.</span><span class="n">parsed_output</span><span class="o">.</span><span class="n">passed</span>
+</code></pre></div>
+<p><code>judge</code> 每被呼叫一次，就經網絡發出一次 LLM API call。下一段的 <code>evaluate</code> 把三樣東西連接起來：golden set 的每一行、你的 RAG 系統，以及上面兩個 judge。它對 <code>rag</code> 的要求只有一項：返回一個 dict，內有答案的文字（<code>answer</code>）、交給模型的 retrieved 資料（<code>context</code>），以及系統有沒有拒答（<code>refused</code>）。</p>
+<pre class="long"><code class="hl language-python"><span class="c1"># evaluate：對每個 case 執行 RAG 系統並評分</span>
+<span class="c1">#   cases：測試 case；rag：要評估的系統；返回值：每個 case 一行結果</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">evaluate</span><span class="p">(</span><span class="n">cases</span><span class="p">,</span> <span class="n">rag</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""rag(question, region) 返回 {"answer": str, "context": str, "refused": bool}"""</span>
+    <span class="c1"># rows：所有 case 的評分記錄</span>
+    <span class="n">rows</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">cases</span><span class="p">:</span>
+        <span class="c1"># out：RAG 系統對這個問題的輸出（此處有一次檢索和一次 LLM 生成）</span>
+        <span class="n">out</span> <span class="o">=</span> <span class="nf">rag</span><span class="p">(</span><span class="n">c</span><span class="p">[</span><span class="s2">"question"</span><span class="p">],</span> <span class="n">c</span><span class="p">[</span><span class="s2">"region"</span><span class="p">])</span>
+        <span class="c1"># row：這個 case 的評分記錄</span>
+        <span class="n">row</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"id"</span><span class="p">:</span> <span class="n">c</span><span class="p">[</span><span class="s2">"id"</span><span class="p">],</span> <span class="s2">"category"</span><span class="p">:</span> <span class="n">c</span><span class="p">[</span><span class="s2">"category"</span><span class="p">]}</span>
+        <span class="k">if</span> <span class="n">c</span><span class="p">[</span><span class="s2">"expected"</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"refuse"</span><span class="p">:</span>
+            <span class="n">row</span><span class="p">[</span><span class="s2">"passed"</span><span class="p">]</span> <span class="o">=</span> <span class="n">out</span><span class="p">[</span><span class="s2">"refused"</span><span class="p">]</span>            <span class="c1"># 規則可以檢查，無須 judge</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="c1"># 兩個 judge 各自獨立評分，結果分開保存，之後可以分開統計</span>
+            <span class="n">row</span><span class="p">[</span><span class="s2">"faithful"</span><span class="p">]</span> <span class="o">=</span> <span class="nf">judge</span><span class="p">(</span><span class="n">FAITHFUL</span><span class="o">.</span><span class="nf">format</span><span class="p">(</span><span class="n">context</span><span class="o">=</span><span class="n">out</span><span class="p">[</span><span class="s2">"context"</span><span class="p">],</span>
+                                                    <span class="n">answer</span><span class="o">=</span><span class="n">out</span><span class="p">[</span><span class="s2">"answer"</span><span class="p">]))</span>
+            <span class="c1"># "；".join(...)：把要點 list 合併成一段文字，填入 prompt</span>
+            <span class="n">row</span><span class="p">[</span><span class="s2">"correct"</span><span class="p">]</span> <span class="o">=</span> <span class="nf">judge</span><span class="p">(</span><span class="n">CORRECT</span><span class="o">.</span><span class="nf">format</span><span class="p">(</span><span class="n">key_points</span><span class="o">=</span><span class="s2">"；"</span><span class="o">.</span><span class="nf">join</span><span class="p">(</span><span class="n">c</span><span class="p">[</span><span class="s2">"key_points"</span><span class="p">]),</span>
+                                                  <span class="n">answer</span><span class="o">=</span><span class="n">out</span><span class="p">[</span><span class="s2">"answer"</span><span class="p">]))</span>
+            <span class="c1"># 應該回答的 case：沒有拒答、有根據、內容正確，三者齊備才算通過</span>
+            <span class="k">if</span> <span class="n">out</span><span class="p">[</span><span class="s2">"refused"</span><span class="p">]:</span>
+                <span class="n">row</span><span class="p">[</span><span class="s2">"passed"</span><span class="p">]</span> <span class="o">=</span> <span class="kc">False</span>                 <span class="c1"># 應該回答卻拒答</span>
+            <span class="k">elif</span> <span class="kc">None</span> <span class="ow">in</span> <span class="p">(</span><span class="n">row</span><span class="p">[</span><span class="s2">"faithful"</span><span class="p">],</span> <span class="n">row</span><span class="p">[</span><span class="s2">"correct"</span><span class="p">]):</span>
+                <span class="n">row</span><span class="p">[</span><span class="s2">"passed"</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>                  <span class="c1"># judge 無法解析：另行點算</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">row</span><span class="p">[</span><span class="s2">"passed"</span><span class="p">]</span> <span class="o">=</span> <span class="n">row</span><span class="p">[</span><span class="s2">"faithful"</span><span class="p">]</span> <span class="ow">and</span> <span class="n">row</span><span class="p">[</span><span class="s2">"correct"</span><span class="p">]</span>
+        <span class="n">rows</span><span class="o">.</span><span class="nf">append</span><span class="p">(</span><span class="n">row</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">rows</span>
+
+<span class="c1"># rate：計算 rows 中某個欄位為 True 的比例</span>
+<span class="c1">#   key：要統計的欄位；category：只統計某一類 case（None 代表全部）</span>
+<span class="c1">#   返回值：0 至 1 之間的比例</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">rate</span><span class="p">(</span><span class="n">rows</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="s2">"passed"</span><span class="p">,</span> <span class="n">category</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+    <span class="c1"># vals：符合條件的布林值。沒有該欄位（例如應拒答的 case 沒有 faithful）</span>
+    <span class="c1"># 或值是 None（judge 無法解析）的 row 都不計入</span>
+    <span class="n">vals</span> <span class="o">=</span> <span class="p">[</span><span class="n">r</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">rows</span>
+            <span class="k">if</span> <span class="n">r</span><span class="o">.</span><span class="nf">get</span><span class="p">(</span><span class="n">key</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">category</span> <span class="ow">in</span> <span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="n">r</span><span class="p">[</span><span class="s2">"category"</span><span class="p">])]</span>
+    <span class="k">return</span> <span class="nf">sum</span><span class="p">(</span><span class="n">vals</span><span class="p">)</span> <span class="o">/</span> <span class="nf">len</span><span class="p">(</span><span class="n">vals</span><span class="p">)</span>
+</code></pre>
+<p><code>rate</code> 的三種用法對應結果表的三類數字：<code>rate(rows)</code> 是整體通過率；<code>rate(rows, "faithful")</code> 是 faithfulness 的通過率，分母只有 40 行，因為應拒答的 10 行沒有這個欄位；<code>rate(rows, category="multi_doc")</code> 是某一類問題的通過率。judge 無法解析的 row 不計入分母，亦不當作失敗，由 <code>evals/run.py</code> 另行點算（見下文）。50 行的 golden set 執行一次，<code>rag</code> 被呼叫 50 次，<code>judge</code> 被呼叫 80 次（40 行各兩次）。</p>
+<div class="ex-block"><p><strong>校準 judge</strong>：請熟悉政策的同事在不知道 judge 結果的情況下，為約 30 個回答標註 pass 或 fail，再計算一致程度。</p>
+<pre><code class="hl language-python"><span class="c1"># agreement：比較人手標註與 judge 的判斷，返回一致率和 Cohen's kappa</span>
+<span class="c1">#   human：人手標註，True 代表 pass；model：judge 對同一批回答的判斷</span>
+<span class="c1">#   返回值：dict，包括一致率 agreement 和 kappa</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">agreement</span><span class="p">(</span><span class="n">human</span><span class="p">,</span> <span class="n">model</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""human、model 是等長的 bool list"""</span>
+    <span class="c1"># n：case 的數目</span>
+    <span class="n">n</span> <span class="o">=</span> <span class="nf">len</span><span class="p">(</span><span class="n">human</span><span class="p">)</span>
+    <span class="n">po</span> <span class="o">=</span> <span class="nf">sum</span><span class="p">(</span><span class="n">h</span> <span class="o">==</span> <span class="n">m</span> <span class="k">for</span> <span class="n">h</span><span class="p">,</span> <span class="n">m</span> <span class="ow">in</span> <span class="nf">zip</span><span class="p">(</span><span class="n">human</span><span class="p">,</span> <span class="n">model</span><span class="p">))</span> <span class="o">/</span> <span class="n">n</span>       <span class="c1"># 觀察到的一致率</span>
+    <span class="c1"># ph、pm：人手和 judge 各自判為通過的比例</span>
+    <span class="n">ph</span><span class="p">,</span> <span class="n">pm</span> <span class="o">=</span> <span class="nf">sum</span><span class="p">(</span><span class="n">human</span><span class="p">)</span> <span class="o">/</span> <span class="n">n</span><span class="p">,</span> <span class="nf">sum</span><span class="p">(</span><span class="n">model</span><span class="p">)</span> <span class="o">/</span> <span class="n">n</span>
+    <span class="c1"># 兩者都判通過的機會是 ph * pm，都判不通過的機會是 (1 - ph) * (1 - pm)</span>
+    <span class="n">pe</span> <span class="o">=</span> <span class="n">ph</span> <span class="o">*</span> <span class="n">pm</span> <span class="o">+</span> <span class="p">(</span><span class="mi">1</span> <span class="o">-</span> <span class="n">ph</span><span class="p">)</span> <span class="o">*</span> <span class="p">(</span><span class="mi">1</span> <span class="o">-</span> <span class="n">pm</span><span class="p">)</span>                        <span class="c1"># 純粹巧合亦會出現的一致率</span>
+    <span class="c1"># kappa：扣除巧合後的一致程度；1 代表完全一致，0 代表與巧合相若</span>
+    <span class="c1"># pe 等於 1 時分母是 0（兩邊都把全部 case 判為同一個結果），直接返回 1.0</span>
+    <span class="n">kappa</span> <span class="o">=</span> <span class="p">(</span><span class="n">po</span> <span class="o">-</span> <span class="n">pe</span><span class="p">)</span> <span class="o">/</span> <span class="p">(</span><span class="mi">1</span> <span class="o">-</span> <span class="n">pe</span><span class="p">)</span> <span class="k">if</span> <span class="n">pe</span> <span class="o">&lt;</span> <span class="mi">1</span> <span class="k">else</span> <span class="mf">1.0</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"agreement"</span><span class="p">:</span> <span class="n">po</span><span class="p">,</span> <span class="s2">"kappa"</span><span class="p">:</span> <span class="n">kappa</span><span class="p">}</span>
+</code></pre></div>
+<p><strong>手算核對</strong>：30 個回答，人手判了 20 個 pass、10 個 fail；judge 在 20 個 pass 當中同意 18 個，在 10 個 fail 當中同意 8 個。一致率 po = (18 + 8) / 30 ≈ 0.87。人手判 pass 的比例 ph = 20/30；judge 判 pass 的共有 18 + 2 = 20 個，所以 pm 亦是 20/30。巧合的一致率 pe = (2/3 × 2/3) + (1/3 × 1/3) ≈ 0.56。Kappa = (0.87 − 0.56) / (1 − 0.56) ≈ 0.70。一致率是 87%，扣除巧合之後是 0.70，兩個數字都要報告。</p>
+<p>Kappa 扣除了巧合的成分，一般以 0.6 以上視為一致程度良好。30 行是很小的樣本，所以比數字更重要的是逐一閱讀 judge 與人類出現分歧的 case：多數會發現是評分標準含糊，修改 judge prompt 後再計算一次。</p>
+<p><strong>結果</strong>（以下為示範數字，並非實測結果，目的是說明如何閱讀結果）</p>
+<table>
+<thead>
+<tr>
+<th>指標</th>
+<th>Baseline</th>
+<th>加入 reranker</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Recall@5（有答案的 40 行的平均）</td>
+<td>0.70</td>
+<td>0.85</td>
+</tr>
+<tr>
+<td>MRR</td>
+<td>0.52</td>
+<td>0.71</td>
+</tr>
+<tr>
+<td>Faithfulness（40 行）</td>
+<td>35/40（88%）</td>
+<td>36/40（90%）</td>
+</tr>
+<tr>
+<td>Correctness（40 行）</td>
+<td>26/40（65%）</td>
+<td>31/40（78%）</td>
+</tr>
+<tr>
+<td>正確拒答（10 行）</td>
+<td>8/10</td>
+<td>8/10</td>
+</tr>
+<tr>
+<td><strong>整體通過率（50 行）</strong></td>
+<td><strong>32/50（64%）</strong></td>
+<td><strong>37/50（74%）</strong></td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>類別（各 10 行，通過數目）</th>
+<th>Baseline</th>
+<th>加入 reranker</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>direct</td>
+<td>9</td>
+<td>9</td>
+</tr>
+<tr>
+<td>multi_doc</td>
+<td>5</td>
+<td>8</td>
+</tr>
+<tr>
+<td>outdated</td>
+<td>4</td>
+<td>4</td>
+</tr>
+<tr>
+<td>mixed</td>
+<td>6</td>
+<td>8</td>
+</tr>
+<tr>
+<td>unanswerable</td>
+<td>8</td>
+<td>8</td>
+</tr>
+</tbody>
+</table>
+<p>閱讀這類結果的方法：</p>
+<ol>
+<li><strong>先看類別，再看總分</strong>。改善集中在 multi_doc 和 mixed，即 retrieval 原本是這兩類問題的瓶頸，reranker 把正確文件排到較前的位置。</li>
+<li><strong>留意沒有改變的類別</strong>。outdated 仍然只有 4/10：reranker 無法分辨新舊版本的文件。下一個實驗應該是按生效日期過濾，或者把已被取代的文件移出 index。</li>
+<li><strong>拒答是另一個問題</strong>。正確拒答率沒有變化，因為它取決於 prompt 和拒答邏輯，與 retrieval 排序無關，應該另行處理。</li>
+<li><strong>不要過度解讀總分</strong>。整體上升 10 個百分點，只相當於 5 個 case，而每個數字本身的 95% 置信區間大約是正負 12 至 13 個百分點。兩個版本使用同一批 case，所以應該逐個比較：有多少個由失敗變成通過、有多少個由通過變成失敗，並閱讀這些 case。若決定取決於較小的差距，就要先擴大 golden set。</li>
+</ol>
+<p><strong>配對比較是否顯著</strong>：兩個版本執行同一批 case 時，只有結果不同的 case 提供比較的資訊。McNemar test 檢驗的正是這一點：若兩個版本其實一樣好，每個結果不同的 case 偏向任何一方的機會各半，於是可以計算出現眼前這種差距的機會（p-value）。以下以標準 library 計算精確版本：</p>
+<pre><code class="hl language-python"><span class="kn">from</span><span class="w"> </span><span class="nn">math</span><span class="w"> </span><span class="kn">import</span> <span class="n">comb</span>
+
+<span class="c1"># mcnemar_p：配對比較的 exact McNemar test（雙尾）</span>
+<span class="c1">#   b：舊版本失敗、新版本通過的 case 數；c：舊版本通過、新版本失敗的 case 數</span>
+<span class="c1">#   返回值：p-value，即兩個版本一樣好時，出現最少這麼懸殊結果的機會</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">mcnemar_p</span><span class="p">(</span><span class="n">b</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">c</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+    <span class="c1"># n：結果不同的 case 數；結果相同的 case 不影響這個檢驗</span>
+    <span class="n">n</span> <span class="o">=</span> <span class="n">b</span> <span class="o">+</span> <span class="n">c</span>
+    <span class="c1"># tail：b、c 之中較小的一方「不多於現時數目」的機會（二項分佈，機會各半）</span>
+    <span class="n">tail</span> <span class="o">=</span> <span class="nf">sum</span><span class="p">(</span><span class="nf">comb</span><span class="p">(</span><span class="n">n</span><span class="p">,</span> <span class="n">i</span><span class="p">)</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nf">range</span><span class="p">(</span><span class="nf">min</span><span class="p">(</span><span class="n">b</span><span class="p">,</span> <span class="n">c</span><span class="p">)</span> <span class="o">+</span> <span class="mi">1</span><span class="p">))</span> <span class="o">/</span> <span class="mi">2</span> <span class="o">**</span> <span class="n">n</span>
+    <span class="k">return</span> <span class="nf">min</span><span class="p">(</span><span class="mf">1.0</span><span class="p">,</span> <span class="mi">2</span> <span class="o">*</span> <span class="n">tail</span><span class="p">)</span>       <span class="c1"># 雙尾：兩個方向都計算</span>
+
+<span class="c1"># 假設加入 reranker 後，7 個 case 由失敗變成通過、2 個由通過變成失敗</span>
+<span class="c1"># （淨增 5 個，與上表的 32/50 → 37/50 一致）</span>
+<span class="nf">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"p = </span><span class="si">{</span><span class="nf">mcnemar_p</span><span class="p">(</span><span class="mi">7</span><span class="p">,</span><span class="w"> </span><span class="mi">2</span><span class="p">)</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>   <span class="c1"># p = 0.18</span>
+</code></pre>
+<p>p-value 約 0.18，遠高於一般採用的 0.05，代表淨增的 5 個 case 仍可能只是隨機波動，與上面第 4 點的判斷一致。另一個做法是 bootstrap：由 case 中重複地有放回抽樣，每次計算兩個版本分數的差距，再看差距的分佈有多少落在 0 以下。兩種方法都不能取代閱讀這 9 個結果不同的 case。</p>
+<div class="ex-block long"><p><strong>接入 CI</strong>：任何一項不達標，就以非零狀態碼結束，PR 不可 merge。</p>
+<pre class="long"><code class="hl language-python"><span class="c1"># evals/run.py</span>
+<span class="c1"># 此檔案使用上面各段的 load、retrieval_metrics、evaluate 和 rate；</span>
+<span class="c1"># retrieve 和 rag 是你自己的系統，由你的 app import</span>
+<span class="c1"># 用法：uv run python evals/run.py --set smoke --threshold 0.85（見 4.5）</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">argparse</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">sys</span>
+
+<span class="c1"># parser：讀取指令中的兩個參數</span>
+<span class="c1">#   --set：測試集的名稱，讀取 evals/&lt;名稱&gt;.jsonl，例如 golden 或 smoke</span>
+<span class="c1">#   --threshold：整體通過率的最低要求；沒有提供時是 0.70</span>
+<span class="n">parser</span> <span class="o">=</span> <span class="n">argparse</span><span class="o">.</span><span class="nf">ArgumentParser</span><span class="p">()</span>
+<span class="n">parser</span><span class="o">.</span><span class="nf">add_argument</span><span class="p">(</span><span class="s2">"--set"</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="s2">"golden"</span><span class="p">)</span>
+<span class="n">parser</span><span class="o">.</span><span class="nf">add_argument</span><span class="p">(</span><span class="s2">"--threshold"</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="nb">float</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="mf">0.70</span><span class="p">)</span>
+<span class="n">args</span> <span class="o">=</span> <span class="n">parser</span><span class="o">.</span><span class="nf">parse_args</span><span class="p">()</span>
+
+<span class="c1"># THRESHOLDS：各項指標的最低要求，低於門檻就令 CI 失敗</span>
+<span class="c1">#   recall@k 設在略低於現時分數（0.85）的水平，容許輕微波動</span>
+<span class="c1">#   passed 由 --threshold 提供；refusal：正確拒答率有獨立的門檻，不會被其他類別的高分掩蓋</span>
+<span class="n">THRESHOLDS</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"recall@k"</span><span class="p">:</span> <span class="mf">0.80</span><span class="p">,</span> <span class="s2">"passed"</span><span class="p">:</span> <span class="n">args</span><span class="o">.</span><span class="n">threshold</span><span class="p">,</span> <span class="s2">"refusal"</span><span class="p">:</span> <span class="mf">0.80</span><span class="p">}</span>
+
+<span class="c1"># cases：這次執行的測試集；regression：過往的 production 事故</span>
+<span class="n">cases</span> <span class="o">=</span> <span class="nf">load</span><span class="p">(</span><span class="sa">f</span><span class="s2">"evals/</span><span class="si">{</span><span class="n">args</span><span class="o">.</span><span class="n">set</span><span class="si">}</span><span class="s2">.jsonl"</span><span class="p">)</span>
+<span class="n">regression</span> <span class="o">=</span> <span class="nf">load</span><span class="p">(</span><span class="s2">"evals/regression.jsonl"</span><span class="p">)</span>
+<span class="c1"># ret：檢索指標；rows：每個 case 的生成評分</span>
+<span class="c1"># 先計算 retrieval（快、沒有 LLM 成本），再執行需要 LLM 的 evaluate</span>
+<span class="n">ret</span> <span class="o">=</span> <span class="nf">retrieval_metrics</span><span class="p">(</span><span class="n">cases</span><span class="p">,</span> <span class="n">retrieve</span><span class="p">)</span>
+<span class="n">rows</span> <span class="o">=</span> <span class="nf">evaluate</span><span class="p">(</span><span class="n">cases</span><span class="p">,</span> <span class="n">rag</span><span class="p">)</span>
+
+<span class="c1"># failures：未達標的項目；每一項分開檢查，令 log 可以列明是哪一項不達標</span>
+<span class="n">failures</span> <span class="o">=</span> <span class="p">[]</span>
+<span class="c1"># judge 無法解析的 case 不計入通過率，但必須另行點算並人手檢視（見 4.7）</span>
+<span class="n">unparsed</span> <span class="o">=</span> <span class="nf">sum</span><span class="p">(</span><span class="mi">1</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">rows</span> <span class="k">if</span> <span class="n">r</span><span class="p">[</span><span class="s2">"passed"</span><span class="p">]</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">)</span>
+<span class="k">if</span> <span class="n">unparsed</span><span class="p">:</span>
+    <span class="n">failures</span><span class="o">.</span><span class="nf">append</span><span class="p">(</span><span class="sa">f</span><span class="s2">"</span><span class="si">{</span><span class="n">unparsed</span><span class="si">}</span><span class="s2"> 個 case 的 judge 輸出無法解析"</span><span class="p">)</span>
+<span class="k">if</span> <span class="n">ret</span><span class="p">[</span><span class="s2">"recall@k"</span><span class="p">]</span> <span class="o">&lt;</span> <span class="n">THRESHOLDS</span><span class="p">[</span><span class="s2">"recall@k"</span><span class="p">]:</span>
+    <span class="n">failures</span><span class="o">.</span><span class="nf">append</span><span class="p">(</span><span class="sa">f</span><span class="s2">"recall@k：</span><span class="si">{</span><span class="n">ret</span><span class="p">[</span><span class="s1">'recall@k'</span><span class="p">]</span><span class="si">:</span><span class="s2">.0%</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="k">if</span> <span class="nf">rate</span><span class="p">(</span><span class="n">rows</span><span class="p">)</span> <span class="o">&lt;</span> <span class="n">THRESHOLDS</span><span class="p">[</span><span class="s2">"passed"</span><span class="p">]:</span>
+    <span class="n">failures</span><span class="o">.</span><span class="nf">append</span><span class="p">(</span><span class="sa">f</span><span class="s2">"整體通過率：</span><span class="si">{</span><span class="nf">rate</span><span class="p">(</span><span class="n">rows</span><span class="p">)</span><span class="si">:</span><span class="s2">.0%</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="c1"># 測試集內有應拒答的 case 才檢查拒答率；smoke set 未必包括這一類</span>
+<span class="k">if</span> <span class="nf">any</span><span class="p">(</span><span class="n">c</span><span class="p">[</span><span class="s2">"expected"</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"refuse"</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">cases</span><span class="p">):</span>
+    <span class="k">if</span> <span class="nf">rate</span><span class="p">(</span><span class="n">rows</span><span class="p">,</span> <span class="n">category</span><span class="o">=</span><span class="s2">"unanswerable"</span><span class="p">)</span> <span class="o">&lt;</span> <span class="n">THRESHOLDS</span><span class="p">[</span><span class="s2">"refusal"</span><span class="p">]:</span>
+        <span class="n">failures</span><span class="o">.</span><span class="nf">append</span><span class="p">(</span><span class="s2">"正確拒答率低於門檻"</span><span class="p">)</span>
+<span class="c1"># regression set 不設百分比門檻：all(...) 要求每一個 case 都通過</span>
+<span class="k">if</span> <span class="ow">not</span> <span class="nf">all</span><span class="p">(</span><span class="n">r</span><span class="p">[</span><span class="s2">"passed"</span><span class="p">]</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="nf">evaluate</span><span class="p">(</span><span class="n">regression</span><span class="p">,</span> <span class="n">rag</span><span class="p">)):</span>
+    <span class="n">failures</span><span class="o">.</span><span class="nf">append</span><span class="p">(</span><span class="s2">"regression set 有 case 失敗"</span><span class="p">)</span>   <span class="c1"># 必須全部通過</span>
+
+<span class="c1"># failures 是空的 list 時，or 會選用右邊的「全部達標」</span>
+<span class="nf">print</span><span class="p">(</span><span class="n">ret</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"整體通過率：</span><span class="si">{</span><span class="nf">rate</span><span class="p">(</span><span class="n">rows</span><span class="p">)</span><span class="si">:</span><span class="s2">.0%</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span> <span class="n">failures</span> <span class="ow">or</span> <span class="s2">"全部達標"</span><span class="p">)</span>
+<span class="c1"># exit code 不是 0 時，CI 會把這次 PR 標記為失敗</span>
+<span class="n">sys</span><span class="o">.</span><span class="nf">exit</span><span class="p">(</span><span class="mi">1</span> <span class="k">if</span> <span class="n">failures</span> <span class="k">else</span> <span class="mi">0</span><span class="p">)</span>
+</code></pre></div>
+<h3 id="walkthrough" class="sub walk"><span>逐步解說</span></h3>
+<p>以下按 <code>evals/run.py</code> 的執行次序，說明整套 eval 執行一次時發生的事。</p>
+<ol>
+<li><strong>讀取參數和測試集</strong>：<code>parser.parse_args()</code> 讀取指令中的參數；直接執行 <code>uv run python evals/run.py</code> 時，<code>--set</code> 是 <code>golden</code>，<code>--threshold</code> 是 0.70。<code>load</code> 把 <code>evals/golden.jsonl</code> 和 <code>evals/regression.jsonl</code> 逐行讀成 dict 的 list。<code>cases</code> 有 50 個 case，其中 40 個有答案，10 個應該拒答。4.5 的 CI 則以 <code>--set smoke --threshold 0.85</code> 執行較小的 smoke set，門檻亦較高。</li>
+<li><strong>量度 retrieval</strong>：<code>retrieval_metrics(cases, retrieve)</code> 略過 10 個應拒答的 case，對其餘 40 個各呼叫一次 <code>retrieve</code>。這一步會經網絡查詢 embedding API 和 vector database，但沒有 LLM 生成，所以需時很短。<code>ret</code> 是 <code>{"recall@k": ..., "mrr": ..., "n": 40}</code>。</li>
+<li><strong>量度答案</strong>：<code>evaluate(cases, rag)</code> 對 50 個 case 各呼叫一次 <code>rag</code>，即 50 次生成；40 個有答案的 case 再各呼叫兩次 <code>judge</code>，即 80 次 judge call。這是整個 script 最慢、成本最高的一步。<code>rows</code> 是 50 個 dict，每個記錄一個 case 的評分。</li>
+<li><strong>與門檻比較</strong>：先點算 judge 無法解析的 case：只要有一個，就加入 <code>failures</code>，因為未經人手檢視的結果不應令 PR 通過，但這些 case 不會被當作失敗而拉低通過率。其後三項檢查分別是 recall@k、整體通過率（門檻來自 <code>--threshold</code>）和正確拒答率（只在測試集有應拒答的 case 時檢查），不達標的項目被加入 <code>failures</code>。</li>
+<li><strong>Regression set</strong>：<code>evaluate(regression, rag)</code> 以同樣方法執行過往事故的 case，<code>all(...)</code> 要求全部通過；只要有一個失敗，就加入 <code>failures</code>。</li>
+<li><strong>你會看到什麼</strong>：以結果表內「加入 reranker」一欄的數字為例，terminal 會印出一行 <code>{'recall@k': 0.85, 'mrr': 0.71, 'n': 40} 整體通過率：74% 全部達標</code>（MRR 實際上會印出更多位小數），exit code 是 0。若是 baseline 一欄的數字，最後一部分會變成 <code>['recall@k：70%', '整體通過率：64%']</code>，exit code 是 1，CI 把這個 PR 標記為失敗。</li>
+<li><strong>讀懂失敗之後</strong>：CI 只說明不達標，沒有說明原因。下一步是把 <code>rows</code> 內 <code>passed</code> 為 <code>False</code> 的 case 列出，按類別分組，逐個閱讀，即「閱讀這類結果的方法」的四點；<code>passed</code> 為 <code>None</code> 的 case 則要先人手判斷，再找出 judge 無法解析的原因。</li>
+<li><strong>初學者常見的第一個錯誤</strong>：出現 <code>ZeroDivisionError: division by zero</code>。原因是 <code>rate</code> 篩選之後沒有任何 row，例如測試集內有應拒答的 case，但它們的 <code>category</code> 寫成了 <code>unanswerble</code>（拼寫錯誤），與 code 內的 <code>"unanswerable"</code> 不一致。先印出測試集內每一類的 case 數目，確認類別名稱。</li>
+</ol>
+<h3 id="interview-questions" class="sub qa"><span>面試問答</span></h3>
+<p><strong>問：你的 golden set 只有 50 行，這些結果有多可靠？</strong></p>
+<ul>
+<li><strong>簡答</strong>：足以發現大的差距和具體的失敗模式，但不足以分辨數個百分點的差別；我會同時報告數目和置信區間，並比較逐個 case 的變化。</li>
+<li><strong>深入</strong>：50 行、通過率七成左右時，95% 置信區間大約是正負 12 至 13 個百分點，所以只憑兩個總分相差數個百分點，並不能下結論。較有力的做法是配對比較：兩個版本執行同一批 case，點算由失敗變成通過和由通過變成失敗的數目，以 McNemar test 估計差距是否顯著，並逐個閱讀。同時按類別拆分，因為一項改動通常只影響某一類問題。若決定取決於較小的差距，就要增加 case 數量，或者每個 case 多次執行。小型 set 的主要價值，在於迫使團隊定義標準並且每天使用，數量可以其後逐步增加。</li>
+</ul>
+<p><strong>問：加入 reranker 後 recall 上升，但答案正確率沒有改善，你會如何解讀？</strong></p>
+<ul>
+<li><strong>簡答</strong>：這代表瓶頸已經不在 retrieval，或者新找到的文件未能被 generation 有效利用；下一步應檢視「資料已在 context 中但答案仍然錯誤」的 case。</li>
+<li><strong>深入</strong>：先篩選出正確文件已在 top-k、但 correctness 不通過的 case，逐個閱讀。常見原因包括：context 中同時存在新舊版本的文件，而模型採用了舊版；答案需要結合兩份文件，但 prompt 沒有引導模型這樣做；chunk 只包含部分答案；或者標準答案本身已經過時。亦要檢查 judge 有沒有誤判。確認原因後才決定下一個實驗，例如按生效日期過濾文件或修改 prompt，而且每次只改變一項，才能知道是哪一項帶來改善。</li>
+</ul>
+<h3 id="exercises" class="sub practice"><span>動手練習</span></h3>
+<ul>
+<li><strong>入門一</strong>：把例子的五行 golden set 存成 <code>evals/golden.jsonl</code>，再寫一個假的 <code>retrieve</code> 函數，按「手算核對」的表返回固定的文件 ID list，然後執行 <code>retrieval_metrics</code>。完成標準：程式輸出 <code>recall@k</code> 是 0.625、<code>mrr</code> 約為 0.458、<code>n</code> 是 4，與手算一致。</li>
+<li><strong>入門二</strong>：以 <code>agreement</code> 函數核對 kappa 的手算例子（30 個回答，人手 20 個 pass、10 個 fail，judge 同意其中 18 個 pass 和 8 個 fail）；再輸入一個永遠判 pass 的 judge。完成標準：第一組的一致率約為 0.87、kappa 約為 0.70；第二組的一致率約為 0.67 而 kappa 是 0，並能以一句解釋為何 kappa 是 0。</li>
+<li><strong>進階一</strong>：為你自己的 RAG 項目建立 30 至 50 行的 golden set，五類問題都要有，並以真實問題為主；接上真實的 <code>retrieve</code> 和 <code>rag</code>，取得第一份 baseline。完成標準：一個整體結果表和一個按類別拆分的表（格式與本節相同，每個數字都列明分子和分母），以及每個失敗 case 的一句原因。</li>
+<li><strong>進階二</strong>：校準 judge，並把 eval 接入 CI。先在不查看 judge 結果的情況下標註約 30 個回答，計算一致率和 kappa，逐一記錄出現分歧的 case 和你對 judge prompt 的修改；然後以 <code>evals/run.py</code> 接入 CI，門檻設在 baseline 之下。開兩個 PR：一個帶來改善，一個故意令某一類問題退步。完成標準：kappa 不低於 0.6；退步的 PR 被 CI 攔下；改善的 PR 附有配對比較，列明多少個 case 由失敗變成通過、多少個由通過變成失敗。</li>
+</ul>

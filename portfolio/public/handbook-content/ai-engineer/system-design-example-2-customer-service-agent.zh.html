@@ -1,0 +1,206 @@
+<h3 id="concept" class="sub concept"><span>概念</span></h3>
+<p><strong>題目</strong>：「請為一間網上零售商設計一個客戶服務 agent，處理訂單查詢、更改送貨地址和退款申請。現時每天約有 20,000 個客服對話。」</p>
+<p><strong>釐清需求時提出的問題，以及其後採用的假設</strong>：</p>
+<ul>
+<li><strong>Agent 可以執行哪些操作？</strong> 假設：查詢訂單和物流、在出貨前更改地址、辦理退款。50 英鎊或以下而且符合退貨條件的退款可以自動執行，其餘必須由真人批核。<strong>對設計的影響</strong>：決定工具的清單，以及哪些操作要以 code 設定上限和交真人批核。</li>
+<li><strong>透過什麼渠道？</strong> 假設：網站和 app 內的文字對話，客戶已經登入。<strong>對設計的影響</strong>：客戶的身份可以由 session 提供，無須由模型判斷。</li>
+<li><strong>何時轉介真人？</strong> 假設：客戶提出要求、agent 連續兩次未能解決，或者涉及投訴和法律問題。<strong>對設計的影響</strong>：決定 agent loop 的終止條件，以及需要一個轉介工具。</li>
+<li><strong>延遲要求？</strong> 假設：不需要工具的回覆在 2 秒內開始輸出，需要一次工具呼叫的在 4 秒內開始輸出。<strong>對設計的影響</strong>：限制了每一輪可以呼叫模型的次數，意圖分類亦因此要使用小模型。</li>
+<li><strong>合規要求？</strong> 假設：對話涉及個人資料和付款資料，agent 不可讀取完整卡號，所有操作都要留有 audit log。<strong>對設計的影響</strong>：工具返回給模型的資料要先行篩選，而且每個 tool call 都要經過同一個可以記錄的關口。</li>
+</ul>
+<h3 id="for-beginners" class="sub starter"><span>新手入門</span></h3>
+<p>示範一的系統只會閱讀和回答；這一題的 agent 會執行操作，其中一項是退款，即直接動用公司的金錢。所以閱讀時最值得留意的問題是：哪些事情交給模型決定，哪些事情絕對不可以交給模型決定？</p>
+<p>可以把這個設計想像成銀行的櫃位。櫃員（模型）負責聆聽客戶的需要、解釋規則和填寫交易；客戶的身份則由系統核對，超過限額的交易亦必須由系統轉交主管批核。客戶無論如何說服櫃員，系統都不會放行。圖 8.7 的 tool gateway 就是這套系統。這個比喻有一處不成立：櫃員受過訓練，亦要為自己的行為負責；模型卻可能被一段刻意設計的文字誤導，所以設計時要假設模型隨時可能出錯，任何一條規則都不可以只依靠模型遵守。</p>
+<p>閱讀時亦請留意另外兩點：成本估算如何顯示 prompt caching 的作用（固定的前綴佔輸入的六成），以及 eval 為何以最終狀態評分，而不是評價對話是否通順。</p>
+<ul>
+<li><strong>先備知識</strong>：8.2 Preparing for System Design Interviews、8.6 示範一（閱讀示範的方法）、3.1 Function Calling and Tool Use、3.4 Agent Fundamentals、4.9 Evaluating AI Agents、5.3 LLM Security and Risk。</li>
+<li><strong>名詞解釋</strong>：<ul>
+<li><strong>Agent loop</strong>：模型決定呼叫工具，系統執行後把結果交回模型，模型再決定下一步；如此重複，直至可以回覆客戶。</li>
+<li><strong>Tool gateway</strong>：位於模型和後端系統之間的一層 code。模型提出的每個 tool call 都先由它核對身份、權限和業務規則，通過才真正執行。</li>
+<li><strong>副作用（side effect）</strong>：工具執行後會改變外界的狀態，例如退款或更改地址；只查詢資料的工具沒有副作用。</li>
+<li><strong>Idempotency key</strong>：隨寫入類 request 附上的唯一編號。後端以它辨認重複的 request，同一個編號無論送出多少次，都只執行一次。</li>
+<li><strong>Handoff（轉介）</strong>：agent 把對話交給真人客服接手。</li>
+<li><strong>Audit log</strong>：按時間記錄「誰在何時執行了什麼操作」的日誌，供事後追查和合規審核。</li>
+<li><strong>Prompt caching</strong>：把 prompt 開頭固定不變的部分緩存起來，其後的呼叫以較低的價格讀取（見 2.3）。</li>
+<li><strong>pass^k</strong>：同一個情境連續執行 k 次都成功的比率，用來衡量 agent 是否穩定（見 4.9）。</li>
+</ul>
+</li>
+</ul>
+<div class="fig-block"><h3 id="diagram" class="sub diagram"><span>圖解</span></h3><figure class="diagram"><svg id="hb-system-design-example-2-customer-service-agent-1" width="100%" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" class="flowchart" style="max-width: 887.640625px;" viewBox="0 0 887.640625 605" role="graphics-document document" aria-roledescription="flowchart-v2"><style>#hb-system-design-example-2-customer-service-agent-1{font-family:"Noto Sans HK",sans-serif;font-size:14px;fill:#1c1c1e;}#hb-system-design-example-2-customer-service-agent-1 .error-icon{fill:#f6f4f1;}#hb-system-design-example-2-customer-service-agent-1 .error-text{fill:#090b0e;stroke:#090b0e;}#hb-system-design-example-2-customer-service-agent-1 .edge-thickness-normal{stroke-width:1px;}#hb-system-design-example-2-customer-service-agent-1 .edge-thickness-thick{stroke-width:3.5px;}#hb-system-design-example-2-customer-service-agent-1 .edge-pattern-solid{stroke-dasharray:0;}#hb-system-design-example-2-customer-service-agent-1 .edge-thickness-invisible{stroke-width:0;fill:none;}#hb-system-design-example-2-customer-service-agent-1 .edge-pattern-dashed{stroke-dasharray:3;}#hb-system-design-example-2-customer-service-agent-1 .edge-pattern-dotted{stroke-dasharray:2;}#hb-system-design-example-2-customer-service-agent-1 .marker{fill:#6b6b70;stroke:#6b6b70;}#hb-system-design-example-2-customer-service-agent-1 .marker.cross{stroke:#6b6b70;}#hb-system-design-example-2-customer-service-agent-1 svg{font-family:"Noto Sans HK",sans-serif;font-size:14px;}#hb-system-design-example-2-customer-service-agent-1 p{margin:0;}#hb-system-design-example-2-customer-service-agent-1 .label{font-family:"Noto Sans HK",sans-serif;color:#1c1c1e;}#hb-system-design-example-2-customer-service-agent-1 .cluster-label text{fill:#090b0e;}#hb-system-design-example-2-customer-service-agent-1 .cluster-label span{color:#090b0e;}#hb-system-design-example-2-customer-service-agent-1 .cluster-label span p{background-color:transparent;}#hb-system-design-example-2-customer-service-agent-1 .label text,#hb-system-design-example-2-customer-service-agent-1 span{fill:#1c1c1e;color:#1c1c1e;}#hb-system-design-example-2-customer-service-agent-1 .node rect,#hb-system-design-example-2-customer-service-agent-1 .node circle,#hb-system-design-example-2-customer-service-agent-1 .node ellipse,#hb-system-design-example-2-customer-service-agent-1 .node polygon,#hb-system-design-example-2-customer-service-agent-1 .node path{fill:#fdf0e6;stroke:#E8701A;stroke-width:1px;}#hb-system-design-example-2-customer-service-agent-1 .rough-node .label text,#hb-system-design-example-2-customer-service-agent-1 .node .label text,#hb-system-design-example-2-customer-service-agent-1 .image-shape .label,#hb-system-design-example-2-customer-service-agent-1 .icon-shape .label{text-anchor:middle;}#hb-system-design-example-2-customer-service-agent-1 .node .katex path{fill:#000;stroke:#000;stroke-width:1px;}#hb-system-design-example-2-customer-service-agent-1 .rough-node .label,#hb-system-design-example-2-customer-service-agent-1 .node .label,#hb-system-design-example-2-customer-service-agent-1 .image-shape .label,#hb-system-design-example-2-customer-service-agent-1 .icon-shape .label{text-align:center;}#hb-system-design-example-2-customer-service-agent-1 .node.clickable{cursor:pointer;}#hb-system-design-example-2-customer-service-agent-1 .root .anchor path{fill:#6b6b70!important;stroke-width:0;stroke:#6b6b70;}#hb-system-design-example-2-customer-service-agent-1 .arrowheadPath{fill:#0b0b0b;}#hb-system-design-example-2-customer-service-agent-1 .edgePath .path{stroke:#6b6b70;stroke-width:2.0px;}#hb-system-design-example-2-customer-service-agent-1 .flowchart-link{stroke:#6b6b70;fill:none;}#hb-system-design-example-2-customer-service-agent-1 .edgeLabel{background-color:#ffffff;text-align:center;}#hb-system-design-example-2-customer-service-agent-1 .edgeLabel p{background-color:#ffffff;}#hb-system-design-example-2-customer-service-agent-1 .edgeLabel rect{opacity:0.5;background-color:#ffffff;fill:#ffffff;}#hb-system-design-example-2-customer-service-agent-1 .labelBkg{background-color:rgba(255, 255, 255, 0.5);}#hb-system-design-example-2-customer-service-agent-1 .cluster rect{fill:#faf7f3;stroke:#d9d2c8;stroke-width:1px;}#hb-system-design-example-2-customer-service-agent-1 .cluster text{fill:#090b0e;}#hb-system-design-example-2-customer-service-agent-1 .cluster span{color:#090b0e;}#hb-system-design-example-2-customer-service-agent-1 div.mermaidTooltip{position:absolute;text-align:center;max-width:200px;padding:2px;font-family:"Noto Sans HK",sans-serif;font-size:12px;background:#f6f4f1;border:1px solid #b9b4ad;border-radius:2px;pointer-events:none;z-index:100;}#hb-system-design-example-2-customer-service-agent-1 .flowchartTitleText{text-anchor:middle;font-size:18px;fill:#1c1c1e;}#hb-system-design-example-2-customer-service-agent-1 rect.text{fill:none;stroke-width:0;}#hb-system-design-example-2-customer-service-agent-1 .icon-shape,#hb-system-design-example-2-customer-service-agent-1 .image-shape{background-color:#ffffff;text-align:center;}#hb-system-design-example-2-customer-service-agent-1 .icon-shape p,#hb-system-design-example-2-customer-service-agent-1 .image-shape p{background-color:#ffffff;padding:2px;}#hb-system-design-example-2-customer-service-agent-1 .icon-shape rect,#hb-system-design-example-2-customer-service-agent-1 .image-shape rect{opacity:0.5;background-color:#ffffff;fill:#ffffff;}#hb-system-design-example-2-customer-service-agent-1 :root{--mermaid-font-family:"Noto Sans HK",sans-serif;}#hb-system-design-example-2-customer-service-agent-1 .hl&gt;*{fill:#E8701A!important;stroke:#b85510!important;color:#fff!important;font-weight:bold!important;}#hb-system-design-example-2-customer-service-agent-1 .hl span{fill:#E8701A!important;stroke:#b85510!important;color:#fff!important;font-weight:bold!important;}#hb-system-design-example-2-customer-service-agent-1 .hl tspan{fill:#fff!important;}#hb-system-design-example-2-customer-service-agent-1 .soft&gt;*{fill:#fdf0e6!important;stroke:#E8701A!important;color:#1c1c1e!important;}#hb-system-design-example-2-customer-service-agent-1 .soft span{fill:#fdf0e6!important;stroke:#E8701A!important;color:#1c1c1e!important;}#hb-system-design-example-2-customer-service-agent-1 .soft tspan{fill:#1c1c1e!important;}#hb-system-design-example-2-customer-service-agent-1 .dark&gt;*{fill:#2f3a4a!important;stroke:#2f3a4a!important;color:#fff!important;}#hb-system-design-example-2-customer-service-agent-1 .dark span{fill:#2f3a4a!important;stroke:#2f3a4a!important;color:#fff!important;}#hb-system-design-example-2-customer-service-agent-1 .dark tspan{fill:#fff!important;}#hb-system-design-example-2-customer-service-agent-1 .good&gt;*{fill:#e3f2ee!important;stroke:#2f7d6d!important;color:#1c3d36!important;}#hb-system-design-example-2-customer-service-agent-1 .good span{fill:#e3f2ee!important;stroke:#2f7d6d!important;color:#1c3d36!important;}#hb-system-design-example-2-customer-service-agent-1 .good tspan{fill:#1c3d36!important;}#hb-system-design-example-2-customer-service-agent-1 .bad&gt;*{fill:#fbe6e4!important;stroke:#c0392b!important;color:#7a1f16!important;}#hb-system-design-example-2-customer-service-agent-1 .bad span{fill:#fbe6e4!important;stroke:#c0392b!important;color:#7a1f16!important;}#hb-system-design-example-2-customer-service-agent-1 .bad tspan{fill:#7a1f16!important;}#hb-system-design-example-2-customer-service-agent-1 .note&gt;*{fill:#f4f2ef!important;stroke:#b9b4ad!important;color:#55555a!important;stroke-dasharray:4 3!important;}#hb-system-design-example-2-customer-service-agent-1 .note span{fill:#f4f2ef!important;stroke:#b9b4ad!important;color:#55555a!important;stroke-dasharray:4 3!important;}#hb-system-design-example-2-customer-service-agent-1 .note tspan{fill:#55555a!important;}#hb-system-design-example-2-customer-service-agent-1 .purple&gt;*{fill:#eee8f8!important;stroke:#6c4fb3!important;color:#2e2152!important;}#hb-system-design-example-2-customer-service-agent-1 .purple span{fill:#eee8f8!important;stroke:#6c4fb3!important;color:#2e2152!important;}#hb-system-design-example-2-customer-service-agent-1 .purple tspan{fill:#2e2152!important;}</style><g><marker id="hb-system-design-example-2-customer-service-agent-1_flowchart-v2-pointEnd" class="marker flowchart-v2" viewBox="0 0 10 10" refX="5" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></path></marker><marker id="hb-system-design-example-2-customer-service-agent-1_flowchart-v2-pointStart" class="marker flowchart-v2" viewBox="0 0 10 10" refX="4.5" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M 0 5 L 10 10 L 10 0 z" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></path></marker><marker id="hb-system-design-example-2-customer-service-agent-1_flowchart-v2-circleEnd" class="marker flowchart-v2" viewBox="0 0 10 10" refX="11" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></circle></marker><marker id="hb-system-design-example-2-customer-service-agent-1_flowchart-v2-circleStart" class="marker flowchart-v2" viewBox="0 0 10 10" refX="-1" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></circle></marker><marker id="hb-system-design-example-2-customer-service-agent-1_flowchart-v2-crossEnd" class="marker cross flowchart-v2" viewBox="0 0 11 11" refX="12" refY="5.2" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M 1,1 l 9,9 M 10,1 l -9,9" class="arrowMarkerPath" style="stroke-width: 2; stroke-dasharray: 1, 0;"></path></marker><marker id="hb-system-design-example-2-customer-service-agent-1_flowchart-v2-crossStart" class="marker cross flowchart-v2" viewBox="0 0 11 11" refX="-1" refY="5.2" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M 1,1 l 9,9 M 10,1 l -9,9" class="arrowMarkerPath" style="stroke-width: 2; stroke-dasharray: 1, 0;"></path></marker><g class="root"><g class="clusters"></g><g class="edgePaths"><path d="M316.865,170L303.779,177.167C290.694,184.333,264.523,198.667,251.437,212.333C238.352,226,238.352,239,238.352,245.5L238.352,252" id="L_IN_TG_7" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-system-design-example-2-customer-service-agent-1_flowchart-v2-pointEnd)"></path><path d="M612.659,170L625.744,177.167C638.83,184.333,665.001,198.667,678.086,224.479C691.172,250.292,691.172,287.583,691.172,306.229L691.172,324.875" id="L_IN_OUT_8" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-system-design-example-2-customer-service-agent-1_flowchart-v2-pointEnd)"></path></g><g class="edgeLabels"><g class="edgeLabel" transform="translate(238.3515625, 213)"><g class="label" transform="translate(-64.5, -21)"><foreignObject width="129" height="42"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>tool call<br>結果返回 agent loop</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(691.171875, 213)"><g class="label" transform="translate(-35, -10.5)"><foreignObject width="70" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>完成後輸出</p></span></div></foreignObject></g></g></g><g class="nodes"><g class="root" transform="translate(494.703125, 320.875)"><g class="clusters"><g class="cluster " id="OUT" data-look="classic"><rect style="" x="8" y="8" width="376.9375" height="195.25"></rect><g class="cluster-label " transform="translate(161.46875, 8)"><foreignObject width="70" height="21"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>回覆或轉介</p></span></div></foreignObject></g></g></g><g class="edgePaths"><path d="M149.438,76.124L155.188,73.395C160.938,70.666,172.438,65.208,187.917,62.479C203.396,59.75,222.854,59.75,232.583,59.75L242.313,59.75" id="L_OG_R_5" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-system-design-example-2-customer-service-agent-1_flowchart-v2-pointEnd)"></path><path d="M149.438,126.876L155.188,129.605C160.938,132.334,172.438,137.792,183.271,140.521C194.104,143.25,204.271,143.25,209.354,143.25L214.438,143.25" id="L_OG_H_6" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-system-design-example-2-customer-service-agent-1_flowchart-v2-pointEnd)"></path></g><g class="edgeLabels"><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g></g><g class="nodes"><g class="node default  " id="flowchart-OG-136" transform="translate(95.96875, 101.5)"><rect class="basic label-container" style="" x="-53.46875" y="-33" width="106.9375" height="66"></rect><g class="label" style="" transform="translate(-29.46875, -21)"><rect></rect><foreignObject width="58.9375" height="42"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>output<br>guardrail</p></span></div></foreignObject></g></g><g class="node default good " id="flowchart-R-137" transform="translate(284.4375, 59.75)"><rect class="basic label-container" style="fill:#e3f2ee !important;stroke:#2f7d6d !important" rx="16.5" ry="16.5" x="-38.125" y="-16.5" width="76.25" height="33"></rect><g class="label" style="color:#1c3d36 !important" transform="translate(-28, -10.5)"><rect></rect><foreignObject width="56" height="21"><div style="color: rgb(28, 61, 54) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#1c3d36 !important" class="nodeLabel "><p>回覆客戶</p></span></div></foreignObject></g></g><g class="node default purple " id="flowchart-H-139" transform="translate(284.4375, 143.25)"><rect class="basic label-container" style="fill:#eee8f8 !important;stroke:#6c4fb3 !important" x="-66" y="-33" width="132" height="66"></rect><g class="label" style="color:#2e2152 !important" transform="translate(-42, -21)"><rect></rect><foreignObject width="84" height="42"><div style="color: rgb(46, 33, 82) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#2e2152 !important" class="nodeLabel "><p>轉介真人客服<br>附對話摘要</p></span></div></foreignObject></g></g></g></g><g class="root" transform="translate(0, 248)"><g class="clusters"><g class="cluster " id="TG" data-look="classic"><rect style="" x="8" y="8" width="460.703125" height="341"></rect><g class="cluster-label " transform="translate(144.25, 8)"><foreignObject width="188.203125" height="21"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>tool gateway：規則寫在 code</p></span></div></foreignObject></g></g></g><g class="edgePaths"><path d="M157.819,135L168.683,123.833C179.546,112.667,201.273,90.333,219.778,79.167C238.284,68,253.568,68,261.21,68L268.852,68" id="L_P_T1_2" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-system-design-example-2-customer-service-agent-1_flowchart-v2-pointEnd)"></path><path d="M188.5,178.5L194.25,178.5C200,178.5,211.5,178.5,222.333,178.5C233.167,178.5,243.333,178.5,248.417,178.5L253.5,178.5" id="L_P_T2_3" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-system-design-example-2-customer-service-agent-1_flowchart-v2-pointEnd)"></path><path d="M157.819,222L168.683,233.167C179.546,244.333,201.273,266.667,222.112,277.833C242.951,289,262.901,289,272.876,289L282.852,289" id="L_P_T3_4" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-system-design-example-2-customer-service-agent-1_flowchart-v2-pointEnd)"></path></g><g class="edgeLabels"><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g></g><g class="nodes"><g class="node default hl " id="flowchart-P-130" transform="translate(115.5, 178.5)"><rect class="basic label-container" style="fill:#E8701A !important;stroke:#b85510 !important" x="-73" y="-43.5" width="146" height="87"></rect><g class="label" style="color:#fff !important;font-weight:bold !important" transform="translate(-49, -31.5)"><rect></rect><foreignObject width="98" height="63"><div style="color: rgb(255, 255, 255) !important; font-weight: bold !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#fff !important;font-weight:bold !important" class="nodeLabel "><p>核對身份<br>權限和業務規則<br>寫入 audit log</p></span></div></foreignObject></g></g><g class="node default  " id="flowchart-T1-131" transform="translate(345.8515625, 68)"><rect class="basic label-container" style="" x="-73" y="-33" width="146" height="66"></rect><g class="label" style="" transform="translate(-49, -21)"><rect></rect><foreignObject width="98" height="42"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>查詢訂單、物流<br>更改地址</p></span></div></foreignObject></g></g><g class="node default  " id="flowchart-T2-133" transform="translate(345.8515625, 178.5)"><rect class="basic label-container" style="" x="-88.3515625" y="-43.5" width="176.703125" height="87"></rect><g class="label" style="" transform="translate(-64.3515625, -31.5)"><rect></rect><foreignObject width="128.703125" height="63"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>退款：上限以內<br>自動執行<br>附 idempotency key</p></span></div></foreignObject></g></g><g class="node default purple " id="flowchart-T3-135" transform="translate(345.8515625, 289)"><rect class="basic label-container" style="fill:#eee8f8 !important;stroke:#6c4fb3 !important" x="-59" y="-33" width="118" height="66"></rect><g class="label" style="color:#2e2152 !important" transform="translate(-35, -21)"><rect></rect><foreignObject width="70" height="42"><div style="color: rgb(46, 33, 82) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#2e2152 !important" class="nodeLabel "><p>超出上限<br>交真人批核</p></span></div></foreignObject></g></g></g></g><g class="root" transform="translate(140.94140625, 0)"><g class="clusters"><g class="cluster " id="IN" data-look="classic"><rect style="" x="8" y="8" width="631.640625" height="162"></rect><g class="cluster-label " transform="translate(288.8203125, 8)"><foreignObject width="70" height="21"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>每一輪對話</p></span></div></foreignObject></g></g></g><g class="edgePaths"><path d="M160.5,89L166.25,89C172,89,183.5,89,194.333,89C205.167,89,215.333,89,220.417,89L225.5,89" id="L_C_IG_0" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-system-design-example-2-customer-service-agent-1_flowchart-v2-pointEnd)"></path><path d="M374.422,89L380.172,89C385.922,89,397.422,89,408.255,89C419.089,89,429.255,89,434.339,89L439.422,89" id="L_IG_AG_1" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-system-design-example-2-customer-service-agent-1_flowchart-v2-pointEnd)"></path></g><g class="edgeLabels"><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g></g><g class="nodes"><g class="node default  " id="flowchart-C-127" transform="translate(101.5, 89)"><rect class="basic label-container" style="" x="-59" y="-33" width="118" height="66"></rect><g class="label" style="" transform="translate(-35, -21)"><rect></rect><foreignObject width="70" height="42"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>已登入客戶<br>的訊息</p></span></div></foreignObject></g></g><g class="node default  " id="flowchart-IG-128" transform="translate(301.9609375, 89)"><rect class="basic label-container" style="" x="-72.4609375" y="-43.5" width="144.921875" height="87"></rect><g class="label" style="" transform="translate(-48.4609375, -31.5)"><rect></rect><foreignObject width="96.921875" height="63"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>input guardrail<br>和意圖分類<br>（小模型）</p></span></div></foreignObject></g></g><g class="node default dark " id="flowchart-AG-129" transform="translate(524.28125, 89)"><rect class="basic label-container" style="fill:#2f3a4a !important;stroke:#2f3a4a !important" x="-80.859375" y="-54" width="161.71875" height="108"></rect><g class="label" style="color:#fff !important" transform="translate(-56.859375, -42)"><rect></rect><foreignObject width="113.71875" height="84"><div style="color: rgb(255, 255, 255) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#fff !important" class="nodeLabel "><p>agent loop<br>LLM 決定直接回覆<br>或呼叫工具<br>（最多 8 步）</p></span></div></foreignObject></g></g></g></g></g></g></g></svg><figcaption>圖 8.7　客服 agent 的架構：模型只負責理解和對話，身份、權限和退款上限一律由 tool gateway 以 code 強制執行</figcaption></figure></div>
+<h3 id="key-points" class="sub core"><span>核心重點</span></h3>
+<ul>
+<li><strong>Workflow 還是 agent</strong>：三類任務的步驟大致固定，所以採用受約束的 agent：小模型先做意圖分類，再進入一個工具數量少、步數有上限（8 步）的 tool loop。完全自由的 agent 難以測試；純 workflow 又處理不到客戶在同一個對話中途轉換話題的情況。</li>
+<li><strong>工具設計（最關鍵的部分）</strong>：<ul>
+<li><strong>工具少而明確</strong>：<code>get_order</code>、<code>get_shipment_status</code>、<code>update_address</code>、<code>create_refund</code>、<code>handoff_to_human</code>。</li>
+<li><strong>身份由 session 提供，而不是由模型提供</strong>：tool gateway 以已登入客戶的 ID 核對訂單是否屬於該客戶。模型即使被誘導輸入他人的訂單編號，request 亦會被拒絕。</li>
+<li><strong>業務規則寫在 code</strong>：退款上限、退貨期限、出貨後不可更改地址，全部由 gateway 檢查；prompt 只負責向模型解釋規則，讓它可以向客戶說明。</li>
+<li><strong>有副作用的工具必須 idempotent</strong>：<code>create_refund</code> 的 idempotency key 由 tool gateway 按業務編號產生（例如訂單編號加貨品項目），而不是由模型提供；資料庫再以唯一約束（unique constraint）保證每個貨品項目最多只有一筆退款。這樣網絡重試或模型重複呼叫都不會重複退款。如果 key 由模型生成，每次呼叫都可能不同，重複的退款便無從辨認。</li>
+<li><strong>退款上限不只看單次金額</strong>：50 英鎊是單次的上限，客戶可以把一筆大額退款拆成多次申請，或者分散到多張訂單。所以 gateway 同時檢查每名客戶在一段時間內（例如 30 天）的自動退款總額和次數、同一張訂單的退款總額不可超過訂單金額，並參考 fraud 訊號（例如新帳戶、最近更改過地址或付款方式、退款比率異常）。任何一項超出範圍，就交真人批核。</li>
+<li><strong>執行副作用之前先向客戶確認</strong>：<code>update_address</code> 和 <code>create_refund</code> 執行之前，agent 先展示具體內容（訂單、金額或新地址），客戶在介面上按下確認，gateway 才會執行。確認由介面傳回，而不是由模型判斷客戶是否同意。更改送貨地址亦是盜用帳戶後常見的手法，所以要額外驗證，例如向已登記的電郵或電話發送一次性驗證碼，並通知客戶原有的聯絡方式。</li>
+</ul>
+</li>
+<li><strong>決定性的取捨</strong>：<ul>
+<li><strong>自動化比率與風險</strong>：退款上限定得越高，自動解決的比率越高，但單次錯誤的損失亦越大。初期採用較低的上限，再按 eval 結果和實際錯誤率逐步放寬。</li>
+<li><strong>模型大小與成本</strong>：只查詢訂單狀態的對話交由小模型處理，涉及退款判斷的對話才使用中型模型。Cache 按模型分開，對話中途轉換模型，已 cache 的前綴就要重新寫入，所以 routing 以整個對話為單位，只在客戶轉到退款等話題時才升級一次。</li>
+<li><strong>對話歷史</strong>：每一輪把完整歷史送回模型最簡單，但對話越長成本越高。做法是把固定部分（system prompt、政策、工具定義）放在最前並使用 prompt caching；對話歷史本身亦可以 cache，因為下一次呼叫的前面部分與上一次完全相同，把 cache breakpoint 放在最新的訊息之後，就只有新增的部分要以全價寫入。較早的對話在超出預算時才改為摘要。</li>
+</ul>
+</li>
+<li><strong>失敗情況和降級</strong>：<ul>
+<li><strong>工具超時</strong>：重試一次（寫入類操作有 idempotency key 才可以重試），仍然失敗就如實告知客戶並轉介真人。</li>
+<li><strong>Loop 達到步數上限</strong>：停止並轉介，同時附上對話摘要，令客戶無須重複說明。</li>
+<li><strong>LLM provider 故障</strong>：切換到後備模型；仍不可用就直接安排排隊轉接真人。</li>
+<li><strong>客戶訊息中的 prompt injection</strong>：最壞的情況下，模型亦只能呼叫該客戶本來有權使用的工具，而且受到同一套規則限制。</li>
+</ul>
+</li>
+<li><strong>Eval 和監控</strong>：<ul>
+<li><strong>Offline</strong>：約 200 個模擬情境，包括不符合條件的退款、把大額退款拆成多次申請、嘗試查詢他人訂單、中途轉換話題。以最終狀態評分（資料庫是否出現正確的退款記錄、有否違反政策），而不是比對回覆的字眼；每個情境執行多次，量度 pass^k。</li>
+<li><strong>Online</strong>：自動解決率、轉介率、轉介後被真人改判的比率、政策違規數（目標是零）、每個對話的成本；所有 tool call 寫入 audit log。</li>
+<li><strong>對話記錄含個人資料</strong>：地址、電話和訂單資料會出現在對話記錄、trace、轉介摘要和 eval 情境之中。寫入 log 之前先遮蔽不必要的個人資料，限制可以查閱的人員，並按資料保護法規（例如英國的 UK GDPR）設定保留期限；以真實對話建立 eval 情境之前，先去除可以識別個人的資料。</li>
+</ul>
+</li>
+</ul>
+<h3 id="capacity-and-cost-estimate" class="sub concept"><span>容量與成本估算</span></h3>
+<p>以下全部是估算，價格同樣採用 2026 年 11 月的公開定價。Sonnet 5.5 的 cache 讀取價是每百萬 token $0.10；Haiku 5.5 的 cache 讀取價假設為輸入價的十分之一。Cache 寫入（5 分鐘有效期）按輸入價的 1.25 倍計算。</p>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>假設和算式</th>
+<th>結果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>每天 LLM 呼叫數</td>
+<td>20,000 個對話 × 每個 6 輪 × 每輪平均 1.5 次呼叫（部分需要工具）</td>
+<td>180,000 次，即每個對話 9 次</td>
+</tr>
+<tr>
+<td>平均和高峰</td>
+<td>180,000 ÷ 86,400 ≈ 2.1 次／秒，乘以高峰係數 4（晚上和促銷期間）</td>
+<td>高峰約 8.3 次／秒，設計上預留 10</td>
+</tr>
+<tr>
+<td>同時進行的對話</td>
+<td>每個對話約 5 分鐘：20,000 × 5 ÷ 1,440 分鐘 ≈ 69，高峰再乘以 4</td>
+<td>約 280 個</td>
+</tr>
+<tr>
+<td>每次呼叫的 token</td>
+<td>固定部分（system prompt、政策、工具定義）3,000；對話歷史和工具結果平均 2,000；輸出平均 150</td>
+<td>5,000 輸入、150 輸出</td>
+</tr>
+<tr>
+<td>每次呼叫成本（Sonnet 5.5，沒有 cache）</td>
+<td>(5,000 × $2 + 150 × $10) ÷ 100 萬 = $0.010 + $0.0015</td>
+<td>$0.0115</td>
+</tr>
+<tr>
+<td>每月成本（沒有 cache）</td>
+<td>每個對話 9 × $0.0115 = $0.1035；× 20,000 = 每天 $2,070；× 30 天</td>
+<td>約 $62,100</td>
+</tr>
+<tr>
+<td>加入 prompt caching（固定部分）</td>
+<td>固定的 3,000 token 改以 cache 讀取：3,000 × $0.10 ÷ 100 萬 = $0.0003（原本 $0.006）。每次呼叫 = $0.0003 + $0.004 + $0.0015 = $0.0058，每個對話 $0.0522</td>
+<td>每月約 $31,300</td>
+</tr>
+<tr>
+<td>再 cache 對話歷史</td>
+<td>假設每次呼叫的 2,000 token 歷史之中，1,500 token 是上一次呼叫已經寫入的前綴，以 cache 讀取：1,500 × $0.10 ÷ 100 萬 = $0.00015；新增的 500 token 以寫入價計算：500 × $2.50 ÷ 100 萬 = $0.00125。每次呼叫 = $0.0003 + $0.00015 + $0.00125 + $0.0015 = $0.0032，每個對話 $0.0288</td>
+<td>每月約 $17,300</td>
+</tr>
+<tr>
+<td>再加入 routing</td>
+<td>四成對話屬於簡單查詢，改用 Haiku 5.5，同樣 cache 固定部分和歷史：每次呼叫 = (3,000 × $0.01 + 1,500 × $0.01 + 500 × $0.125 + 150 × $0.50) ÷ 100 萬 ≈ $0.00018，每個對話約 $0.0016。平均每個對話 = 0.6 × $0.0288 + 0.4 × $0.0016 ≈ $0.018</td>
+<td>每月約 $10,800</td>
+</tr>
+</tbody>
+</table>
+<p>估算忽略了固定部分的 cache 寫入費用（流量足以令 cache 保持有效，寫入只佔極少數）和意圖分類的成本（每個對話一次小模型呼叫，不足 $0.0001）；對話歷史每次都有新增的部分要寫入，所以已按寫入價計算。結論是：固定前綴佔輸入的六成，所以 cache 固定部分一項已經令成本接近減半；再 cache 對話歷史，又減少四成以上。每個對話的成本約為 $0.02 至 $0.10，應與公司已知的真人處理成本比較。真正決定這個系統價值的是自動解決率，而不是 token 單價。</p>
+<p><strong>延遲預算</strong>（設計目標，上線前須以實測驗證）：</p>
+<table>
+<thead>
+<tr>
+<th>階段</th>
+<th>不需要工具</th>
+<th>一次工具呼叫</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Input guardrail 和意圖分類（小模型）</td>
+<td>300 ms</td>
+<td>300 ms</td>
+</tr>
+<tr>
+<td>LLM 第一次呼叫：輸出回覆的第一個 token，或生成 tool call</td>
+<td>800 ms</td>
+<td>800 ms</td>
+</tr>
+<tr>
+<td>Tool gateway 和後端 API</td>
+<td>不適用</td>
+<td>300 ms</td>
+</tr>
+<tr>
+<td>LLM 第二次呼叫（TTFT）</td>
+<td>不適用</td>
+<td>800 ms</td>
+</tr>
+<tr>
+<td><strong>合計：開始輸出回覆</strong></td>
+<td><strong>1,100 ms（目標 2 秒）</strong></td>
+<td><strong>2,200 ms（目標 4 秒）</strong></td>
+</tr>
+</tbody>
+</table>
+<h3 id="walkthrough" class="sub walk"><span>逐步解說</span></h3>
+<ol>
+<li><strong>① 釐清需求</strong>：五個問題之中，「agent 可以執行哪些操作」最重要，因為它界定了風險的上限。答案把退款分為兩級：50 英鎊或以下而且符合退貨條件的自動執行，其餘交真人批核。<ul>
+<li><strong>較弱的答案</strong>：只問流量和語言，沒有問 agent 的權限範圍，其後便無從設計規則。</li>
+</ul>
+</li>
+<li><strong>② 估算規模</strong>：計算單位由「查詢」變成「LLM 呼叫」，因為一個對話有多輪，每一輪呼叫模型可能不止一次。20,000 個對話 × 6 輪 × 1.5 次 = 每天 180,000 次呼叫，即每個對話 9 次。<ul>
+<li><strong>如何閱讀估算表</strong>：最後三行逐步加入優化，每行只改變一項，所以可以看到每項優化各自節省多少：cache 固定部分令每月成本由約 $62,100 降至約 $31,300，再 cache 對話歷史降至約 $17,300，routing 再降至約 $10,800。</li>
+<li><strong>較弱的答案</strong>：以對話數乘以一次呼叫的成本，結果只有實際成本的九分之一。</li>
+</ul>
+</li>
+<li><strong>③ High-level 設計</strong>：圖 8.7 把系統分成三部分，即每一輪對話（模型負責理解和決定）、tool gateway（code 負責核對和執行）、回覆或轉介。前兩部分之間的分界，就是「模型可以決定什麼」的界線。</li>
+<li><strong>④ 深入：先回答 workflow 還是 agent</strong>。答案選擇了中間的方案（受約束的 agent），並說明兩端各自的問題：完全自由的 agent 難以測試，純 workflow 處理不到客戶中途轉換話題的情況。這一步顯示你沒有因為題目寫著「agent」，就預設採用最自由的設計。<ul>
+<li><strong>較弱的答案</strong>：直接採用 multi-agent（查詢 agent、退款 agent、地址 agent），卻說不出單一 agent 有什麼不足。</li>
+</ul>
+</li>
+<li><strong>④ 深入：工具設計的六個原則，各自防止一類事故</strong>。工具少而明確，減少模型選錯工具的機會；身份由 session 提供，防止查閱他人的訂單；業務規則寫在 code，防止模型被說服或計算錯誤；寫入類工具 idempotent 而且 key 由 gateway 產生，防止重複退款；累計上限和 fraud 訊號，防止把大額退款拆成多次；執行前由客戶確認，並額外驗證地址更改，防止誤操作和盜用帳戶。<ul>
+<li><strong>較弱的答案</strong>：提供一個可以呼叫任何後端 API 的通用工具，或者讓工具接受 <code>customer_id</code> 作為參數。兩者都把權限交給了模型。</li>
+</ul>
+</li>
+<li><strong>⑤ 處理問題</strong>：四個失敗情況的共通點，是每一個都有明確的終點，即重試一次、轉介真人，或者切換後備模型。Agent 最差的失敗方式是不斷重複而沒有終點，步數上限（8 步）和轉介條件就是為此而設。</li>
+<li><strong>⑥ Eval 和監控</strong>：eval 檢查的是最終狀態（資料庫是否出現正確的退款記錄、有否違反政策），因為 agent 可以語氣得體，同時執行了錯誤的操作。每個情境執行多次並量度 pass^k，是因為模型的輸出並非每次相同，執行一次成功不代表每次都成功。<ul>
+<li><strong>較弱的答案</strong>：「由人手閱讀一批對話，評估回覆的質素」，沒有檢查實際執行了什麼操作。</li>
+</ul>
+</li>
+<li><strong>初學者常見的第一個錯誤</strong>：把退款上限、退貨期限等規則全部寫入 system prompt，就認為設計已經完成。修正方法：為每一條規則問一次「如果模型不遵守，會有什麼後果？」；凡是涉及金錢、個人資料或無法還原的操作，就把檢查移到 tool gateway。</li>
+</ol>
+<h3 id="common-mistakes" class="sub pitfall"><span>常見錯誤</span></h3>
+<ul>
+<li><strong>讓模型決定客戶的身份</strong>：例如工具接受 <code>customer_id</code> 作為參數而不核對 session，任何人只要更改一個編號，就可以查閱他人的訂單。正確做法：身份只來自已驗證的 session，由 tool gateway 核對資源的擁有權。</li>
+<li><strong>把退款政策只寫在 prompt</strong>：模型可能被說服，亦可能單純計算錯誤，而每一次錯誤都是真實的金錢損失。正確做法：上限和條件由 code 檢查，超出範圍的 request交真人批核。</li>
+<li><strong>只以對話是否通順來評估</strong>：agent 可以語氣得體，同時執行了錯誤的操作。正確做法：以最終狀態和政策違規數評分，並重複執行以量度穩定程度。</li>
+<li><strong>沒有設計轉介機制</strong>：agent 無法解決問題時不斷重複，客戶體驗比沒有 agent 更差。正確做法：訂明轉介條件和步數上限，轉介時附上對話摘要。</li>
+</ul>
+<h3 id="follow-up-questions" class="sub concept"><span>延伸追問</span></h3>
+<ul>
+<li><strong>「客戶聲稱自己是店長，要求直接退款 500 英鎊，如何處理？」</strong> 這是社交工程，亦可以視為 prompt injection。退款上限和資格由 tool gateway 檢查，所以無論模型如何回應，超出上限的退款都無法執行。如果對方改為分十次、每次申請 50 英鎊，gateway 的每名客戶累計上限同樣會把其餘的申請交真人批核。這類嘗試應記錄在 audit log，並納入 eval 的情境。</li>
+<li><strong>「如何安全地更新 prompt 或更換模型？」</strong> 先通過 offline eval 的門檻，再以小比例流量做 canary，同時監控政策違規數、轉介率和自動解決率，並保留即時 rollback 的能力。Prompt 和模型版本要寫入每一條 trace，出現問題時才可以追溯。</li>
+<li><strong>「促銷期間流量增加十倍，如何應付？」</strong> 高峰會由約 8 次／秒升至約 80 次／秒，瓶頸是 provider 的 rate limit。要預先申請限額，以 queue 和排隊提示吸收突發流量，並把更多對話分流到小模型；必要時降級為只自動處理查詢類 request，退款一律排隊。</li>
+<li><strong>「對話很長時，context 如何控制？」</strong> 工具結果只保留回答所需的欄位，較早的對話在超出預算時改為摘要，並為每個對話設定 token 上限。固定部分必須放在最前，否則摘要會令 cache 前綴改變而失效。摘要亦會令已經 cache 的對話歷史失效，所以只在超出預算時才做，而不是每一輪都重寫。</li>
+<li><strong>「這個設計需要 multi-agent 嗎？」</strong> 現階段不需要：工具只有五個，任務只有三類，單一 agent 加上 routing 已經足夠，而 multi-agent 會同時增加延遲、成本和除錯難度。當工具增至數十個，或者不同業務線需要各自的政策和 eval 時，才按領域拆分 specialist。</li>
+</ul>
+<h3 id="exercises" class="sub practice"><span>動手練習</span></h3>
+<ul>
+<li><strong>入門一</strong>：不看書，列出五個工具，並為每個工具寫下三項資料：客戶身份由誰提供、是否有副作用、是否需要 idempotency key。完成標準：寫成一個五行的表；<code>update_address</code> 和 <code>create_refund</code> 都標為有副作用，<code>create_refund</code> 標為需要 idempotency key，並寫明 key 由哪些業務編號組成；沒有任何工具由模型提供客戶身份。</li>
+<li><strong>入門二</strong>：改變一項假設：每個對話由 6 輪增至 10 輪，每次呼叫的 token 數不變。重新計算沒有 cache 時的每月成本。完成標準：寫出完整算式，得出每個對話 15 次呼叫、每個對話 $0.1725、每月約 $103,500；並說明實際成本為何會比這個數字更高（對話越長，每次呼叫附帶的歷史越多）。</li>
+<li><strong>進階一</strong>：改變一項需求後重做設計：客戶無須登入，訪客亦可以使用這個 agent。完成標準：寫出新增的身份驗證步驟，以及它在哪一層強制執行（tool gateway，而不是模型）；列明驗證之前和之後各自可以使用哪些工具；為 offline eval 新增至少三個情境，其中一個是冒充他人查詢訂單，並以最終狀態說明每個情境的通過條件。</li>
+<li><strong>進階二</strong>：請朋友或 AI 扮演面試官，就以下三個決定連續追問，每個至少追問兩層：退款上限為何是 50 英鎊、何時才需要 multi-agent、促銷期間流量增加十倍如何應付。全程錄音。完成標準：每個回答都說出代價，以及你會用哪一項監控指標（例如轉介後被真人改判的比率、政策違規數）判斷決定是否正確；按 8.2 的 system design 自我評分表，「失敗情況」和「Trade-off」兩項都取得 2 分。</li>
+</ul>

@@ -1,0 +1,135 @@
+<h3 id="how-to-use" class="sub concept"><span>用法</span></h3>
+<p>每個 Part 只保留必須記住的判斷準則、預設做法和步驟次序，適合在動手之前或面試前一晚重溫。每一項都可以在對應分冊找到完整說明。</p>
+<h3 id="part-01-software" class="sub concept"><span>Part 01 Software</span></h3>
+<ul>
+<li>LLM call 屬於 I/O bound：以 <code>asyncio</code> 併發發出 request，並限制同時進行的數量，避免觸發 rate limit。</li>
+<li>LLM 的輸出一律先經 Pydantic validate，才交給其後的業務邏輯。</li>
+<li>新 project 以 <code>uv</code> 配合 <code>pyproject.toml</code> 管理環境。</li>
+<li>遇到「最大或最小的 k 個」先考慮 heap；brute-force vector search 是 O(n·d)，數據量大就需要 ANN index。</li>
+<li>耗時較長的任務放入 queue 由 worker 處理，前端以 polling、SSE 或 WebSocket 取得結果。</li>
+<li>所有 LLM 呼叫經過 LLM gateway，統一處理 retry、fallback、rate limit 和成本追蹤。</li>
+<li>會被 retry 的操作必須具備 idempotency。</li>
+<li>Git：小 commit、清楚的 commit message、短期 branch；切勿 commit secret；模型和 dataset 使用 Git LFS、DVC 或 object storage。</li>
+<li>Prompt 當作 code 管理：放入 repo，經 PR review，並在 CI 執行 eval。</li>
+<li>沒有編程基礎，先讀 1.5 和 1.6：出錯時由 traceback 的最後一行讀起；API key 一律經環境變數傳入，不可寫在 code 內。</li>
+<li>容器的選擇：預設使用 list；按名稱查找使用 dict；固定的一組值使用 tuple；去除重複和檢查是否存在使用 set。</li>
+<li>HTTP 錯誤先看 status code：4xx 要修改 request，重試並無幫助（429 除外）；429、5xx 和 timeout 才以 backoff 重試。</li>
+<li>FastAPI endpoint 以 Pydantic model 定義 request 和 response；<code>async def</code> 之內不可放置 blocking 的呼叫。</li>
+</ul>
+<h3 id="part-02-llms-rag" class="sub concept"><span>Part 02 LLMs &amp; RAG</span></h3>
+<ul>
+<li>成本和 context 限制都以 token 計算，估算時輸入和輸出要分開計算。</li>
+<li>撰寫 prompt 時，把模型視為聰明但完全不了解背景的新同事：說明任務、受眾、限制和成功標準，再提供 2 至 5 個多樣的例子。</li>
+<li>API 是 stateless，多輪對話須自行傳回完整歷史；遇到 429 和 5xx，以 exponential backoff 加 jitter 進行 retry，並先使用 SDK 內置的 retry。</li>
+<li>降低成本的三個方法：prompt caching、Batch API（非即時任務）、model routing（簡單任務交給較小的模型）。</li>
+<li>Embedding 不擅長精確關鍵字，因此預設採用 hybrid search（向量 + BM25，以 RRF 合併）。</li>
+<li>已經使用 Postgres 而數據量在數百萬以內，先選擇 pgvector。</li>
+<li>RAG 出錯時先判斷屬於 retrieval 失敗還是 generation 失敗，兩者的修正方法完全不同。</li>
+<li>知識庫只有數十頁，直接放入 context 可能更簡單；RAG 補充知識，fine-tuning 改變行為。</li>
+<li>Chunking 由 recursive 開始，保留來源、頁碼和章節等 metadata；結構清晰的文件按標題切分。</li>
+<li>提升 retrieval 質素的次序：先加入 reranker（成本效益最高），再考慮 query rewriting、parent-child 和 contextual enrichment。</li>
+<li>更換 embedding model 需要重新 embed 全部資料，選擇之前先以自己的數據比較。</li>
+<li>處理文件：結構簡單、頁數少，可以直接把頁面或 PDF 交給 vision 模型；數量大、需要搜尋或逐字準確，則先經 OCR 或 parsing pipeline。</li>
+<li>由圖片抽取的數據同樣要經 schema 和業務規則檢查，未能通過的交由人手覆核。</li>
+<li>思考深度以 effort 調節，並以 eval 決定等級；thinking token 按 output token 計費，並計入 <code>max_tokens</code>。</li>
+<li>程式不應解析思考內容；需要理由，就在 structured output 加入欄位。</li>
+<li>Context 並非越多越好：目標是足以完成任務的最小一組高質素 token；穩定的內容放在最前，以配合 prompt caching。</li>
+</ul>
+<h3 id="part-03-agents" class="sub concept"><span>Part 03 Agents</span></h3>
+<ul>
+<li>選擇次序：單一 LLM call 加上好的 prompt → 不足才使用 workflow → 確實需要靈活性才使用 agent。</li>
+<li>工具的名稱和描述是模型選擇工具的唯一依據：寫明何時使用、何時不使用和參數格式。</li>
+<li>模型產生的參數屬於 untrusted input，必須 validate；刪除、付款、發送 email 等操作須經人類確認。</li>
+<li>需要固定格式的輸出，優先使用 native structured outputs；格式正確之後，仍須以業務規則檢查內容。</li>
+<li>每個 agent loop 都要設定 max iterations 和 budget；每步 95% 準確，20 步之後成功率只有大約 36%。</li>
+<li>工具的質素和錯誤訊息的清晰度，往往比 prompt 更影響 agent 的表現。</li>
+<li>邏輯簡單就直接呼叫 API；需要 checkpointing、人類審批或複雜分支，才使用 LangGraph 一類的 framework。</li>
+<li>Multi-agent 只適用於可以清楚拆成獨立、可並行子任務的工作；子任務需要大量共享 context 時，單一 agent 更合適。</li>
+<li>Memory 要有寫入策略：記錄什麼、何時更新、何時刪除；long-term memory 涉及個人資料，須支援刪除。</li>
+<li>MCP 提供工具和數據，Agent Skills 提供做事的方法；接入第三方 MCP server 之前，先審視其權限和工具描述。</li>
+<li>讀取模型的回覆時按 block 的類型選取文字，不要按位置；把 assistant 的回覆加入 <code>messages</code> 時要整個保留。</li>
+<li>Coding agent 的工作次序：先計劃、再修改、然後以測試驗證；沒有測試或其他驗證方法，就無從判斷它是否完成。</li>
+<li>Permission 設定是方便，sandbox 才是保障：指令以 allow-list 限制，檔案路徑限制在項目目錄之內。</li>
+<li>Computer use 比 API 慢、成本高、亦較不可靠，只在沒有 API 時使用；網頁內容屬於 untrusted input。</li>
+</ul>
+<h3 id="part-04-ops-eval" class="sub concept"><span>Part 04 Ops &amp; Eval</span></h3>
+<ul>
+<li>先有 eval，才修改 prompt、模型或 retrieval 設定；沒有 eval，改動只能憑感覺判斷。</li>
+<li>由 20 至 50 個高質素、有代表性的 case 開始，其後把每一個 production 錯誤加入 dataset。</li>
+<li>評分方法的優先次序：code-based（確定性）→ LLM-as-a-Judge → 人手評估（用來校準）。</li>
+<li>Error analysis 是最重要的一步：人手檢視失敗個案、分類、按出現頻率決定優先次序。</li>
+<li>Judge 的設計：binary 勝過分數制、每個 judge 只評一個維度、先寫理由再下結論，並以人手標註計算一致率。</li>
+<li>RAG 要分開量度 retrieval（recall@k、MRR）和 generation（faithfulness、answer relevance），並加入沒有答案的問題。</li>
+<li>Agent 先量度 outcome（任務是否完成），再檢視 trajectory；以 pass^k 衡量可靠性。</li>
+<li>需要版本控制的不只是 code：prompt、模型版本、retrieval 設定、eval dataset 和工具定義都要記錄。</li>
+<li>CI：每個 PR 執行小型 eval set，merge 之後或 nightly 執行完整 eval set，分數低於門檻便不可 merge。</li>
+<li>每個 request 都要有 trace，並追蹤每個 feature 和每個用戶的成本；成本飆升、error rate 上升和質素下跌都要設定 alert。</li>
+<li>新 prompt 或新模型先向小部分用戶發佈，並保留快速 rollback 的方法。</li>
+<li>選擇模型以自己的 benchmark 為準，同時比較質素、延遲和成本；公開 benchmark 只作初步篩選。</li>
+</ul>
+<h3 id="part-05-safety" class="sub concept"><span>Part 05 Safety</span></h3>
+<ul>
+<li>按風險分級處理：撰寫 marketing 文案與審批貸款所需的控制完全不同。</li>
+<li>Prompt injection 沒有單一的解決方法，必須採用 defence in depth。</li>
+<li>檢查 lethal trifecta：存取私人數據、接觸 untrusted 內容、可以對外通訊，三者盡量不要同時具備。</li>
+<li>權限由系統控制而不是由 prompt 控制：retrieval 時按用戶權限 filter，不應依靠要求模型「不要說」。</li>
+<li>模型的輸出當作 untrusted input 處理：escape、validate，執行 code 要在 sandbox 內進行。</li>
+<li>Guardrails 分為 input 和 output 兩端；先使用 rule-based 和分類模型，確有需要才使用 LLM-based 檢查。</li>
+<li>Guardrail 的攔截率和誤攔率都要以 eval 量度，過於嚴格同樣是失敗。</li>
+<li>涉及個人資料時遵守 data minimisation 和 purpose limitation，log 要遮蔽 PII 並設定保留期限。</li>
+<li>高風險決定保留 human oversight 和 audit trail。</li>
+<li>產品服務歐盟用戶便須留意 EU AI Act；法規時間表會調整，實際項目須查閱最新官方資訊。</li>
+</ul>
+<h3 id="part-06-ml-fundamentals" class="sub concept"><span>Part 06 ML Fundamentals</span></h3>
+<ul>
+<li>必定先建立 baseline（例如 Logistic Regression），其後的改進才有比較基準。</li>
+<li>先分開 train、validation 和 test set，才進行任何預處理；預處理放入 <code>Pipeline</code>，避免 data leakage。</li>
+<li>數據不平衡時不可只看 accuracy，應同時檢視 precision、recall、F1 和 confusion matrix。</li>
+<li>按業務代價選擇指標：不可遺漏時重視 recall，不可誤判時重視 precision。</li>
+<li>表格數據先嘗試 gradient boosting（XGBoost、LightGBM），無須一開始便使用深度學習。</li>
+<li>每次訓練都記錄參數、數據版本、code 版本和結果，確保可以重現。</li>
+<li>數據質素檢查（缺失、重複、格式、時效）應在 pipeline 中自動執行。</li>
+<li>上線採用 shadow、canary 或 A/B testing，並以 Model Registry 支援快速 rollback。</li>
+<li>上線之後監控系統、數據、模型和業務四個層次；發現 drift 先調查原因，再決定是否重新訓練。</li>
+<li>Neural network 的訓練是同一個循環：forward pass、計算 loss、backpropagation、更新 weights；每個 epoch 同時檢視 training loss 和 validation loss。</li>
+<li>PyTorch 的 training loop 每個 batch 固定四步：<code>optimizer.zero_grad()</code>、forward 並計算 loss、<code>loss.backward()</code>、<code>optimizer.step()</code>。</li>
+<li>評估和推論之前呼叫 <code>model.eval()</code>，並放在 <code>torch.no_grad()</code> 之內；模型和數據必須在同一個 device。</li>
+<li>改善模型行為的次序：先改進 prompt，知識不足時加入 RAG，最後才考慮 fine-tuning；訓練之前先量度 base model 的 baseline。</li>
+<li>Fine-tuning 預設採用 LoRA；數據的質素重於數量，訓練和推論必須使用同一個 chat template。</li>
+</ul>
+<h3 id="part-07-build-projects" class="sub concept"><span>Part 07 Build Projects</span></h3>
+<ul>
+<li>先定義目標職位和公司類型，收集 20 至 30 個 JD 統計技能要求，項目用來填補最大的缺口。</li>
+<li>一個深入的項目勝過五個粗淺的項目。</li>
+<li>市場研究以一至兩個星期為限，然後動手。</li>
+<li>以可量度的結果定義成功，例如「處理時間由 2 小時縮短至 15 分鐘」。</li>
+<li>選擇自己具備獨特優勢的問題，例如語言能力或行業知識。</li>
+<li>動手之前撰寫 design doc，重要決定以 ADR 記錄，並寫明重新評估的條件。</li>
+<li>先完成 walking skeleton 和 eval，再逐部分改進。</li>
+<li>可以使用 AI coding tool 加快開發，但必須理解每一行 code。</li>
+<li>以 4 至 8 個星期完成一個有深度的 MVP，並設定明確的里程碑。</li>
+<li>發佈時提供 demo、README、eval 結果和技術文章；履歷採用成果導向的寫法，並附上具體數字。</li>
+</ul>
+<h3 id="part-08-interviewing" class="sub concept"><span>Part 08 Interviewing</span></h3>
+<ul>
+<li>技術問題的回答次序：確認問題 → 先說結論 → 解釋原因 → 說明 trade-off → 舉實際例子。</li>
+<li>不懂就坦白說明，然後講述你會如何推理或尋找答案；胡亂作答是最大的扣分點。</li>
+<li>Coding 題：先說思路，先寫可行的解法再優化，寫完自行以例子測試，最後說出時間和空間複雜度。</li>
+<li>System design 的次序：釐清需求 → 估算規模 → high-level 設計 → 深入關鍵部分 → 處理失敗和擴展 → 總結取捨。</li>
+<li>AI system design 必須提及 eval 策略、guardrails、成本估算、observability 和 fallback。</li>
+<li>AI-augmented 面試考核的是判斷力：先自行設計方案，把任務拆小，逐步生成和驗證，並能夠解釋每一行 code。</li>
+<li>Behavioural 問題以 STAR 作答，結果部分附上數字。</li>
+<li>準備好深入講解一至兩個項目，預期面試官會追問任何技術細節。</li>
+<li>密集準備期間每星期進行 2 至 3 次模擬面試，每次之後記錄並檢討。</li>
+</ul>
+<h3 id="part-09-project-ideas" class="sub concept"><span>Part 09 Project Ideas</span></h3>
+<ul>
+<li>次序：先完成 CantoBench 的小版本（1 至 2 星期）以建立 eval 和 judge 的基本功，再以 RegPilot 為主力。</li>
+<li>按目標職位選擇一個補充項目；MockLoop 留待求職期間進行，一邊開發一邊練習面試。</li>
+<li>項目開始後盡早建立 eval set，其後每項改進都以同一個 eval set 量度，並保留改動前後的對比數字。</li>
+<li>指標按項目而定：RAG 報告 recall@k 和 faithfulness，抽取報告每個欄位的準確率，agent 報告任務完成率和 pass^k。</li>
+<li>同時報告成本和延遲，例如每次查詢的成本和 P95 延遲。</li>
+<li>安全測試屬於項目的一部分：準備 prompt injection 和越界問題的測試集，量度攔截率和誤攔率。</li>
+<li>重要的架構決定以 ADR 記錄，面試時用來說明取捨。</li>
+<li>履歷上的每個項目都以成果和數字描述，而不是羅列使用過的技術。</li>
+</ul>

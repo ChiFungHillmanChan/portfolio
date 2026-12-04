@@ -1,0 +1,231 @@
+<h3 id="project-overview" class="sub concept"><span>Project Overview</span></h3>
+<table>
+<thead>
+<tr>
+<th>#</th>
+<th>Project</th>
+<th>Main areas practised</th>
+<th>Estimated time</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>9.2</td>
+<td><strong>RegPilot</strong>: a bilingual UK and Hong Kong financial compliance assistant (Capstone)</td>
+<td>RAG, Agents, Ops, Safety, Build Projects</td>
+<td>8–10 weeks</td>
+</tr>
+<tr>
+<td>9.3</td>
+<td><strong>ReceiptLens</strong>: a receipt and invoice processing pipeline</td>
+<td>Multimodal, Structured outputs, ML Fundamentals, Data</td>
+<td>4–6 weeks</td>
+</tr>
+<tr>
+<td>9.4</td>
+<td><strong>PR Guardian</strong>: an MCP-driven code review agent</td>
+<td>Agents, MCP, Coding agents, CI/CD, Agent eval, Security</td>
+<td>4–6 weeks</td>
+</tr>
+<tr>
+<td>9.5</td>
+<td><strong>CantoBench</strong>: a Cantonese LLM benchmark and serving lab</td>
+<td>Serving, Benchmarking, LLM-as-a-Judge</td>
+<td>3–5 weeks</td>
+</tr>
+<tr>
+<td>9.6</td>
+<td><strong>MockLoop</strong>: an AI mock interviewer</td>
+<td>Multi-agent, Memory, Interviewing</td>
+<td>3–4 weeks</td>
+</tr>
+</tbody>
+</table>
+<h3 id="for-beginners" class="sub starter"><span>For Beginners</span></h3>
+<p>Reading topics and finishing a project are two different things, much as reading a recipe differs from actually cooking: however well you know the recipe, the first time you cook it you find that the heat, the order and the quantities are not what you imagined. A project exists to make these problems surface before an interview or a job does. Unlike a ruined dish, which has to be started again from scratch, a project can start from a very small version and be changed step by step. So your first project should be the one with the smallest scope and the quickest result, not the most attractive one.</p>
+<p>If this is your first project, start with "Version 0" of CantoBench (see Getting Started in 9.5). It needs only a Python script and an API key, with no front end, database or deployment, and it can be done within a week; the eval approach you learn there is reused in the other four projects. If you do not know Cantonese, replace the questions with a language or professional field you know; the method is exactly the same. Only after Version 0 is done should you choose your main project using the table below and the Suggested Order. After this topic you should be able to decide which project to do first and know what to prepare before you start.</p>
+<p>Each project's topic page has a Getting Started section that lists the topics to read first, the smallest version to finish in the first week, a suggested folder structure and the first function to write. The Exercises section then gives starter and advanced exercises that build on that function.</p>
+<ul>
+<li><strong>Prerequisites</strong>: Before starting any project, complete 1.5 Python Basics: A Quick Tour, 1.1 Python for AI, 1.4 Git (being able to commit and push is enough), 2.3 Working with LLM APIs (you have made at least one successful API call) and 4.6 Evaluation Fundamentals. Projects that build an API also need 1.6 Web API Basics: HTTP, JSON and FastAPI. You do not need to read the whole handbook first: read the other topics when you need them, in the order each project's Getting Started section lists.</li>
+<li><strong>Checklist before you start</strong>:<ul>
+<li>Python and <code>uv</code> are installed on your computer, and you can create a virtual environment and run a script.</li>
+<li>You have an LLM API key, stored in an environment variable, with a usage limit set in the provider's console.</li>
+<li>You have created a GitHub repository and pushed a first commit to it.</li>
+<li><code>.gitignore</code> includes <code>.env</code>, so the API key cannot be committed.</li>
+</ul>
+</li>
+<li><strong>Key terms</strong>:<ul>
+<li><strong>Capstone</strong>: a large culminating project that combines skills from several areas in one system. This book's capstone is RegPilot.</li>
+<li><strong>Version 0</strong>: the smallest version of a project that is still useful, usually a single script, meant to run end to end within one week.</li>
+<li><strong>Walking skeleton</strong>: a system with very few features but every stage already connected, for example a RAG that handles only one document but already includes ingestion, retrieval and generation. The work after that is to improve one stage at a time.</li>
+<li><strong>Eval dataset (golden set)</strong>: a set of test questions with correct answers, written or checked by hand, used to measure how the system performs.</li>
+<li><strong>Baseline</strong>: the score obtained with the simplest approach, which every later improvement is compared against.</li>
+<li><strong>Milestone</strong>: a stage of the project that must end with something you can demonstrate.</li>
+<li><strong>ADR (Architecture Decision Record)</strong>: a short document recording one technical decision, stating the context, the options considered, the final choice and the reason.</li>
+</ul>
+</li>
+</ul>
+<p>The table below shows the entry threshold for each project, ordered from easiest to hardest to start:</p>
+<table>
+<thead>
+<tr>
+<th>Project</th>
+<th>Read at least this first</th>
+<th>Version 0 (first week)</th>
+<th>Suitable as a first project?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>CantoBench</td>
+<td>2.1, 2.3, 4.6</td>
+<td>30 multiple-choice questions; one command prints the accuracy per category</td>
+<td>Yes: the smallest scope, no front end or database</td>
+</tr>
+<tr>
+<td>MockLoop</td>
+<td>2.2, 2.3, 8.1</td>
+<td>A three-question text interview in the terminal, with the transcript saved</td>
+<td>Possible; leave the scoring part until you have eval experience</td>
+</tr>
+<tr>
+<td>ReceiptLens</td>
+<td>2.3, 2.10, 3.2, 6.1</td>
+<td>10 receipts, four fields extracted, exact match computed for each field</td>
+<td>Possible; suits readers with a little data-processing experience</td>
+</tr>
+<tr>
+<td>PR Guardian</td>
+<td>1.4, 3.1, 3.4, 3.11, 3.12</td>
+<td>An MCP server with only a <code>get_pr_diff</code> tool</td>
+<td>Not recommended: you need to understand the agent loop and MCP first</td>
+</tr>
+<tr>
+<td>RegPilot</td>
+<td>2.4, 2.5, 2.6, 4.8, 4.11</td>
+<td>One document, 20 labelled questions, the simplest retrieval and recall@5</td>
+<td>Not recommended: the largest scope; finish a small project first</td>
+</tr>
+</tbody>
+</table>
+<p>Three simple rules for choosing:</p>
+<ul>
+<li><strong>Do one project at a time</strong>. Starting two projects at once usually leaves both half done; one small finished project with numbers is more convincing than two unfinished large ones.</li>
+<li><strong>Finish Version 0 before you read the rest of that project's milestones</strong>. The point of Version 0 is to get a first number as soon as possible, not to write perfect code.</li>
+<li><strong>If Version 0 is still not done after two weeks, the scope is too large</strong>. Reduce the scope (fewer questions, fewer documents, fewer fields) rather than extending the time.</li>
+</ul>
+<div class="fig-block"><h3 id="diagram" class="sub diagram"><span>Diagram</span></h3><figure class="diagram"><svg id="hb-overview-choosing-projects-and-planning-the-order-1" width="100%" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" class="flowchart" style="max-width: 411.8125px;" viewBox="0 0 411.8125 624" role="graphics-document document" aria-roledescription="flowchart-v2"><style>#hb-overview-choosing-projects-and-planning-the-order-1{font-family:"Noto Sans HK",sans-serif;font-size:14px;fill:#1c1c1e;}#hb-overview-choosing-projects-and-planning-the-order-1 .error-icon{fill:#f6f4f1;}#hb-overview-choosing-projects-and-planning-the-order-1 .error-text{fill:#090b0e;stroke:#090b0e;}#hb-overview-choosing-projects-and-planning-the-order-1 .edge-thickness-normal{stroke-width:1px;}#hb-overview-choosing-projects-and-planning-the-order-1 .edge-thickness-thick{stroke-width:3.5px;}#hb-overview-choosing-projects-and-planning-the-order-1 .edge-pattern-solid{stroke-dasharray:0;}#hb-overview-choosing-projects-and-planning-the-order-1 .edge-thickness-invisible{stroke-width:0;fill:none;}#hb-overview-choosing-projects-and-planning-the-order-1 .edge-pattern-dashed{stroke-dasharray:3;}#hb-overview-choosing-projects-and-planning-the-order-1 .edge-pattern-dotted{stroke-dasharray:2;}#hb-overview-choosing-projects-and-planning-the-order-1 .marker{fill:#6b6b70;stroke:#6b6b70;}#hb-overview-choosing-projects-and-planning-the-order-1 .marker.cross{stroke:#6b6b70;}#hb-overview-choosing-projects-and-planning-the-order-1 svg{font-family:"Noto Sans HK",sans-serif;font-size:14px;}#hb-overview-choosing-projects-and-planning-the-order-1 p{margin:0;}#hb-overview-choosing-projects-and-planning-the-order-1 .label{font-family:"Noto Sans HK",sans-serif;color:#1c1c1e;}#hb-overview-choosing-projects-and-planning-the-order-1 .cluster-label text{fill:#090b0e;}#hb-overview-choosing-projects-and-planning-the-order-1 .cluster-label span{color:#090b0e;}#hb-overview-choosing-projects-and-planning-the-order-1 .cluster-label span p{background-color:transparent;}#hb-overview-choosing-projects-and-planning-the-order-1 .label text,#hb-overview-choosing-projects-and-planning-the-order-1 span{fill:#1c1c1e;color:#1c1c1e;}#hb-overview-choosing-projects-and-planning-the-order-1 .node rect,#hb-overview-choosing-projects-and-planning-the-order-1 .node circle,#hb-overview-choosing-projects-and-planning-the-order-1 .node ellipse,#hb-overview-choosing-projects-and-planning-the-order-1 .node polygon,#hb-overview-choosing-projects-and-planning-the-order-1 .node path{fill:#fdf0e6;stroke:#E8701A;stroke-width:1px;}#hb-overview-choosing-projects-and-planning-the-order-1 .rough-node .label text,#hb-overview-choosing-projects-and-planning-the-order-1 .node .label text,#hb-overview-choosing-projects-and-planning-the-order-1 .image-shape .label,#hb-overview-choosing-projects-and-planning-the-order-1 .icon-shape .label{text-anchor:middle;}#hb-overview-choosing-projects-and-planning-the-order-1 .node .katex path{fill:#000;stroke:#000;stroke-width:1px;}#hb-overview-choosing-projects-and-planning-the-order-1 .rough-node .label,#hb-overview-choosing-projects-and-planning-the-order-1 .node .label,#hb-overview-choosing-projects-and-planning-the-order-1 .image-shape .label,#hb-overview-choosing-projects-and-planning-the-order-1 .icon-shape .label{text-align:center;}#hb-overview-choosing-projects-and-planning-the-order-1 .node.clickable{cursor:pointer;}#hb-overview-choosing-projects-and-planning-the-order-1 .root .anchor path{fill:#6b6b70!important;stroke-width:0;stroke:#6b6b70;}#hb-overview-choosing-projects-and-planning-the-order-1 .arrowheadPath{fill:#0b0b0b;}#hb-overview-choosing-projects-and-planning-the-order-1 .edgePath .path{stroke:#6b6b70;stroke-width:2.0px;}#hb-overview-choosing-projects-and-planning-the-order-1 .flowchart-link{stroke:#6b6b70;fill:none;}#hb-overview-choosing-projects-and-planning-the-order-1 .edgeLabel{background-color:#ffffff;text-align:center;}#hb-overview-choosing-projects-and-planning-the-order-1 .edgeLabel p{background-color:#ffffff;}#hb-overview-choosing-projects-and-planning-the-order-1 .edgeLabel rect{opacity:0.5;background-color:#ffffff;fill:#ffffff;}#hb-overview-choosing-projects-and-planning-the-order-1 .labelBkg{background-color:rgba(255, 255, 255, 0.5);}#hb-overview-choosing-projects-and-planning-the-order-1 .cluster rect{fill:#faf7f3;stroke:#d9d2c8;stroke-width:1px;}#hb-overview-choosing-projects-and-planning-the-order-1 .cluster text{fill:#090b0e;}#hb-overview-choosing-projects-and-planning-the-order-1 .cluster span{color:#090b0e;}#hb-overview-choosing-projects-and-planning-the-order-1 div.mermaidTooltip{position:absolute;text-align:center;max-width:200px;padding:2px;font-family:"Noto Sans HK",sans-serif;font-size:12px;background:#f6f4f1;border:1px solid #b9b4ad;border-radius:2px;pointer-events:none;z-index:100;}#hb-overview-choosing-projects-and-planning-the-order-1 .flowchartTitleText{text-anchor:middle;font-size:18px;fill:#1c1c1e;}#hb-overview-choosing-projects-and-planning-the-order-1 rect.text{fill:none;stroke-width:0;}#hb-overview-choosing-projects-and-planning-the-order-1 .icon-shape,#hb-overview-choosing-projects-and-planning-the-order-1 .image-shape{background-color:#ffffff;text-align:center;}#hb-overview-choosing-projects-and-planning-the-order-1 .icon-shape p,#hb-overview-choosing-projects-and-planning-the-order-1 .image-shape p{background-color:#ffffff;padding:2px;}#hb-overview-choosing-projects-and-planning-the-order-1 .icon-shape rect,#hb-overview-choosing-projects-and-planning-the-order-1 .image-shape rect{opacity:0.5;background-color:#ffffff;fill:#ffffff;}#hb-overview-choosing-projects-and-planning-the-order-1 :root{--mermaid-font-family:"Noto Sans HK",sans-serif;}#hb-overview-choosing-projects-and-planning-the-order-1 .hl&gt;*{fill:#E8701A!important;stroke:#b85510!important;color:#fff!important;font-weight:bold!important;}#hb-overview-choosing-projects-and-planning-the-order-1 .hl span{fill:#E8701A!important;stroke:#b85510!important;color:#fff!important;font-weight:bold!important;}#hb-overview-choosing-projects-and-planning-the-order-1 .hl tspan{fill:#fff!important;}#hb-overview-choosing-projects-and-planning-the-order-1 .soft&gt;*{fill:#fdf0e6!important;stroke:#E8701A!important;color:#1c1c1e!important;}#hb-overview-choosing-projects-and-planning-the-order-1 .soft span{fill:#fdf0e6!important;stroke:#E8701A!important;color:#1c1c1e!important;}#hb-overview-choosing-projects-and-planning-the-order-1 .soft tspan{fill:#1c1c1e!important;}#hb-overview-choosing-projects-and-planning-the-order-1 .dark&gt;*{fill:#2f3a4a!important;stroke:#2f3a4a!important;color:#fff!important;}#hb-overview-choosing-projects-and-planning-the-order-1 .dark span{fill:#2f3a4a!important;stroke:#2f3a4a!important;color:#fff!important;}#hb-overview-choosing-projects-and-planning-the-order-1 .dark tspan{fill:#fff!important;}#hb-overview-choosing-projects-and-planning-the-order-1 .good&gt;*{fill:#e3f2ee!important;stroke:#2f7d6d!important;color:#1c3d36!important;}#hb-overview-choosing-projects-and-planning-the-order-1 .good span{fill:#e3f2ee!important;stroke:#2f7d6d!important;color:#1c3d36!important;}#hb-overview-choosing-projects-and-planning-the-order-1 .good tspan{fill:#1c3d36!important;}#hb-overview-choosing-projects-and-planning-the-order-1 .bad&gt;*{fill:#fbe6e4!important;stroke:#c0392b!important;color:#7a1f16!important;}#hb-overview-choosing-projects-and-planning-the-order-1 .bad span{fill:#fbe6e4!important;stroke:#c0392b!important;color:#7a1f16!important;}#hb-overview-choosing-projects-and-planning-the-order-1 .bad tspan{fill:#7a1f16!important;}#hb-overview-choosing-projects-and-planning-the-order-1 .note&gt;*{fill:#f4f2ef!important;stroke:#b9b4ad!important;color:#55555a!important;stroke-dasharray:4 3!important;}#hb-overview-choosing-projects-and-planning-the-order-1 .note span{fill:#f4f2ef!important;stroke:#b9b4ad!important;color:#55555a!important;stroke-dasharray:4 3!important;}#hb-overview-choosing-projects-and-planning-the-order-1 .note tspan{fill:#55555a!important;}#hb-overview-choosing-projects-and-planning-the-order-1 .purple&gt;*{fill:#eee8f8!important;stroke:#6c4fb3!important;color:#2e2152!important;}#hb-overview-choosing-projects-and-planning-the-order-1 .purple span{fill:#eee8f8!important;stroke:#6c4fb3!important;color:#2e2152!important;}#hb-overview-choosing-projects-and-planning-the-order-1 .purple tspan{fill:#2e2152!important;}</style><g><marker id="hb-overview-choosing-projects-and-planning-the-order-1_flowchart-v2-pointEnd" class="marker flowchart-v2" viewBox="0 0 10 10" refX="5" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></path></marker><marker id="hb-overview-choosing-projects-and-planning-the-order-1_flowchart-v2-pointStart" class="marker flowchart-v2" viewBox="0 0 10 10" refX="4.5" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M 0 5 L 10 10 L 10 0 z" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></path></marker><marker id="hb-overview-choosing-projects-and-planning-the-order-1_flowchart-v2-circleEnd" class="marker flowchart-v2" viewBox="0 0 10 10" refX="11" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></circle></marker><marker id="hb-overview-choosing-projects-and-planning-the-order-1_flowchart-v2-circleStart" class="marker flowchart-v2" viewBox="0 0 10 10" refX="-1" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></circle></marker><marker id="hb-overview-choosing-projects-and-planning-the-order-1_flowchart-v2-crossEnd" class="marker cross flowchart-v2" viewBox="0 0 11 11" refX="12" refY="5.2" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M 1,1 l 9,9 M 10,1 l -9,9" class="arrowMarkerPath" style="stroke-width: 2; stroke-dasharray: 1, 0;"></path></marker><marker id="hb-overview-choosing-projects-and-planning-the-order-1_flowchart-v2-crossStart" class="marker cross flowchart-v2" viewBox="0 0 11 11" refX="-1" refY="5.2" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M 1,1 l 9,9 M 10,1 l -9,9" class="arrowMarkerPath" style="stroke-width: 2; stroke-dasharray: 1, 0;"></path></marker><g class="root"><g class="clusters"></g><g class="edgePaths"><path d="M199.859,116L199.859,119.667C199.859,123.333,199.859,130.667,199.859,137.333C199.859,144,199.859,150,199.859,153L199.859,156" id="L_A_B_0" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-overview-choosing-projects-and-planning-the-order-1_flowchart-v2-pointEnd)"></path><path d="M199.859,268L199.859,271.667C199.859,275.333,199.859,282.667,199.928,289.417C199.996,296.167,200.133,302.334,200.202,305.417L200.271,308.501" id="L_B_Q_1" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-overview-choosing-projects-and-planning-the-order-1_flowchart-v2-pointEnd)"></path><path d="M160.263,366.5L149.537,373.583C138.811,380.667,117.359,394.833,106.632,408.417C95.906,422,95.906,435,95.906,441.5L95.906,448" id="L_Q_C_2" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-overview-choosing-projects-and-planning-the-order-1_flowchart-v2-pointEnd)"></path><path d="M240.456,366.5L251.015,373.583C261.575,380.667,282.694,394.833,293.253,408.417C303.813,422,303.813,435,303.813,441.5L303.813,448" id="L_Q_D_3" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-overview-choosing-projects-and-planning-the-order-1_flowchart-v2-pointEnd)"></path><path d="M95.906,497L95.906,500.667C95.906,504.333,95.906,511.667,101.734,518.669C107.561,525.671,119.216,532.342,125.044,535.677L130.871,539.013" id="L_C_M_4" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-overview-choosing-projects-and-planning-the-order-1_flowchart-v2-pointEnd)"></path><path d="M303.813,497L303.813,500.667C303.813,504.333,303.813,511.667,297.985,518.669C292.158,525.671,280.503,532.342,274.675,535.677L268.848,539.013" id="L_D_M_5" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-overview-choosing-projects-and-planning-the-order-1_flowchart-v2-pointEnd)"></path></g><g class="edgeLabels"><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(95.90625, 409)"><g class="label" transform="translate(-87.90625, -10.5)"><foreignObject width="175.8125" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>AI startup / developer tools</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(303.8125, 409)"><g class="label" transform="translate(-100, -21)"><foreignObject width="200" height="42"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table; white-space: break-spaces; line-height: 1.5; max-width: 200px; text-align: center; width: 200px;"><span class="edgeLabel "><p>Finance · insurance · enterprise AI</p></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g></g><g class="nodes"><g class="node default  " id="flowchart-A-0" transform="translate(199.859375, 62)"><rect class="basic label-container" style="" x="-109.5625" y="-54" width="219.125" height="108"></rect><g class="label" style="" transform="translate(-85.5625, -42)"><rect></rect><foreignObject width="171.125" height="84"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>Small CantoBench version<br>(1–2 weeks)<br>build eval and judge<br>basics</p></span></div></foreignObject></g></g><g class="node default hl " id="flowchart-B-1" transform="translate(199.859375, 214)"><rect class="basic label-container" style="fill:#E8701A !important;stroke:#b85510 !important" x="-102.8984375" y="-54" width="205.796875" height="108"></rect><g class="label" style="color:#fff !important;font-weight:bold !important" transform="translate(-78.8984375, -42)"><rect></rect><foreignObject width="157.796875" height="84"><div style="color: rgb(255, 255, 255) !important; font-weight: bold !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#fff !important;font-weight:bold !important" class="nodeLabel "><p>RegPilot (Capstone)<br>first on your CV<br>the project you explain<br>in depth at interviews</p></span></div></foreignObject></g></g><g class="node default  " id="flowchart-Q-3" transform="translate(199.859375, 339)"><polygon points="13.5,0 186.90625,0 200.40625,-27 186.90625,-54 13.5,-54 0,-27" class="label-container" transform="translate(-100.203125,27)"></polygon><g class="label" style="" transform="translate(-80.703125, -21)"><rect></rect><foreignObject width="161.40625" height="42"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>Choose one extra project<br>for your target role</p></span></div></foreignObject></g></g><g class="node default  " id="flowchart-C-5" transform="translate(95.90625, 474.5)"><rect class="basic label-container" style="" x="-64.5546875" y="-22.5" width="129.109375" height="45"></rect><g class="label" style="" transform="translate(-40.5546875, -10.5)"><rect></rect><foreignObject width="81.109375" height="21"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>PR Guardian</p></span></div></foreignObject></g></g><g class="node default  " id="flowchart-D-7" transform="translate(303.8125, 474.5)"><rect class="basic label-container" style="" x="-63.3515625" y="-22.5" width="126.703125" height="45"></rect><g class="label" style="" transform="translate(-39.3515625, -10.5)"><rect></rect><foreignObject width="78.703125" height="21"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>ReceiptLens</p></span></div></foreignObject></g></g><g class="node default good " id="flowchart-M-9" transform="translate(199.859375, 578.5)"><rect class="basic label-container" style="fill:#e3f2ee !important;stroke:#2f7d6d !important" rx="37.5" ry="37.5" x="-94.9453125" y="-37.5" width="189.890625" height="75"></rect><g class="label" style="color:#1c3d36 !important" transform="translate(-79.5703125, -31.5)"><rect></rect><foreignObject width="159.140625" height="63"><div style="color: rgb(28, 61, 54) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#1c3d36 !important" class="nodeLabel "><p>MockLoop: build it while<br>job hunting and use it<br>for interview practice</p></span></div></foreignObject></g></g></g></g></g></svg><figcaption>Figure 9.1  Suggested order: build eval basics with a small CantoBench version first, then the capstone, then add a project for your target role</figcaption></figure></div>
+<h3 id="coverage-table" class="sub core"><span>Coverage Table</span></h3>
+<p>The table below shows which topics each project covers (the numbers are the topic numbers in this handbook):</p>
+<table>
+<thead>
+<tr>
+<th>Area</th>
+<th>RegPilot</th>
+<th>ReceiptLens</th>
+<th>PR Guardian</th>
+<th>CantoBench</th>
+<th>MockLoop</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1 Software Fundamentals</td>
+<td>1.1, 1.3, 1.4, 1.6</td>
+<td>1.1, 1.3, 1.6</td>
+<td>1.1, 1.4, 1.6</td>
+<td>1.1, 1.2</td>
+<td>1.1, 1.2, 1.6</td>
+</tr>
+<tr>
+<td>2 LLMs &amp; RAG</td>
+<td>2.1–2.9, 2.11</td>
+<td>2.3, 2.7, 2.10</td>
+<td>2.2, 2.3, 2.11</td>
+<td>2.1, 2.3, 2.4, 2.10 (stretch)</td>
+<td>2.2, 2.3, 2.10, 2.11</td>
+</tr>
+<tr>
+<td>3 Agents &amp; Orchestration</td>
+<td>3.1, 3.2, 3.3, 3.4, 3.5, 3.10, 3.11</td>
+<td>3.2, 3.5</td>
+<td>3.1, 3.4–3.8, 3.11, 3.12</td>
+<td>3.2</td>
+<td>3.6–3.9</td>
+</tr>
+<tr>
+<td>4 Ops &amp; Evaluation</td>
+<td>4.1, 4.3–4.8, 4.11</td>
+<td>4.3, 4.5, 4.6</td>
+<td>4.5, 4.6, 4.9</td>
+<td>4.2, 4.6, 4.7, 4.10</td>
+<td>4.6, 4.7</td>
+</tr>
+<tr>
+<td>5 Safety &amp; Ethics</td>
+<td>5.1, 5.3, 5.4, 5.5</td>
+<td>5.2</td>
+<td>5.3, 5.4</td>
+<td>5.2</td>
+<td>5.1, 5.2</td>
+</tr>
+<tr>
+<td>6 ML Fundamentals</td>
+<td>6.1</td>
+<td>6.1–6.7, 6.8 and 6.9 (exercises)</td>
+<td>6.6</td>
+<td>6.1, 6.8–6.10 (stretch)</td>
+<td>6.1</td>
+</tr>
+<tr>
+<td>7 Build Projects</td>
+<td>7.1–7.6</td>
+<td>7.4, 7.5</td>
+<td>7.4, 7.5, 7.6</td>
+<td>7.2, 7.3, 7.6</td>
+<td>7.5</td>
+</tr>
+<tr>
+<td>8 Interviewing</td>
+<td>8.2, 8.6</td>
+<td>8.2, 8.8</td>
+<td>8.3</td>
+<td>8.1</td>
+<td>8.1–8.5</td>
+</tr>
+</tbody>
+</table>
+<p>When reading this table, note the following:</p>
+<ul>
+<li><strong>Topics marked "(stretch)" and "(exercises)"</strong>: The first appear only in that project's Stretch Goals, the second only in the advanced exercises under Exercises. If you skip those parts, you will not practise those topics. Neural networks, PyTorch and fine-tuning (6.8–6.10) fall into this group: the main milestones of all five projects are built on calling existing models, with no step that trains a neural network.</li>
+<li><strong>1.5 Python Basics: A Quick Tour</strong> Is a prerequisite for every project, so it is not listed.</li>
+<li><strong>Worked-example topics</strong>: 4.11 is a complete worked example of building an eval for a RAG system, and RegPilot's week 1–2 eval can follow its steps. The two system design examples 8.6 and 8.8 are close to the architectures of RegPilot and ReceiptLens respectively; after finishing the project, you can answer them with your own design and measured numbers. 8.7 (Customer Service Agent) has no matching project; you can add it to MockLoop's question bank as a system design question.</li>
+<li><strong>7.7</strong> Describes my public projects and a load test, as a reference when choosing a project and writing it up; it is not part of any project's exercises.</li>
+</ul>
+<h3 id="suggested-order" class="sub industry"><span>Suggested Order</span></h3>
+<ol>
+<li><strong>Do the small version of CantoBench first (1–2 weeks)</strong>: It builds the eval and judge basics that every later project uses.</li>
+<li><strong>Make RegPilot your main project</strong>: This is the project that goes first on your CV and that you explain in depth at interviews.</li>
+<li><strong>Choose one extra project for your target role</strong>:<ul>
+<li>If you want to join an AI startup or a developer tools company: choose PR Guardian</li>
+<li>If you want to work in finance, insurance or enterprise AI: choose ReceiptLens</li>
+</ul>
+</li>
+<li><strong>Build MockLoop while you are job hunting</strong>: Develop it and use it for interview practice at the same time, getting two things from one piece of work.</li>
+</ol>
+<h3 id="shared-principles" class="sub example"><span>Shared Principles</span></h3>
+<ul>
+<li>Every project builds its eval dataset in the first week, and every later change is proven with numbers.</li>
+<li>Every project is deployed and comes with a README and a demo video.</li>
+<li>After finishing each project, write a technical article backed by data (see 7.6 Launch &amp; Signal).</li>
+<li>Record every important technical decision (ADR); you will use them at interviews.</li>
+<li>Every project starts from the Version 0 in its Getting Started section: run the smallest version end to end once, get a first number, then extend it milestone by milestone.</li>
+<li>You must be able to state the source of every number on your CV: which dataset, how many questions, which command, which commit. The second half of each project's How to Evaluate section explains how these numbers are obtained and what counts as good enough.</li>
+</ul>
+<h3 id="exercises" class="sub practice"><span>Exercises</span></h3>
+<ul>
+<li><strong>Starter 1</strong>: Complete the checklist in For Beginners. Done when: you have a GitHub repository containing a script that calls an LLM API successfully once, and the API key does not appear in any commit (confirm by searching <code>git log -p</code>).</li>
+<li><strong>Starter 2</strong>: Based on your target role and the time you can give each week, choose a main project and one extra project. Done when: you have a note of no more than 200 words stating the hours you can give each week, the expected finish date, the reasons for your choice and the done criteria for Version 0.</li>
+<li><strong>Advanced 1</strong>: Write the first ADR for the chosen project (the subject can be one of the decisions listed in that project's Architecture section). Done when: on no more than one page you state the context, at least two options considered, the final choice and the reason, and the circumstances in which you would change the decision.</li>
+<li><strong>Advanced 2</strong>: Design the eval for the chosen project before writing any feature. Done when: you have a document listing 2–3 metrics to measure, how each metric is computed, the number of golden set questions and their source, and what figure each metric must reach to be good enough; every number comes with a reason.</li>
+</ul>

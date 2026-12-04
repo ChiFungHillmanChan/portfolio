@@ -67,7 +67,7 @@ jobs:
           aws s3 sync portfolio/build/games/ s3://$S3_BUCKET/games/ --cache-control "public,max-age=60" --metadata-directive REPLACE
           
           # Upload everything else (assets, etc) except static, games, and index
-          aws s3 sync portfolio/build/ s3://$S3_BUCKET/ --exclude "static/*" --exclude "index.html" --exclude "games/*" --exclude "room-viewer/*" --exclude "sw.js" --cache-control "public,max-age=60"
+          aws s3 sync portfolio/build/ s3://$S3_BUCKET/ --exclude "static/*" --exclude "index.html" --exclude "games/*" --exclude "room-viewer/*" --exclude "sw.js" --exclude "_prerender/*" --cache-control "public,max-age=60"
 
           # Native ES modules must have a JavaScript MIME type, including .mjs.
           # Versioned URLs bypass old CDN entries. Reuse is in the current iframe's
@@ -81,6 +81,18 @@ jobs:
           
           # Upload index.html with no-cache to ensure updates are seen immediately
           aws s3 cp portfolio/build/index.html s3://$S3_BUCKET/index.html --content-type "text/html" --cache-control "no-cache, no-store, must-revalidate" --metadata-directive REPLACE
+
+      - name: Upload handbook pages
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          S3_BUCKET: hillmanportfolio1
+        run: |
+          # The postbuild prerender writes one static page per handbook post and language (plus the
+          # handbook home) so link previews and crawlers see the post's own title and text. Each goes
+          # to its extensionless key, e.g. handbook/ai-engineer/<slug>/en, listed in the manifest as
+          # {key, file}. The general sync above skips _prerender/, so nothing else writes these keys.
+          node -e 'for (const { file, key } of JSON.parse(require("fs").readFileSync("portfolio/build/_prerender/manifest.json", "utf8"))) console.log(file, key)' \
+            | xargs -n 2 -P 8 sh -c 'aws s3 cp "portfolio/build/$0" "s3://$S3_BUCKET/$1" --content-type "text/html; charset=utf-8" --cache-control "no-cache, no-store, must-revalidate" --metadata-directive REPLACE --only-show-errors'
 
       - name: Refresh CloudFront
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

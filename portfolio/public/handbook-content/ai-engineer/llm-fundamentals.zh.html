@@ -1,0 +1,189 @@
+<h3 id="concept" class="sub concept"><span>概念</span></h3>
+<p>Large Language Model 是一個基於 Transformer 架構、以海量文字訓練而成的模型。它所做的事情十分簡單：根據前面的 token，預測下一個 token 的機率分佈。所有「對話」、「推理」、「寫 code」都是由這個機制延伸出來。</p>
+<h3 id="for-beginners" class="sub starter"><span>新手入門</span></h3>
+<p>第一次接觸 LLM 時，最容易誤會的是以為它像搜尋器或資料庫一樣「查出」答案。實際上，它的運作更接近手機輸入法的「下一個字建議」：輸入法根據你已經輸入的字，建議最可能出現的下一個字；LLM 做的是同一件事，只是它讀過的文字多出許多個數量級，而且每選出一個 token，便把它接回輸入，再預測下一個，如此重複，直至寫完整段回應。這個比喻有一點並不準確：輸入法只看前面數個字，LLM 則會參考 context window 內的全部內容，所以能夠遵從指示、延續對話和處理長文件。</p>
+<p>讀完本主題，你應該能夠以自己的語言解釋 token、context window 和 temperature，估算一段文字大約佔多少 token 和多少成本，並說明模型為何會自信地給出錯誤答案。</p>
+<ul>
+<li><strong>先備知識</strong>：無須任何 AI 或數學背景，只需要懂得執行一段 Python（見 1.5 Python 基礎速覽）。Transformer 內部的運算可以留待 6.8 Neural Networks 與 Deep Learning 基礎，此處無須預先懂得。</li>
+<li><strong>名詞解釋</strong>：<ul>
+<li><strong>LLM（Large Language Model）</strong>：以大量文字訓練、用來預測下一個 token 的模型，例如 Claude、GPT、Gemini。</li>
+<li><strong>Token</strong>：模型讀寫文字的最小單位，可以是一個字、半個英文單詞或一個標點。</li>
+<li><strong>Tokenizer</strong>：把文字切成 token、再把每個 token 換成一個編號（token ID）的工具。模型實際處理的是這些編號。</li>
+<li><strong>Context window</strong>：模型在一次 request 之內能夠處理的 token 上限，你傳入的內容和它產生的回應都計算在內。</li>
+<li><strong>Prompt</strong>：你傳給模型的全部輸入，包括指示、資料和對話歷史。</li>
+<li><strong>Sampling</strong>：模型計算出下一個 token 的機率分佈之後，按機率抽出一個 token 的步驟。</li>
+<li><strong>Temperature</strong>：控制抽樣隨機程度的參數。數值越低，越傾向選擇機率最高的 token。</li>
+<li><strong>Hallucination</strong>：模型寫出看似合理、實際上錯誤或沒有根據的內容。</li>
+</ul>
+</li>
+</ul>
+<div class="fig-block"><h3 id="diagram" class="sub diagram"><span>圖解</span></h3><figure class="diagram narrow"><svg id="hb-llm-fundamentals-1" width="100%" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" class="flowchart" style="max-width: min(70%, 390.25px);" viewBox="0 0 390.25 573" role="graphics-document document" aria-roledescription="flowchart-v2"><style>#hb-llm-fundamentals-1{font-family:"Noto Sans HK",sans-serif;font-size:14px;fill:#1c1c1e;}#hb-llm-fundamentals-1 .error-icon{fill:#f6f4f1;}#hb-llm-fundamentals-1 .error-text{fill:#090b0e;stroke:#090b0e;}#hb-llm-fundamentals-1 .edge-thickness-normal{stroke-width:1px;}#hb-llm-fundamentals-1 .edge-thickness-thick{stroke-width:3.5px;}#hb-llm-fundamentals-1 .edge-pattern-solid{stroke-dasharray:0;}#hb-llm-fundamentals-1 .edge-thickness-invisible{stroke-width:0;fill:none;}#hb-llm-fundamentals-1 .edge-pattern-dashed{stroke-dasharray:3;}#hb-llm-fundamentals-1 .edge-pattern-dotted{stroke-dasharray:2;}#hb-llm-fundamentals-1 .marker{fill:#6b6b70;stroke:#6b6b70;}#hb-llm-fundamentals-1 .marker.cross{stroke:#6b6b70;}#hb-llm-fundamentals-1 svg{font-family:"Noto Sans HK",sans-serif;font-size:14px;}#hb-llm-fundamentals-1 p{margin:0;}#hb-llm-fundamentals-1 .label{font-family:"Noto Sans HK",sans-serif;color:#1c1c1e;}#hb-llm-fundamentals-1 .cluster-label text{fill:#090b0e;}#hb-llm-fundamentals-1 .cluster-label span{color:#090b0e;}#hb-llm-fundamentals-1 .cluster-label span p{background-color:transparent;}#hb-llm-fundamentals-1 .label text,#hb-llm-fundamentals-1 span{fill:#1c1c1e;color:#1c1c1e;}#hb-llm-fundamentals-1 .node rect,#hb-llm-fundamentals-1 .node circle,#hb-llm-fundamentals-1 .node ellipse,#hb-llm-fundamentals-1 .node polygon,#hb-llm-fundamentals-1 .node path{fill:#fdf0e6;stroke:#E8701A;stroke-width:1px;}#hb-llm-fundamentals-1 .rough-node .label text,#hb-llm-fundamentals-1 .node .label text,#hb-llm-fundamentals-1 .image-shape .label,#hb-llm-fundamentals-1 .icon-shape .label{text-anchor:middle;}#hb-llm-fundamentals-1 .node .katex path{fill:#000;stroke:#000;stroke-width:1px;}#hb-llm-fundamentals-1 .rough-node .label,#hb-llm-fundamentals-1 .node .label,#hb-llm-fundamentals-1 .image-shape .label,#hb-llm-fundamentals-1 .icon-shape .label{text-align:center;}#hb-llm-fundamentals-1 .node.clickable{cursor:pointer;}#hb-llm-fundamentals-1 .root .anchor path{fill:#6b6b70!important;stroke-width:0;stroke:#6b6b70;}#hb-llm-fundamentals-1 .arrowheadPath{fill:#0b0b0b;}#hb-llm-fundamentals-1 .edgePath .path{stroke:#6b6b70;stroke-width:2.0px;}#hb-llm-fundamentals-1 .flowchart-link{stroke:#6b6b70;fill:none;}#hb-llm-fundamentals-1 .edgeLabel{background-color:#ffffff;text-align:center;}#hb-llm-fundamentals-1 .edgeLabel p{background-color:#ffffff;}#hb-llm-fundamentals-1 .edgeLabel rect{opacity:0.5;background-color:#ffffff;fill:#ffffff;}#hb-llm-fundamentals-1 .labelBkg{background-color:rgba(255, 255, 255, 0.5);}#hb-llm-fundamentals-1 .cluster rect{fill:#faf7f3;stroke:#d9d2c8;stroke-width:1px;}#hb-llm-fundamentals-1 .cluster text{fill:#090b0e;}#hb-llm-fundamentals-1 .cluster span{color:#090b0e;}#hb-llm-fundamentals-1 div.mermaidTooltip{position:absolute;text-align:center;max-width:200px;padding:2px;font-family:"Noto Sans HK",sans-serif;font-size:12px;background:#f6f4f1;border:1px solid #b9b4ad;border-radius:2px;pointer-events:none;z-index:100;}#hb-llm-fundamentals-1 .flowchartTitleText{text-anchor:middle;font-size:18px;fill:#1c1c1e;}#hb-llm-fundamentals-1 rect.text{fill:none;stroke-width:0;}#hb-llm-fundamentals-1 .icon-shape,#hb-llm-fundamentals-1 .image-shape{background-color:#ffffff;text-align:center;}#hb-llm-fundamentals-1 .icon-shape p,#hb-llm-fundamentals-1 .image-shape p{background-color:#ffffff;padding:2px;}#hb-llm-fundamentals-1 .icon-shape rect,#hb-llm-fundamentals-1 .image-shape rect{opacity:0.5;background-color:#ffffff;fill:#ffffff;}#hb-llm-fundamentals-1 :root{--mermaid-font-family:"Noto Sans HK",sans-serif;}#hb-llm-fundamentals-1 .hl&gt;*{fill:#E8701A!important;stroke:#b85510!important;color:#fff!important;font-weight:bold!important;}#hb-llm-fundamentals-1 .hl span{fill:#E8701A!important;stroke:#b85510!important;color:#fff!important;font-weight:bold!important;}#hb-llm-fundamentals-1 .hl tspan{fill:#fff!important;}#hb-llm-fundamentals-1 .soft&gt;*{fill:#fdf0e6!important;stroke:#E8701A!important;color:#1c1c1e!important;}#hb-llm-fundamentals-1 .soft span{fill:#fdf0e6!important;stroke:#E8701A!important;color:#1c1c1e!important;}#hb-llm-fundamentals-1 .soft tspan{fill:#1c1c1e!important;}#hb-llm-fundamentals-1 .dark&gt;*{fill:#2f3a4a!important;stroke:#2f3a4a!important;color:#fff!important;}#hb-llm-fundamentals-1 .dark span{fill:#2f3a4a!important;stroke:#2f3a4a!important;color:#fff!important;}#hb-llm-fundamentals-1 .dark tspan{fill:#fff!important;}#hb-llm-fundamentals-1 .good&gt;*{fill:#e3f2ee!important;stroke:#2f7d6d!important;color:#1c3d36!important;}#hb-llm-fundamentals-1 .good span{fill:#e3f2ee!important;stroke:#2f7d6d!important;color:#1c3d36!important;}#hb-llm-fundamentals-1 .good tspan{fill:#1c3d36!important;}#hb-llm-fundamentals-1 .bad&gt;*{fill:#fbe6e4!important;stroke:#c0392b!important;color:#7a1f16!important;}#hb-llm-fundamentals-1 .bad span{fill:#fbe6e4!important;stroke:#c0392b!important;color:#7a1f16!important;}#hb-llm-fundamentals-1 .bad tspan{fill:#7a1f16!important;}#hb-llm-fundamentals-1 .note&gt;*{fill:#f4f2ef!important;stroke:#b9b4ad!important;color:#55555a!important;stroke-dasharray:4 3!important;}#hb-llm-fundamentals-1 .note span{fill:#f4f2ef!important;stroke:#b9b4ad!important;color:#55555a!important;stroke-dasharray:4 3!important;}#hb-llm-fundamentals-1 .note tspan{fill:#55555a!important;}#hb-llm-fundamentals-1 .purple&gt;*{fill:#eee8f8!important;stroke:#6c4fb3!important;color:#2e2152!important;}#hb-llm-fundamentals-1 .purple span{fill:#eee8f8!important;stroke:#6c4fb3!important;color:#2e2152!important;}#hb-llm-fundamentals-1 .purple tspan{fill:#2e2152!important;}</style><g><marker id="hb-llm-fundamentals-1_flowchart-v2-pointEnd" class="marker flowchart-v2" viewBox="0 0 10 10" refX="5" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></path></marker><marker id="hb-llm-fundamentals-1_flowchart-v2-pointStart" class="marker flowchart-v2" viewBox="0 0 10 10" refX="4.5" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M 0 5 L 10 10 L 10 0 z" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></path></marker><marker id="hb-llm-fundamentals-1_flowchart-v2-circleEnd" class="marker flowchart-v2" viewBox="0 0 10 10" refX="11" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></circle></marker><marker id="hb-llm-fundamentals-1_flowchart-v2-circleStart" class="marker flowchart-v2" viewBox="0 0 10 10" refX="-1" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></circle></marker><marker id="hb-llm-fundamentals-1_flowchart-v2-crossEnd" class="marker cross flowchart-v2" viewBox="0 0 11 11" refX="12" refY="5.2" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M 1,1 l 9,9 M 10,1 l -9,9" class="arrowMarkerPath" style="stroke-width: 2; stroke-dasharray: 1, 0;"></path></marker><marker id="hb-llm-fundamentals-1_flowchart-v2-crossStart" class="marker cross flowchart-v2" viewBox="0 0 11 11" refX="-1" refY="5.2" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M 1,1 l 9,9 M 10,1 l -9,9" class="arrowMarkerPath" style="stroke-width: 2; stroke-dasharray: 1, 0;"></path></marker><g class="root"><g class="clusters"></g><g class="edgePaths"><path d="M211.195,74L211.195,77.667C211.195,81.333,211.195,88.667,211.195,95.333C211.195,102,211.195,108,211.195,111L211.195,114" id="L_A_C_0" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-llm-fundamentals-1_flowchart-v2-pointEnd)"></path><path d="M151.008,184L144.32,187.667C137.633,191.333,124.258,198.667,117.57,205.333C110.883,212,110.883,218,110.883,221L110.883,224" id="L_C_D_1" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-llm-fundamentals-1_flowchart-v2-pointEnd)"></path><path d="M110.883,315L110.883,318.667C110.883,322.333,110.883,329.667,122.741,341.104C134.6,352.541,158.316,368.083,170.175,375.853L182.033,383.624" id="L_D_G_2" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-llm-fundamentals-1_flowchart-v2-pointEnd)"></path><path d="M238.012,385.816L250.261,377.68C262.51,369.544,287.009,353.272,299.258,334.219C311.508,315.167,311.508,293.333,311.508,271.5C311.508,249.667,311.508,227.833,305.405,213.571C299.302,199.308,287.096,192.615,280.993,189.269L274.89,185.923" id="L_G_C_3" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-llm-fundamentals-1_flowchart-v2-pointEnd)"></path><path d="M211.695,446.5L211.612,453.583C211.529,460.667,211.362,474.833,211.279,488.417C211.195,502,211.195,515,211.195,521.5L211.195,528" id="L_G_H_4" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-llm-fundamentals-1_flowchart-v2-pointEnd)"></path></g><g class="edgeLabels"><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(311.5078125, 271.5)"><g class="label" transform="translate(-70.7421875, -10.5)"><foreignObject width="141.484375" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>否：新 token 接回輸入</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(211.1953125, 489)"><g class="label" transform="translate(-60.9140625, -21)"><foreignObject width="121.828125" height="42"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>是：stop sequence<br>或 max_tokens</p></span></div></foreignObject></g></g></g><g class="nodes"><g class="node default  " id="flowchart-A-0" transform="translate(211.1953125, 41)"><rect class="basic label-container" style="" x="-113.7890625" y="-33" width="227.578125" height="66"></rect><g class="label" style="" transform="translate(-89.7890625, -21)"><rect></rect><foreignObject width="179.578125" height="42"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>Tokenizer：文字 → token<br>受 context window 上限限制</p></span></div></foreignObject></g></g><g class="node default dark " id="flowchart-C-1" transform="translate(211.1953125, 151)"><rect class="basic label-container" style="fill:#2f3a4a !important;stroke:#2f3a4a !important" x="-107.921875" y="-33" width="215.84375" height="66"></rect><g class="label" style="color:#fff !important" transform="translate(-83.921875, -21)"><rect></rect><foreignObject width="167.84375" height="42"><div style="color: rgb(255, 255, 255) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#fff !important" class="nodeLabel "><p>Transformer：attention<br>每個 token 注意其他 token</p></span></div></foreignObject></g></g><g class="node default hl " id="flowchart-D-3" transform="translate(110.8828125, 271.5)"><rect class="basic label-container" style="fill:#E8701A !important;stroke:#b85510 !important" x="-102.8828125" y="-43.5" width="205.765625" height="87"></rect><g class="label" style="color:#fff !important;font-weight:bold !important" transform="translate(-78.8828125, -31.5)"><rect></rect><foreignObject width="157.765625" height="63"><div style="color: rgb(255, 255, 255) !important; font-weight: bold !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#fff !important;font-weight:bold !important" class="nodeLabel "><p>下一個 token 的機率分佈<br>Sampling：<br>temperature、top_p</p></span></div></foreignObject></g></g><g class="node default  " id="flowchart-G-5" transform="translate(211.1953125, 402.5)"><polygon points="43.5,0 87,-43.5 43.5,-87 0,-43.5" class="label-container" transform="translate(-43.5,43.5)"></polygon><g class="label" style="" transform="translate(-21, -10.5)"><rect></rect><foreignObject width="42" height="21"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>停止？</p></span></div></foreignObject></g></g><g class="node default good " id="flowchart-H-9" transform="translate(211.1953125, 548.5)"><rect class="basic label-container" style="fill:#e3f2ee !important;stroke:#2f7d6d !important" rx="16.5" ry="16.5" x="-38.125" y="-16.5" width="76.25" height="33"></rect><g class="label" style="color:#1c3d36 !important" transform="translate(-28, -10.5)"><rect></rect><foreignObject width="56" height="21"><div style="color: rgb(28, 61, 54) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#1c3d36 !important" class="nodeLabel "><p>輸出完成</p></span></div></foreignObject></g></g></g></g></g></svg><figcaption>圖 2.1　LLM 只做一件事：預測下一個 token，接回輸入，再重複</figcaption></figure></div>
+<h3 id="key-points" class="sub core"><span>核心重點</span></h3>
+<ul>
+<li><strong>Token</strong>：模型處理的單位，不等於字。Tokenizer 先把文字切成 token，再把每個 token 換成編號，模型只處理這些編號。英文大約 1 token ≈ 4 個字元；中文一個字大約是 0.9 至 1.5 個 token，視乎所用的 tokenizer。計費、context 限制全部以 token 計算（見例子一）。</li>
+<li><strong>Context window</strong>：模型一次看到的 token 上限，即單次 request 之內，傳入的 prompt 連同模型產生的回應合共可以有多少 token。超出上限的內容無法處理，上一次 request 的內容亦不會自動保留（見 2.3 Working with LLM APIs）。頂級模型普遍已經支援約 1M token，部分模型的輸出上限亦大幅提高（例如 Gemini 4 Argon 開啟 long decode 後，輸出可以延伸至接近 1M token，但與輸入共用同一個上限，一般單次回應仍然是數萬 token）；較小的模型和開源模型常見 128K 至 1M。但 context 越長，成本越高、速度越慢，而且模型對中間的資訊注意力會下降（「lost in the middle」）。</li>
+<li><strong>Transformer 和 attention</strong>：Transformer 是現今 LLM 採用的 neural network 架構，attention 是它的核心運算：每個 token 會「注意」其他 token，計算它們之間的關係，從而決定處理這個 token 時應該參考 context 內的哪些內容。例如讀到「它」字時，attention 令模型把注意力放在前文所指的名詞上。Attention 計算量和長度成平方關係，所以長 context 的成本較高。</li>
+<li><strong>訓練階段</strong>：模型的能力來自三個先後進行的訓練階段：Pre-training（學習語言和知識）→ Supervised fine-tuning（學習遵從指示）→ RLHF / RL（學習人類偏好和推理）。Pre-training 以海量文字練習預測下一個 token；supervised fine-tuning 以「指示和理想回應」的例子繼續訓練；RLHF（Reinforcement Learning from Human Feedback）和 RL 則按回應的好壞給予獎勵，令模型傾向產生較受認可的回應。</li>
+<li><strong>Sampling 參數</strong>：模型每一步輸出的是所有候選 token 的機率分佈，sampling 是按這個分佈抽出一個 token 的步驟，以下參數用來控制它：<code>temperature</code>（越高越隨機）、<code>top_p</code>、<code>max_tokens</code>、<code>stop sequences</code>。<code>temperature</code> 越低，越集中於機率最高的 token；<code>top_p</code> 表示只在累計機率達到 p 的數個最高機率 token 之中抽樣；<code>max_tokens</code> 是回應的 token 上限，到達後回應會被截斷；<code>stop sequences</code> 是一出現便停止生成的指定字串（見例子二）。注意：部分最新模型（尤其 reasoning model）已經不支援或不建議調整 <code>temperature</code>、<code>top_p</code>，要以 provider 文件為準。</li>
+<li><strong>Reasoning models</strong>：在回答之前先生成一段內部思考（thinking），對數學、code、多步推理的表現明顯更好，但速度較慢、成本較高。現在的主流模型大多內置思考能力，改用 effort 或 thinking level（例如 low / medium / high）控制思考深度，在質素、速度和成本之間取捨（詳見 2.11 Reasoning Models 與 Context Engineering）。</li>
+<li><strong>Hallucination</strong>：指模型寫出看似合理、實際上錯誤或沒有根據的內容。模型會自信地給出錯誤資訊，因為它是預測「似乎合理」的文字，而不是查閱資料。這是 RAG 和 eval 存在的原因。</li>
+<li><strong>Knowledge cutoff</strong>：訓練數據的截止日期。模型只知道訓練數據截止日期之前的資訊；其後發生的事情和你公司的內部資料，都要經 prompt、RAG 或工具提供。</li>
+</ul>
+<h3 id="in-practice" class="sub industry"><span>業界實況</span></h3>
+<ul>
+<li>主要閉源 provider：Anthropic（Claude）、OpenAI（GPT）、Google（Gemini）。開源 / open-weight：Qwen、DeepSeek、Google Gemma、OpenAI gpt-oss、Mistral、Meta Llama 等。</li>
+<li>模型更新很快，大約每數個月就有新一代。成熟團隊會令系統可以快速更換模型，再用自己的 eval 決定採用哪一個，而不是依賴 benchmark 排名。</li>
+<li>選擇模型主要考慮四項：質素、延遲、成本、數據私隱（例如可否在自己的 cloud region 使用）。</li>
+</ul>
+<p>2026 年 11 月的主要模型（只作參考，請以各 provider 的最新文件為準）：</p>
+<table>
+<thead>
+<tr>
+<th>Provider</th>
+<th>模型（API ID）</th>
+<th>定位</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Anthropic</td>
+<td>Claude Fable 5.2（<code>claude-fable-5-2</code>）</td>
+<td>最高能力的公開模型（Mythos 級），適合最困難的 coding 和技術工作；同一模型的 Mythos 5.2 只開放給經審核的機構</td>
+</tr>
+<tr>
+<td>Anthropic</td>
+<td>Claude Opus 5.5（<code>claude-opus-5-5</code>）</td>
+<td>需要深入判斷的複雜工作</td>
+</tr>
+<tr>
+<td>Anthropic</td>
+<td>Claude Sonnet 5.5（<code>claude-sonnet-5-5</code>）、Haiku 5.5（<code>claude-haiku-5-5</code>）</td>
+<td>日常任務；大量、低成本、低延遲任務</td>
+</tr>
+<tr>
+<td>OpenAI</td>
+<td>GPT-6.2 Astra、GPT-6.2 Sol（<code>gpt-6.2-astra</code>、<code>gpt-6.2-sol</code>）</td>
+<td>最新的 GPT-6.2 系列，可用 Responses API 或 Chat Completions API</td>
+</tr>
+<tr>
+<td>Google</td>
+<td>Gemini 4 Argon、Carbon、Hydrogen（例如 <code>gemini-4-argon</code>、<code>gemini-4-hydrogen</code>）</td>
+<td>Argon、Carbon 主打深度推理和長時間 agent 任務；Hydrogen 是快速、適合日常 coding 和 agent 工作的型號</td>
+</tr>
+<tr>
+<td>開源</td>
+<td>Qwen3.8、DeepSeek V4、Gemma 4、gpt-oss</td>
+<td>可自行部署；DeepSeek V4 和大型 Qwen3.8 都是 MoE 架構</td>
+</tr>
+</tbody>
+</table>
+<h3 id="common-mistakes" class="sub pitfall"><span>常見錯誤</span></h3>
+<ul>
+<li><strong>以字數估算 token</strong>：中文一個字大約佔 0.9 至 1.5 個 token（視乎 tokenizer），按英文「4 個字元 1 個 token」的比例估算，會把成本低估數倍，甚至超出 context window。正確做法：用 provider 的 token 計算 API 或 response 的 usage 量度實際數字。</li>
+<li><strong>把 LLM 當作資料庫</strong>：直接詢問公司政策、最新價格等事實，模型會自信地給出看似合理但錯誤的答案。正確做法：事實性問題要配合 RAG 或工具取得資料，並要求標明來源。</li>
+<li><strong>以為 context 越長越好</strong>：把所有資料一次放入 context，成本和延遲上升，中段的資訊亦容易被忽略。正確做法：只放入與當前步驟相關的內容，重要指示放在開頭或結尾。</li>
+<li><strong>依賴 <code>temperature=0</code> 保證輸出完全一致</strong>：即使設定為 0，輸出仍可能有差異，而部分新模型已不接受這個參數。正確做法：以 structured outputs 固定格式，並在 eval 設定可接受的範圍，而不是假設結果必定相同。</li>
+</ul>
+<div class="ex-block"><h3 id="examples" class="sub example"><span>例子</span></h3>
+<p><strong>例子一：計算 token 數量和估算成本</strong>（Token，需要安裝 <code>tiktoken</code>）</p>
+<pre><code class="hl language-python"><span class="c1"># tiktoken：OpenAI 公開的 tokenizer library，可以在本機計算 token 數量</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">tiktoken</span>
+<span class="c1"># enc：tokenizer object，負責把文字切成 token</span>
+<span class="c1"># o200k_base 是較新的詞表（GPT-4o 起採用）；首次使用時會下載詞表檔案</span>
+<span class="n">enc</span> <span class="o">=</span> <span class="n">tiktoken</span><span class="o">.</span><span class="nf">get_encoding</span><span class="p">(</span><span class="s2">"o200k_base"</span><span class="p">)</span>
+<span class="c1"># enc.encode(文字) 返回 token ID 的 list，其長度就是 token 數量</span>
+<span class="nf">print</span><span class="p">(</span><span class="nf">len</span><span class="p">(</span><span class="n">enc</span><span class="o">.</span><span class="nf">encode</span><span class="p">(</span><span class="s2">"Hello world"</span><span class="p">)))</span>      <span class="c1"># 2</span>
+<span class="nf">print</span><span class="p">(</span><span class="nf">len</span><span class="p">(</span><span class="n">enc</span><span class="o">.</span><span class="nf">encode</span><span class="p">(</span><span class="s2">"你好世界"</span><span class="p">)))</span>           <span class="c1"># 2</span>
+<span class="c1"># old：較舊的詞表（GPT-4 年代）；同一段文字，換一個 tokenizer，token 數便不同</span>
+<span class="n">old</span> <span class="o">=</span> <span class="n">tiktoken</span><span class="o">.</span><span class="nf">get_encoding</span><span class="p">(</span><span class="s2">"cl100k_base"</span><span class="p">)</span>
+<span class="nf">print</span><span class="p">(</span><span class="nf">len</span><span class="p">(</span><span class="n">old</span><span class="o">.</span><span class="nf">encode</span><span class="p">(</span><span class="s2">"你好世界"</span><span class="p">)))</span>           <span class="c1"># 5</span>
+<span class="c1"># ids：「Hello world」的兩個 token ID；decode 把編號還原成文字</span>
+<span class="n">ids</span> <span class="o">=</span> <span class="n">enc</span><span class="o">.</span><span class="nf">encode</span><span class="p">(</span><span class="s2">"Hello world"</span><span class="p">)</span>
+<span class="nf">print</span><span class="p">(</span><span class="n">ids</span><span class="p">)</span>                                 <span class="c1"># [13225, 2375]</span>
+<span class="c1"># 逐個 token 還原，可見空格屬於第二個 token</span>
+<span class="nf">print</span><span class="p">([</span><span class="n">enc</span><span class="o">.</span><span class="nf">decode</span><span class="p">([</span><span class="n">i</span><span class="p">])</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="n">ids</span><span class="p">])</span>      <span class="c1"># ['Hello', ' world']</span>
+<span class="c1"># 估算成本（以 Claude Sonnet 5.5 的輸入價為例）：輸入 10,000 token × 每百萬 token $2 = $0.02</span>
+<span class="c1"># 兩套詞表都是 OpenAI 的 tokenizer，只作估算</span>
+<span class="c1"># Claude 的實際 token 數要看 API 的 count_tokens 或 response.usage</span>
+</code></pre></div>
+<p>在仍然支援 sampling 參數的模型上，同一個問題用 <code>temperature=0</code> 會得到最穩定的答案（但不保證完全一樣）；<code>temperature=1</code> 適合 brainstorm 或創意寫作。較新的 Claude 模型已不接受自訂 <code>temperature</code>、<code>top_p</code>，會直接返回錯誤。</p>
+<p>以下例子無須呼叫任何模型，只以 NumPy 重現 sampling 這一步，用來理解 <code>temperature</code> 和 <code>top_p</code> 實際做了什麼。</p>
+<div class="ex-block long"><p><strong>例子二：temperature 和 top_p 如何改變抽樣結果</strong>（Sampling 參數，只需要 NumPy）</p>
+<pre class="long"><code class="hl language-python"><span class="kn">import</span><span class="w"> </span><span class="nn">numpy</span><span class="w"> </span><span class="k">as</span><span class="w"> </span><span class="nn">np</span>
+
+<span class="c1"># tokens：假設模型讀完「今天天氣很」之後，考慮的 4 個候選 token</span>
+<span class="c1"># logits：模型為每個候選給出的原始分數，分數越高代表越可能是下一個 token</span>
+<span class="n">tokens</span> <span class="o">=</span> <span class="p">[</span><span class="s2">"好"</span><span class="p">,</span> <span class="s2">"熱"</span><span class="p">,</span> <span class="s2">"差"</span><span class="p">,</span> <span class="s2">"香蕉"</span><span class="p">]</span>
+<span class="n">logits</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="nf">array</span><span class="p">([</span><span class="mf">3.0</span><span class="p">,</span> <span class="mf">2.0</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="o">-</span><span class="mf">2.0</span><span class="p">])</span>
+
+<span class="c1"># to_probs：把分數轉成機率分佈（softmax），temperature 控制分佈有多集中</span>
+<span class="c1">#   logits：每個候選 token 的分數（array）</span>
+<span class="c1">#   temperature：大於 0 的數字；越小越集中於最高分的 token</span>
+<span class="c1">#   返回值：總和為 1 的機率 array，次序與 logits 相同</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">to_probs</span><span class="p">(</span><span class="n">logits</span><span class="p">,</span> <span class="n">temperature</span><span class="p">):</span>
+    <span class="c1"># scaled：分數除以 temperature；temperature 越小，分數之間的差距越大</span>
+    <span class="n">scaled</span> <span class="o">=</span> <span class="n">logits</span> <span class="o">/</span> <span class="n">temperature</span>
+    <span class="c1"># 減去最大值只為避免數值溢出，不會改變最後的機率</span>
+    <span class="n">exp</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="nf">exp</span><span class="p">(</span><span class="n">scaled</span> <span class="o">-</span> <span class="n">scaled</span><span class="o">.</span><span class="nf">max</span><span class="p">())</span>
+    <span class="k">return</span> <span class="n">exp</span> <span class="o">/</span> <span class="n">exp</span><span class="o">.</span><span class="nf">sum</span><span class="p">()</span>
+
+<span class="c1"># top_p_filter：只保留累計機率剛達到 top_p 的數個最高機率 token</span>
+<span class="c1">#   probs：機率 array；top_p：0 至 1 之間的數字</span>
+<span class="c1">#   返回值：其餘 token 的機率變成 0、並重新調整至總和為 1 的 array</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">top_p_filter</span><span class="p">(</span><span class="n">probs</span><span class="p">,</span> <span class="n">top_p</span><span class="p">):</span>
+    <span class="c1"># order：由高至低排列的位置；cum：排序後的累計機率</span>
+    <span class="n">order</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="nf">argsort</span><span class="p">(</span><span class="o">-</span><span class="n">probs</span><span class="p">)</span>
+    <span class="n">cum</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="nf">cumsum</span><span class="p">(</span><span class="n">probs</span><span class="p">[</span><span class="n">order</span><span class="p">])</span>
+    <span class="c1"># keep：累計機率首次達到 top_p 之前（包括該個）的 token</span>
+    <span class="n">keep</span> <span class="o">=</span> <span class="n">order</span><span class="p">[:</span> <span class="nf">int</span><span class="p">(</span><span class="n">np</span><span class="o">.</span><span class="nf">searchsorted</span><span class="p">(</span><span class="n">cum</span><span class="p">,</span> <span class="n">top_p</span><span class="p">))</span> <span class="o">+</span> <span class="mi">1</span><span class="p">]</span>
+    <span class="n">out</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="nf">zeros_like</span><span class="p">(</span><span class="n">probs</span><span class="p">)</span>
+    <span class="n">out</span><span class="p">[</span><span class="n">keep</span><span class="p">]</span> <span class="o">=</span> <span class="n">probs</span><span class="p">[</span><span class="n">keep</span><span class="p">]</span>
+    <span class="k">return</span> <span class="n">out</span> <span class="o">/</span> <span class="n">out</span><span class="o">.</span><span class="nf">sum</span><span class="p">()</span>
+</code></pre></div>
+<div class="ex-block"><p>接著在同一個檔案呼叫這兩個函數，觀察三個 <code>temperature</code> 值和 <code>top_p</code> 的效果：</p>
+<pre><code class="hl language-python"><span class="k">for</span> <span class="n">t</span> <span class="ow">in</span> <span class="p">(</span><span class="mf">0.2</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">,</span> <span class="mf">2.0</span><span class="p">):</span>
+    <span class="nf">print</span><span class="p">(</span><span class="n">t</span><span class="p">,</span> <span class="nf">dict</span><span class="p">(</span><span class="nf">zip</span><span class="p">(</span><span class="n">tokens</span><span class="p">,</span> <span class="nf">to_probs</span><span class="p">(</span><span class="n">logits</span><span class="p">,</span> <span class="n">t</span><span class="p">)</span><span class="o">.</span><span class="nf">round</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span><span class="o">.</span><span class="nf">tolist</span><span class="p">())))</span>
+<span class="c1"># 0.2 {'好': 0.993, '熱': 0.007, '差': 0.0, '香蕉': 0.0}</span>
+<span class="c1"># 1.0 {'好': 0.662, '熱': 0.244, '差': 0.09, '香蕉': 0.004}</span>
+<span class="c1"># 2.0 {'好': 0.486, '熱': 0.295, '差': 0.179, '香蕉': 0.04}</span>
+
+<span class="c1"># p：temperature=1 時的機率分佈</span>
+<span class="n">p</span> <span class="o">=</span> <span class="nf">to_probs</span><span class="p">(</span><span class="n">logits</span><span class="p">,</span> <span class="mf">1.0</span><span class="p">)</span>
+<span class="nf">print</span><span class="p">(</span><span class="nf">dict</span><span class="p">(</span><span class="nf">zip</span><span class="p">(</span><span class="n">tokens</span><span class="p">,</span> <span class="nf">top_p_filter</span><span class="p">(</span><span class="n">p</span><span class="p">,</span> <span class="mf">0.9</span><span class="p">)</span><span class="o">.</span><span class="nf">round</span><span class="p">(</span><span class="mi">3</span><span class="p">)</span><span class="o">.</span><span class="nf">tolist</span><span class="p">())))</span>
+<span class="c1"># {'好': 0.731, '熱': 0.269, '差': 0.0, '香蕉': 0.0}</span>
+
+<span class="c1"># rng：隨機數產生器；固定 seed，令每次執行的結果相同</span>
+<span class="n">rng</span> <span class="o">=</span> <span class="n">np</span><span class="o">.</span><span class="n">random</span><span class="o">.</span><span class="nf">default_rng</span><span class="p">(</span><span class="mi">0</span><span class="p">)</span>
+<span class="c1"># 按機率抽 8 次：每次的結果可以不同，所以同一個 prompt 會得到不同答案</span>
+<span class="nf">print</span><span class="p">([</span><span class="nf">str</span><span class="p">(</span><span class="n">rng</span><span class="o">.</span><span class="nf">choice</span><span class="p">(</span><span class="n">tokens</span><span class="p">,</span> <span class="n">p</span><span class="o">=</span><span class="n">p</span><span class="p">))</span> <span class="k">for</span> <span class="n">_</span> <span class="ow">in</span> <span class="nf">range</span><span class="p">(</span><span class="mi">8</span><span class="p">)])</span>
+<span class="c1"># ['好', '好', '好', '好', '熱', '差', '好', '熱']</span>
+</code></pre></div>
+<h3 id="walkthrough" class="sub walk"><span>逐步解說</span></h3>
+<ol>
+<li>例子一以 <code>uv run --with tiktoken python tokens.py</code> 執行（或先 <code>pip install tiktoken</code>）。<code>tiktoken.get_encoding(...)</code> 首次執行時會經網絡下載詞表檔案並存入 cache，所以第一次需要連線，其後可以離線執行。整個例子都在本機運算，沒有呼叫任何模型。</li>
+<li><code>enc.encode("Hello world")</code> 把文字切成 token，返回編號 list <code>[13225, 2375]</code>，長度是 2。逐個 <code>decode</code> 後可見兩個 token 分別是 <code>Hello</code> 和 <code>world</code>，空格屬於第二個 token。模型看到的只是這兩個編號。</li>
+<li>同樣是 4 個字的「你好世界」，以 <code>o200k_base</code> 計算得到 2 個 token，以較舊的 <code>cl100k_base</code> 計算卻得到 5 個。以本書的中文段落實測，<code>o200k_base</code> 大約每字 0.9 個 token，<code>cl100k_base</code> 大約每字 1.4 至 1.5 個，而英文大約 4 個字元才是 1 個 token。可見中文不能以字數代替 token 數，亦不能沿用英文的比例；Claude 使用另一套 tokenizer，實際數字要以 <code>count_tokens</code> 量度。</li>
+<li>成本估算只是算術：token 數乘以單價。輸入和輸出的單價不同，所以兩者要分開計算，再相加。</li>
+<li>例子二的 <code>to_probs(logits, 0.2)</code> 把 99.3% 的機率集中於「好」；<code>temperature</code> 是 1.0 時，「好」佔 66.2%、「熱」佔 24.4%；升至 2.0 時分佈變得較平均，連毫不合理的「香蕉」亦有 4% 機會被選中。這就是 temperature 越高、輸出越隨機的原因。</li>
+<li><code>top_p_filter(p, 0.9)</code> 由機率最高的 token 開始累加，「好」和「熱」合共 90.6%，已達到 0.9，所以只保留這兩個，其餘的機率變成 0，再重新調整至總和為 1。機率極低的 token 因而不會被抽中。</li>
+<li>最後以 <code>rng.choice</code> 按機率抽 8 次，得到 <code>['好', '好', '好', '好', '熱', '差', '好', '熱']</code>：大部分是「好」，但不是每次都相同。真正的模型每產生一個 token 都重複這一步，所以同一個 prompt 可以得到不同的回應。</li>
+<li><strong>初學者常見的第一個錯誤</strong>：出現 <code>ModuleNotFoundError: No module named 'tiktoken'</code>（或 <code>numpy</code>）。原因是執行程式的 Python 環境沒有安裝該 library，往往是安裝在另一個環境。修正方法：以 <code>uv run --with tiktoken python 檔名.py</code> 執行，或先啟動 project 的 virtual environment 再安裝。</li>
+</ol>
+<h3 id="interview-questions" class="sub qa"><span>面試問答</span></h3>
+<p><strong>問：LLM 為何會 hallucinate？可以如何減少？</strong></p>
+<ul>
+<li><strong>簡答</strong>：LLM 是預測「最可能的下一個 token」，而不是查閱事實，所以在缺乏資料時仍會生成看似合理的內容。可以用 RAG 提供資料、要求引用來源、容許回答「不知道」，並以 eval 量度。</li>
+<li><strong>深入</strong>：Hallucination 是生成機制的必然結果，不能靠 prompt 完全消除，只能降低發生率和提高可偵測性。做法分三層：輸入層以 RAG 或工具提供可靠資料；指示層要求只根據資料回答、標明 citation、資料不足時明言；輸出層以 faithfulness eval 或另一次 LLM 呼叫，檢查答案是否有資料支持。Trade-off 是 grounding 越嚴格，模型越常拒絕回答，需要按場景（例如合規查詢和創意寫作）調整。</li>
+</ul>
+<p><strong>問：Context window 已達 1M token，是否代表不再需要 RAG？</strong></p>
+<ul>
+<li><strong>簡答</strong>：不是。長 context 適合小型、固定的資料；資料量大、經常更新或需要權限控制時，RAG 仍然成本較低、速度較快，亦較易追查來源。</li>
+<li><strong>深入</strong>：每次 request 都放入全部資料，成本和延遲隨 token 數上升；prompt caching 可以減輕，但資料一有更新，cache 便會失效。長 context 亦有「lost in the middle」的問題，資料越多，中段內容越容易被忽略。RAG 則把問題變成 retrieval 質素：找不到正確的 chunk，答案同樣出錯。實務上兩者經常結合：先 retrieve 較多內容，再交由長 context 模型處理，並用 eval 比較不同方案在自己數據上的準確度和成本。</li>
+</ul>
+<h3 id="exercises" class="sub practice"><span>動手練習</span></h3>
+<ul>
+<li><strong>入門一</strong>：以例子一的 tokenizer，分別計算一段約 100 字的中文和一段意思相同的英文各佔多少 token。完成標準：寫下兩個數字，以及「每個中文字平均多少 token」和「每個英文單詞平均多少 token」，並能解釋為何不能以字數估算成本。</li>
+<li><strong>入門二</strong>：修改例子二，把 <code>temperature</code> 分別設為 0.5 和 5，並把抽樣次數由 8 次改為 1,000 次，統計每個 token 被抽中的次數。完成標準：指出 temperature 升高時「香蕉」被抽中的比例如何變化，並以一句話解釋原因。</li>
+<li><strong>進階一</strong>：以 provider 的 token 計算 API（例如 Anthropic SDK 的 <code>client.messages.count_tokens</code>）量度至少 20 段文字（中英各半）的實際 token 數，與例子一的估算比較。完成標準：一個表列出每段文字的兩個數字和誤差百分比，並寫明成本預算應預留多少餘量。</li>
+<li><strong>進階二</strong>：編寫函數 <code>estimate_cost(input_tokens, output_tokens, model)</code>，各模型的單價由設定檔讀取，而不是寫在 code 內，並為它編寫測試。完成標準：測試涵蓋至少兩個模型，以及「模型不在價目表內」的錯誤情況，全部通過。</li>
+</ul>

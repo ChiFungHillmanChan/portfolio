@@ -1,0 +1,292 @@
+/*
+ * The body of a handbook post: HTML exported from the handbook's Markdown
+ * (public/handbook-content/<handbook>/<slug>.<zh|en>.html). Tailwind does not scan those
+ * files, so their elements are styled here. Dark mode follows the site: `.dark` on an ancestor.
+ *
+ * Diagrams are inline SVG whose flowchart labels are HTML inside <foreignObject>. Every text
+ * rule below skips anything inside an <svg> (`:not(svg *)`), so a diagram keeps the look it was
+ * measured with at export.
+ */
+
+.handbook-article {
+  --hb-accent: #e8701a;
+  --hb-line: #e5e7eb;
+  font-size: 1.0625rem;
+  line-height: 1.8;
+  color: #1f2937;
+  overflow-wrap: break-word;
+}
+.dark .handbook-article {
+  --hb-line: #4b5563;
+  color: #e5e7eb;
+}
+
+.handbook-article [id] {
+  /* The site header stays fixed at the top (about 4.5rem), so a heading
+     reached from a #link must stop below it, not behind it. */
+  scroll-margin-top: 6rem;
+}
+
+/* Text */
+.handbook-article p:not(svg *) {
+  margin: 0 0 1rem;
+}
+.handbook-article :is(ul, ol):not(svg *) {
+  margin: 0 0 1.25rem;
+  padding-left: 1.5rem;
+}
+.handbook-article ul:not(svg *) {
+  list-style: disc;
+}
+.handbook-article ol:not(svg *) {
+  list-style: decimal;
+}
+.handbook-article li:not(svg *) {
+  margin: 0.35rem 0;
+}
+.handbook-article li > :is(ul, ol):not(svg *) {
+  margin: 0.25rem 0 0.5rem;
+}
+.handbook-article :is(strong, b):not(svg *) {
+  font-weight: 700;
+  color: #111827;
+}
+.dark .handbook-article :is(strong, b):not(svg *) {
+  color: #fff;
+}
+.handbook-article em:not(svg *) {
+  font-style: italic;
+}
+.handbook-article a:not(svg *) {
+  color: #3b82f6;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Section headings: a coloured pill per kind of section, as in the printed handbook */
+.handbook-article h3.sub {
+  margin: 2.75rem 0 1rem;
+  font-size: 1rem;
+  line-height: 1.4;
+}
+.handbook-article > h3.sub:first-child,
+.handbook-article > :first-child > h3.sub:first-child {
+  margin-top: 0;
+}
+.handbook-article h3.sub span,
+.handbook-article .pill {
+  display: inline-block;
+  padding: 0.2rem 0.9rem;
+  border-radius: 9999px;
+  font-weight: 700;
+  color: #fff;
+  white-space: nowrap;
+}
+.handbook-article .pill {
+  padding: 0.1rem 0.7rem;
+  font-size: 0.8125rem;
+}
+.handbook-article :is(h3.sub.concept span, .pill.concept) { background: #2f3a4a; }
+.handbook-article :is(h3.sub.core span, .pill.core) { background: var(--hb-accent); }
+.handbook-article :is(h3.sub.industry span, .pill.industry) { background: #2f7d6d; }
+.handbook-article :is(h3.sub.example span, .pill.example) { background: #6c4fb3; }
+.handbook-article :is(h3.sub.diagram span, .pill.diagram) { background: #2a6f97; }
+.handbook-article :is(h3.sub.pitfall span, .pill.pitfall) { background: #b23b2e; }
+.handbook-article :is(h3.sub.qa span, .pill.qa) { background: #8a6a12; }
+.handbook-article :is(h3.sub.starter span, .pill.starter) { background: #1b8a8f; }
+.handbook-article :is(h3.sub.walk span, .pill.walk) { background: #5b6472; }
+.handbook-article :is(h3.sub.practice span, .pill.practice) { background: #a8456b; }
+/* The dark slate of "concept" would disappear into the dark page. */
+.dark .handbook-article :is(h3.sub.concept span, .pill.concept) { background: #52627a; }
+
+/* Preface headings */
+.handbook-article h2.plain {
+  margin: 3rem 0 1rem;
+  padding-bottom: 0.5rem;
+  border-bottom: 2px solid var(--hb-accent);
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.3;
+  color: #111827;
+}
+.handbook-article > :first-child > h2.plain:first-child {
+  margin-top: 0;
+}
+.handbook-article h3.plain {
+  margin: 2rem 0 0.75rem;
+  font-size: 1.125rem;
+  font-weight: 700;
+  color: #111827;
+}
+.dark .handbook-article :is(h2.plain, h3.plain) {
+  color: #fff;
+}
+.handbook-article .preface .sign {
+  margin-top: 2rem;
+  text-align: right;
+  font-weight: 700;
+}
+
+/* Code */
+.handbook-article code:not(svg *) {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Noto Sans Mono CJK HK", monospace;
+  font-size: 0.875em;
+}
+.handbook-article :is(p, li, td, th) > code:not(svg *) {
+  padding: 0.1em 0.35em;
+  border-radius: 0.25rem;
+  background: #f2eee9;
+  color: #1f2937;
+}
+.dark .handbook-article :is(p, li, td, th) > code:not(svg *) {
+  background: #374151;
+  color: #f3f4f6;
+}
+/* A code block scrolls sideways inside its own box; the page never does. */
+.handbook-article pre {
+  margin: 0 0 1.5rem;
+  padding: 1rem 1.25rem;
+  overflow-x: auto;
+  border-left: 3px solid var(--hb-accent);
+  border-radius: 0.75rem;
+  background: #1f2227;
+  color: #e9e6e1;
+  font-size: 0.875rem;
+  line-height: 1.6;
+  white-space: pre;
+  tab-size: 4;
+}
+.dark .handbook-article pre {
+  box-shadow: 0 0 0 1px #374151;
+}
+.handbook-article pre code {
+  padding: 0;
+  background: none;
+  color: inherit;
+  font-size: inherit;
+  white-space: inherit;
+}
+/* Syntax colours after the VS Code Dark+ theme (Pygments token classes), as in the printed handbook */
+.handbook-article pre :is(.c, .ch, .cm, .c1, .cs, .cp, .cpf) { color: #7fb069; } /* comments */
+.handbook-article pre :is(.k, .kn, .kr, .kp) { color: #c586c0; } /* keywords */
+.handbook-article pre :is(.kc, .kd, .ow, .bp, .si) { color: #569cd6; } /* True/None, and/or/in, self, f-string braces */
+.handbook-article pre :is(.nf, .fm, .nd) { color: #dcdcaa; } /* functions and decorators */
+.handbook-article pre :is(.nc, .nn, .nb, .kt, .ne) { color: #4ec9b0; } /* classes, modules, built-in types */
+.handbook-article pre :is(.n, .nv, .vi, .vc, .vg, .py, .na, .nx, .nt, .no) { color: #9cdcfe; } /* names */
+.handbook-article pre :is(.s, .sa, .sb, .sc, .dl, .sd, .s2, .sh, .sx, .sr, .s1, .ss) { color: #ce9178; } /* strings */
+.handbook-article pre .se { color: #d7ba7d; } /* escapes */
+.handbook-article pre :is(.m, .mb, .mf, .mh, .mi, .il, .mo) { color: #b5cea8; } /* numbers */
+.handbook-article pre :is(.o, .p) { color: #d4d4d4; } /* operators and punctuation */
+
+/* Tables: a wide table scrolls sideways inside its own box. */
+.handbook-article table:not(svg *) {
+  display: block;
+  max-width: 100%;
+  margin: 0 0 1.5rem;
+  overflow-x: auto;
+  border-collapse: collapse;
+  font-size: 0.9375rem;
+  line-height: 1.6;
+}
+.handbook-article :is(th, td):not(svg *) {
+  min-width: 7rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--hb-line);
+  text-align: left;
+  vertical-align: top;
+}
+.handbook-article th:not(svg *) {
+  background: #f9fafb;
+  font-weight: 600;
+  color: #111827;
+}
+.dark .handbook-article th:not(svg *) {
+  background: #374151;
+  color: #fff;
+}
+/* The preface's key to the section pills is a layout table, without lines. */
+.handbook-article table.legend :is(td, th) {
+  min-width: 0;
+  padding: 0.4rem 1rem 0.4rem 0;
+  border: none;
+  vertical-align: middle;
+}
+
+/* Diagrams: drawn in the light theme, so they sit on a white card in both themes. */
+.handbook-article figure.diagram {
+  margin: 1.75rem 0;
+  padding: 1rem;
+  overflow-x: auto;
+  border: 1px solid #e5e7eb;
+  border-radius: 1rem;
+  background: #fff;
+  color: #1c1c1e;
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: center;
+}
+.dark .handbook-article figure.diagram {
+  border-color: #4b5563;
+}
+.handbook-article figure.diagram svg {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+.handbook-article figure.diagram figcaption {
+  margin-top: 0.75rem;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  color: #6b7280;
+}
+
+/* The preface's key to the diagram colours */
+.handbook-article .lg-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem 2rem;
+  margin: 0.75rem 0 1.25rem;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+@media (min-width: 640px) {
+  .handbook-article .lg-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.handbook-article .lg-grid > div {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+.handbook-article .sw {
+  flex: none;
+  display: inline-block;
+  min-width: 7.5rem;
+  padding: 0.1rem 0.5rem;
+  border: 1px solid;
+  border-radius: 0.25rem;
+  font-size: 0.8125rem;
+  text-align: center;
+}
+.handbook-article .sw.hl { background: #e8701a; border-color: #b85510; color: #fff; font-weight: 700; }
+.handbook-article .sw.soft { background: #fdf0e6; border-color: #e8701a; color: #1c1c1e; }
+.handbook-article .sw.dark { background: #2f3a4a; border-color: #2f3a4a; color: #fff; }
+.handbook-article .sw.good { background: #e3f2ee; border-color: #2f7d6d; color: #1c3d36; }
+.handbook-article .sw.bad { background: #fbe6e4; border-color: #c0392b; color: #7a1f16; }
+.handbook-article .sw.note { background: #f4f2ef; border: 1px dashed #b9b4ad; color: #55555a; }
+.handbook-article .sw.purple { background: #eee8f8; border-color: #6c4fb3; color: #2e2152; }
+.handbook-article .ln {
+  flex: none;
+  display: inline-block;
+  width: 7.5rem;
+  height: 0;
+  border-top: 1.6px solid #6b6b70;
+}
+.handbook-article .ln.dashed {
+  border-top-style: dashed;
+}
+.dark .handbook-article .ln {
+  border-top-color: #9ca3af;
+}

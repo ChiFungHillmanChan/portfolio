@@ -1,85 +1,36 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
-import handbooks, { pdfUrl, releasedParts } from '../data/handbooks';
-import supportLinks, { isHandbookCheckout, isStripeCheckoutUrl } from '../data/supportLinks';
+import handbooks from '../data/handbooks';
+import { findPost, paymentReference, postPath } from '../data/handbookPosts';
 import {
-  goToCheckout, hasSupported, markSupported, readLanguage, rememberLanguage, rememberPendingDownload, takePendingDownload,
+  markSupported, readLanguage, rememberLanguage, takeReturnPath,
 } from '../handbookSupport';
+import SupportBox from './handbook/SupportBox';
 
 const partNumber = (part) => String(part.number).padStart(2, '0');
-const partRange = (parts) => (parts.length === 0
-  ? ''
-  : parts.length === 1
-    ? `Part ${partNumber(parts[0])}`
-    : `Parts ${partNumber(parts[0])}–${partNumber(parts[parts.length - 1])}`);
 
-// The two languages a part can be downloaded in. The page text stays English either way;
-// the choice changes the part titles, intros, topic lists and the PDF that downloads.
+// The two languages every post is written in. The page's own words stay English either way;
+// the choice changes the part titles, intros, topic titles and which edition each link opens.
+// `code` is what is remembered and used for lang attributes; `post` is the edition in the address.
 const LANGUAGES = [
-  { code: 'zh-HK', label: '繁體中文', name: 'Traditional Chinese' },
-  { code: 'en', label: 'English', name: 'English' },
+  { code: 'zh-HK', post: 'zh', label: '繁體中文' },
+  { code: 'en', post: 'en', label: 'English' },
 ];
-const languageName = (code) => LANGUAGES.find((entry) => entry.code === code).name;
 
-// A part as shown in the chosen language. Parts without an English edition stay as they are.
-const inLanguage = (part, language) => (language === 'en' && part.en
-  ? { ...part, ...part.en, released: part.released }
-  : part);
-
-// Each topic with the page it starts on in this part's own PDF (not the full book, whose page
-// numbers differ). For a released part the topic opens the PDF at that page in a new tab.
-const TopicList = ({ topics, pages = [], href, muted, lang }) => (
-  <ul className={`grid md:grid-cols-2 gap-x-6 gap-y-1 text-sm ${muted ? 'text-gray-500 dark:text-gray-400' : 'text-gray-700 dark:text-gray-200'}`}>
-    {topics.map((topic, index) => {
-      const page = pages[index];
-      const pageLabel = page ? <span className="shrink-0 font-mono text-xs leading-5 text-gray-400">p.{page}</span> : null;
-      return (
-        <li key={topic} className="flex gap-2">
-          <span className="font-mono text-xs leading-5 text-gray-400">{index + 1}</span>
-          {href && page ? (
-            <a
-              href={`${href}#page=${page}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex flex-1 min-w-0 justify-between gap-2 hover:underline underline-offset-2"
-              aria-label={`${topic}, page ${page}, opens the PDF`}
-            >
-              <span lang={lang}>{topic}</span>
-              {pageLabel}
-            </a>
-          ) : (
-            <span className="flex flex-1 min-w-0 justify-between gap-2">
-              <span lang={lang}>{topic}</span>
-              {pageLabel}
-            </span>
-          )}
-        </li>
-      );
-    })}
-  </ul>
-);
-
-// Lets the payment say which handbook, part and language it came from (Stripe keeps it on the
-// checkout session as client_reference_id; letters, digits, - and _ only).
-const withReference = (url, reference) => {
-  const link = new URL(url);
-  link.searchParams.set('client_reference_id', reference);
-  return link.toString();
+// The post a reader left for checkout, as a way back from the thank-you dialog: only a post this
+// handbook has, in the edition they were reading. Anything else gives no way back.
+const returnPost = (book, slug, path) => {
+  if (!path) return null;
+  const [postSlug, edition, ...extra] = path.slice(`/handbook/${slug}/`.length).split('/');
+  if (extra.length > 0 || (edition !== undefined && edition !== 'en')) return null;
+  const post = findPost(book, postSlug);
+  if (!post) return null;
+  const lang = edition === 'en' ? 'en' : 'zh';
+  return { path: postPath(slug, post.slug, lang), title: post[lang].title, lang: lang === 'en' ? 'en' : 'zh-HK' };
 };
 
-const primaryAction = 'block w-full rounded-lg px-6 py-3 text-center font-semibold text-white bg-gray-800 hover:bg-gray-900 dark:text-gray-900 dark:bg-white dark:hover:bg-gray-200 transition-colors';
+const primaryAction = 'inline-flex items-center justify-center rounded-lg px-5 py-2.5 text-center font-semibold text-white bg-gray-800 hover:bg-gray-900 dark:text-gray-900 dark:bg-white dark:hover:bg-gray-200 transition-colors';
 const quietAction = 'mt-3 block w-full text-center text-sm text-gray-600 dark:text-gray-300 hover:underline';
-
-// Starts a download without a click, used on the way back from checkout.
-// The file is saved under its plain name; the ?v= part of the address is never in the file name.
-const startDownload = (href, name) => {
-  const link = document.createElement('a');
-  link.href = href;
-  link.download = name;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-};
 
 const Modal = ({ titleId, onClose, children }) => {
   const dialogRef = useRef(null);
@@ -116,239 +67,27 @@ const Modal = ({ titleId, onClose, children }) => {
   );
 };
 
-const optionClass = (selected) => `rounded-lg border px-3 py-3 text-center font-semibold transition-colors ${selected
-  ? 'border-gray-800 bg-gray-800 text-white dark:border-white dark:bg-white dark:text-gray-900'
-  : 'border-gray-300 dark:border-gray-500 text-gray-800 dark:text-gray-100 hover:bg-gray-100 dark:hover:bg-gray-700'}`;
-const disabledAction = 'block w-full rounded-lg px-6 py-3 text-center font-semibold cursor-not-allowed bg-gray-200 text-gray-500 dark:bg-gray-700 dark:text-gray-400';
-const optionDisabled = 'disabled:cursor-not-allowed disabled:opacity-60';
-
-const CHECKOUT_FAILED = 'Stripe checkout could not be opened. Please try again in a moment.';
-
-// The amount typed under "Customise": a whole number within the range, or null.
-const typedAmount = (typed, custom) => {
-  if (!custom || !/^\d+$/.test(typed)) return null;
-  const amount = Number(typed);
-  return amount >= custom.minimum && amount <= custom.maximum ? amount : null;
-};
-
-// Asks the handbook Worker to open a Stripe Checkout for the typed amount. Resolves to the
-// checkout address, or throws an Error whose message can be shown to the reader.
-const openCustomCheckout = async (custom, amount, reference) => {
-  let response;
-  try {
-    response = await fetch(custom.checkout, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ amount, reference }),
-    });
-  } catch {
-    throw new Error(CHECKOUT_FAILED);
-  }
-  const answer = await response.json().catch(() => null);
-  if (response.ok && answer && isStripeCheckoutUrl(answer.url)) return answer.url;
-  throw new Error(answer && typeof answer.error === 'string' ? answer.error : CHECKOUT_FAILED);
-};
-
-// The pop-up shown before a download. The reader picks an amount first, and zero is one of
-// the amounts, so the download is never gated: zero gives the same file without paying.
-const DownloadDialog = ({ part, language, href, reference, tiers, custom, currencySymbol, onPay, onClose }) => {
-  const [choice, setChoice] = useState(null);
-  const [typed, setTyped] = useState('');
-  const [opening, setOpening] = useState(false);
-  const [problem, setProblem] = useState(null);
-  const amountRef = useRef(null);
-  // Cleared when the pop-up closes, so a checkout that answers after Cancel is never followed.
-  // Set again on every mount: in development StrictMode mounts, unmounts and remounts.
-  const open = useRef(false);
-  useEffect(() => {
-    open.current = true;
-    return () => { open.current = false; };
-  }, []);
-  // Back from Stripe with the browser's Back button, the page can be restored exactly as it was
-  // left ("Opening Stripe…"); let the reader try again.
-  useEffect(() => {
-    const restored = (event) => { if (event.persisted) setOpening(false); };
-    window.addEventListener('pageshow', restored);
-    return () => window.removeEventListener('pageshow', restored);
-  }, []);
-  useEffect(() => {
-    if (choice === 'custom') amountRef.current?.focus();
-  }, [choice]);
-
-  const money = (amount) => `${currencySymbol}${amount.toLocaleString('en-GB')}`;
-  const amount = typedAmount(typed, custom);
-  const range = custom ? `${money(custom.minimum)} to ${money(custom.maximum)}` : '';
-  const checkout = 'You will go to Stripe’s secure checkout, so your card details never reach this site. Your download starts as soon as you come back.';
-  const customHint = () => {
-    if (typed === '') return `Type any whole amount from ${range}.`;
-    if (amount === null) return `Choose a whole amount from ${range}.`;
-    return `You will pay ${money(amount)} on Stripe’s secure checkout, so your card details never reach this site. Your download starts as soon as you come back.`;
-  };
-  const options = [
-    { key: 'free', label: `${currencySymbol}0`, hint: 'No payment. Your download starts straight away.' },
-    ...tiers.map((tier) => ({
-      key: `tier-${tier.amount}`,
-      label: `${currencySymbol}${tier.amount}`,
-      url: tier.url,
-      hint: checkout,
-    })),
-    ...(custom ? [{ key: 'custom', label: 'Customise', hint: customHint() }] : []),
-  ];
-  const chosen = options.find((option) => option.key === choice);
-
-  const choose = (key) => {
-    setChoice(key);
-    setProblem(null);
-  };
-  const payCustom = async () => {
-    if (amount === null || opening) return;
-    setOpening(true);
-    setProblem(null);
-    try {
-      const url = await openCustomCheckout(custom, amount, reference);
-      if (!open.current) return;
-      onPay();
-      goToCheckout(url);
-    } catch (error) {
-      if (!open.current) return;
-      setProblem(error.message);
-      setOpening(false);
-    }
-  };
-
-  return (
-    <Modal titleId="download-dialog-title" onClose={onClose}>
-      <h2 id="download-dialog-title" className="text-xl font-semibold mb-1 dark:text-white">
-        Download Part {partNumber(part)}
-      </h2>
-      <p className="text-gray-600 dark:text-gray-300 mb-4">
-        {part.title} · {languageName(language)} · {part.pages} pages
-      </p>
-      <p className="text-sm text-gray-700 dark:text-gray-200 mb-4">
-        Thank you so much for your interest! This handbook is free, and supporting it is
-        completely optional. If you do choose to support it, thank you: I will keep doing my best
-        to improve it and help you learn more.
-      </p>
-
-      <div className="grid grid-cols-2 gap-3 mb-3" role="radiogroup" aria-label="Optional support">
-        {options.map((option) => (
-          <button
-            key={option.key}
-            type="button"
-            role="radio"
-            aria-checked={choice === option.key}
-            disabled={opening}
-            onClick={() => choose(option.key)}
-            className={`${optionClass(choice === option.key)} ${optionDisabled}`}
-          >
-            {option.label}
-          </button>
-        ))}
-      </div>
-
-      {choice === 'custom' && (
-        <div className="mb-3">
-          <label htmlFor="support-amount" className="sr-only">Your amount in {currencySymbol}</label>
-          <div className={`flex items-center rounded-lg border bg-white dark:bg-gray-900 focus-within:ring-2 focus-within:ring-gray-800 dark:focus-within:ring-white ${typed !== '' && amount === null
-            ? 'border-red-600 dark:border-red-400'
-            : 'border-gray-300 dark:border-gray-500'}`}
-          >
-            <span aria-hidden="true" className="pl-4 pr-1 font-semibold text-gray-500 dark:text-gray-400">{currencySymbol}</span>
-            <input
-              id="support-amount"
-              ref={amountRef}
-              type="text"
-              inputMode="numeric"
-              autoComplete="off"
-              placeholder="Amount"
-              value={typed}
-              readOnly={opening}
-              aria-invalid={typed !== '' && amount === null}
-              aria-describedby="support-hint"
-              onChange={(event) => {
-                setTyped(event.target.value.replace(/\D/g, '').slice(0, 6));
-                setProblem(null);
-              }}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  event.preventDefault();
-                  payCustom();
-                }
-              }}
-              // 16px text: anything smaller makes iOS zoom the page when the box is focused.
-              className="w-full min-w-0 rounded-r-lg bg-transparent py-3 pr-4 text-base font-semibold text-gray-900 dark:text-white placeholder-gray-400 dark:placeholder-gray-500 outline-none"
-            />
-          </div>
-        </div>
-      )}
-
-      <p id="support-hint" aria-live="polite" className={`text-xs mb-6 ${choice === 'custom' && typed !== '' && amount === null
-        ? 'text-red-700 dark:text-red-300'
-        : 'text-gray-500 dark:text-gray-400'}`}
-      >
-        {chosen ? chosen.hint : `Choose an amount to download. ${currencySymbol}0 is perfectly fine.`}
-      </p>
-      {problem && (
-        <p role="alert" className="-mt-4 mb-6 rounded-lg bg-red-50 dark:bg-red-900/30 px-3 py-2 text-sm text-red-800 dark:text-red-200">
-          {problem} Or choose {currencySymbol}0 to download for free.
-        </p>
-      )}
-
-      {!chosen && (
-        <button type="button" disabled className={disabledAction}>Download</button>
-      )}
-      {chosen && chosen.key === 'free' && (
-        <a href={href} download={part.file} onClick={onClose} className={primaryAction}>Download</a>
-      )}
-      {chosen && chosen.url && (
-        <a href={withReference(chosen.url, reference)} rel="noreferrer" onClick={onPay} className={primaryAction}>Support and download</a>
-      )}
-      {chosen && chosen.key === 'custom' && (
-        <button
-          type="button"
-          disabled={amount === null || opening}
-          onClick={payCustom}
-          className={amount === null || opening ? disabledAction : primaryAction}
-        >
-          {opening ? 'Opening Stripe…' : 'Support and download'}
-        </button>
-      )}
-      <button type="button" onClick={onClose} className={quietAction}>
-        Cancel
-      </button>
-    </Modal>
-  );
-};
-
-// Shown on the way back from checkout. The part chosen before paying is already downloading.
-const ThanksDialog = ({ part, href, onClose }) => (
+// Shown on the way back from checkout, with a way back to the post the reader came from.
+const ThanksDialog = ({ back, onClose }) => (
   <Modal titleId="thanks-dialog-title" onClose={onClose}>
     <h2 id="thanks-dialog-title" className="text-xl font-semibold mb-2 dark:text-white">
       Thank you for your support
     </h2>
-    <p className="text-gray-600 dark:text-gray-300 mb-4">
+    <p className="text-gray-600 dark:text-gray-300 mb-6">
       Thank you so much. It means a lot, and I will keep doing my best to improve this handbook
       and help you learn more.
     </p>
-    {part ? (
-      <>
-        <p className="text-gray-800 dark:text-gray-100 mb-4">
-          Part {partNumber(part)} · {part.title} is downloading now.
-        </p>
-        <a href={href} download={part.file} className={primaryAction}>
-          Download Part {partNumber(part)}
-        </a>
-        <p className="mt-2 text-xs text-gray-500 dark:text-gray-400">
-          Use this button if the download did not start by itself.
-        </p>
-      </>
+    {back ? (
+      <Link to={back.path} className={`${primaryAction} w-full`}>
+        <span>Back to <span lang={back.lang}>{back.title}</span></span>
+      </Link>
     ) : (
-      <p className="text-gray-800 dark:text-gray-100">Every released part is ready to download on this page.</p>
+      // Most likely an older Payment Link from before the handbook moved onto the site.
+      <p className="text-gray-600 dark:text-gray-300 -mt-3 mb-6">
+        The handbook is now read on this site: every topic is listed below.
+      </p>
     )}
-    <p className="mt-4 text-sm text-gray-600 dark:text-gray-300">
-      From now on, downloads on this device start straight away.
-    </p>
-    <button type="button" onClick={onClose} className={quietAction}>
+    <button type="button" onClick={onClose} className={back ? quietAction : `${primaryAction} w-full`}>
       Close
     </button>
   </Modal>
@@ -358,11 +97,12 @@ const HandbookPage = () => {
   const { slug } = useParams();
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
-  const [downloading, setDownloading] = useState(null);
-  const closeDialog = useCallback(() => setDownloading(null), []);
   const [thanks, setThanks] = useState(null);
   const closeThanks = useCallback(() => setThanks(null), []);
+  // Changes once the reader is thanked, so the support box is drawn again and says thank you.
+  const [thanked, setThanked] = useState(false);
   const handledReturn = useRef(false);
+  const handledCancel = useRef(false);
   const [expanded, setExpanded] = useState(() => new Set());
   const toggle = (number) => setExpanded((current) => {
     const next = new Set(current);
@@ -370,51 +110,51 @@ const HandbookPage = () => {
     return next;
   });
   const handbook = handbooks.find((entry) => entry.slug === slug);
-  const hasEnglish = Boolean(handbook && handbook.book.parts.some((part) => part.en));
-  const [language, setLanguage] = useState(() => (hasEnglish && readLanguage(slug) === 'en' ? 'en' : 'zh-HK'));
+  const [language, setLanguage] = useState(() => (readLanguage(slug) === 'en' ? 'en' : 'zh-HK'));
   const chooseLanguage = (code) => {
     setLanguage(code);
     rememberLanguage(slug, code);
   };
-  // Stripe sends a supporter back here with ?thanks=1 once the payment has gone through.
-  const returned = new URLSearchParams(search).get('thanks') === '1';
+  // Stripe sends a supporter back here with ?thanks=1 once the payment has gone through, and
+  // with ?back=1 when they leave checkout without paying.
+  const query = new URLSearchParams(search);
+  const returned = query.get('thanks') === '1';
+  const cancelled = query.get('back') === '1';
 
   useEffect(() => {
     if (!returned) {
       handledReturn.current = false;
       return;
     }
+    // In development StrictMode runs this twice; the return path is forgotten once read, so only
+    // the first run may read it.
     if (handledReturn.current || !handbook) return;
     handledReturn.current = true;
     markSupported(slug);
-    const number = takePendingDownload(slug);
-    const found = [handbook.book.intro, ...releasedParts(handbook.book)]
-      .find((entry) => entry && entry.number === number);
-    const part = found ? inLanguage(found, language) : null;
-    setThanks({ part });
-    if (part) startDownload(pdfUrl(handbook.book, part), part.file);
-    // Drop ?thanks=1 so a reload or a shared link does not thank or download again.
+    setThanked(true);
+    setThanks({ back: returnPost(handbook.book, slug, takeReturnPath(slug)) });
+    // Drop ?thanks=1 so a reload or a shared link does not thank again.
     navigate(pathname, { replace: true });
-  }, [returned, handbook, slug, pathname, navigate, language]);
+  }, [returned, handbook, slug, pathname, navigate]);
+
+  // A reader who left checkout goes straight back to the post they were reading, when it is a
+  // post this handbook has; otherwise they stay here and the ?back=1 is dropped.
+  useEffect(() => {
+    if (!cancelled) {
+      handledCancel.current = false;
+      return;
+    }
+    // As above: under StrictMode only the first run may read (and forget) the return path.
+    if (handledCancel.current || !handbook) return;
+    handledCancel.current = true;
+    const back = returnPost(handbook.book, slug, takeReturnPath(slug));
+    navigate(back ? back.path : pathname, { replace: true });
+  }, [cancelled, handbook, slug, pathname, navigate]);
 
   if (!handbook) return <Navigate to="/handbook" replace />;
 
   const { book, titleLines, lang, summary, goal, access } = handbook;
-  const supported = hasSupported(slug);
-  const { currencySymbol } = supportLinks;
-  // A tier that does not point at Stripe's hosted checkout is never offered.
-  const tiers = supportLinks.handbookTiers.filter((option) => isStripeCheckoutUrl(option.url));
-  // "Customise" only ever asks the site's own checkout endpoint.
-  const custom = supportLinks.handbookCustom && isHandbookCheckout(supportLinks.handbookCustom.checkout)
-    ? supportLinks.handbookCustom
-    : null;
-  // With no way to pay there is nothing to ask, so the pop-up is skipped.
-  const offersSupport = tiers.length > 0 || custom !== null;
-  const fileUrl = (part) => pdfUrl(book, part);
-  const released = releasedParts(book);
-  // The intro booklet (cover, preface, how to use) is listed first as Part 00.
-  const listed = book.intro ? [book.intro, ...book.parts] : book.parts;
-  const upcoming = book.parts.filter((part) => !part.released);
+  const edition = LANGUAGES.find((entry) => entry.code === language).post;
   const checkedDate = new Date(`${book.checked}T00:00:00Z`)
     .toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
@@ -424,9 +164,8 @@ const HandbookPage = () => {
     [book.stats.diagrams, 'diagrams'],
     [book.stats.questions, 'interview Q&As', 'Q&As'],
   ];
-  const availability = `${partRange(released)} ${released.length === 1 ? 'is' : 'are'} available now`
-    + `${upcoming.length > 0 ? `, and ${partRange(upcoming)} ${upcoming.length === 1 ? 'is' : 'are'} coming soon` : ''}.`;
-  const downloadClass = 'inline-flex shrink-0 items-center justify-center rounded-lg px-3 md:px-5 py-2 text-sm md:text-base font-semibold text-white bg-gray-800 hover:bg-gray-900 dark:text-gray-900 dark:bg-white dark:hover:bg-gray-200 transition-colors';
+  const availability = `${book.stats.topics} topics in ${book.stats.parts} parts, free to read.`;
+  const startClass = 'inline-flex shrink-0 items-center justify-center rounded-lg px-3 md:px-5 py-2 text-sm md:text-base font-semibold text-white bg-gray-800 hover:bg-gray-900 dark:text-gray-900 dark:bg-white dark:hover:bg-gray-200 transition-colors';
 
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-6 md:py-20">
@@ -434,7 +173,7 @@ const HandbookPage = () => {
         <Link to="/handbook" className="text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white">← All handbooks</Link>
       </p>
 
-      {/* Kept short on a phone so the downloads sit on the first screen. */}
+      {/* Kept short on a phone so the contents start on the first screen. */}
       <header className="md:text-center mb-4 md:mb-10">
         <p className="text-xs md:text-sm font-semibold tracking-widest uppercase text-gray-500 dark:text-gray-400 mb-1 md:mb-3">
           {access === 'free' ? 'Free handbook' : 'Handbook'}
@@ -448,7 +187,7 @@ const HandbookPage = () => {
         <p lang={lang} className="hidden md:block mt-3 text-lg text-gray-600 dark:text-gray-300">{goal.text}</p>
       </header>
 
-      <dl className="grid grid-cols-4 gap-2 md:gap-4 mb-5 md:mb-4">
+      <dl className="grid grid-cols-4 gap-2 md:gap-4 mb-3 md:mb-4">
         {stats.map(([value, label, shortLabel]) => (
           <div key={label} className="rounded-lg md:rounded-xl bg-white dark:bg-gray-700 shadow px-1 py-2 md:p-4 text-center">
             <dd className="text-lg md:text-3xl font-bold dark:text-white">{value}</dd>
@@ -459,77 +198,64 @@ const HandbookPage = () => {
           </div>
         ))}
       </dl>
-      <p className="hidden md:block text-center text-gray-600 dark:text-gray-300 mb-10">
-        {availability} Each part is a separate PDF booklet, and topic page numbers refer to that booklet.
-      </p>
+      <p className="md:text-center text-sm md:text-base text-gray-600 dark:text-gray-300 mb-4 md:mb-6">{availability}</p>
+
+      <div className="flex flex-wrap items-center md:justify-center gap-3 md:gap-6 mb-8 md:mb-12">
+        <Link to={postPath(slug, book.preface.slug, edition)} className={primaryAction}>
+          Read the preface
+        </Link>
+        <div className="flex items-center gap-2 md:gap-3">
+          <span id="handbook-language-label" className="text-sm text-gray-600 dark:text-gray-300">Language</span>
+          <div role="radiogroup" aria-labelledby="handbook-language-label" className="inline-flex rounded-lg border border-gray-300 dark:border-gray-500 overflow-hidden">
+            {LANGUAGES.map((entry) => (
+              <button
+                key={entry.code}
+                type="button"
+                role="radio"
+                lang={entry.code}
+                aria-checked={language === entry.code}
+                onClick={() => chooseLanguage(entry.code)}
+                className={`min-h-[44px] sm:min-h-0 px-3 md:px-4 py-2 sm:py-1.5 text-sm font-semibold transition-colors ${language === entry.code
+                  ? 'bg-gray-800 text-white dark:bg-white dark:text-gray-900'
+                  : 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700'}`}
+              >
+                {entry.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
 
       <section aria-labelledby="handbook-contents" className="mb-8 md:mb-10">
         <h2 id="handbook-contents" className="text-xl md:text-2xl font-semibold mb-1 md:mb-2 dark:text-white">Contents</h2>
         <p className="text-sm md:text-base text-gray-600 dark:text-gray-300 mb-3 md:mb-4">
-          <span className="md:hidden">{availability} </span>
-          <span className="hidden md:inline">Every part and the topics it covers. Select a topic to open its PDF at that page. </span>
-          {supported
-            ? 'Thank you for supporting this handbook. Downloads start straight away.'
-            : 'Downloads are free, and a contribution is optional and one-off.'}
+          Every part and the topics it covers. Select a topic to read it.
         </p>
-        {hasEnglish && (
-          <div className="flex flex-wrap items-center gap-2 md:gap-3 mb-4">
-            <span id="pdf-language-label" className="text-sm text-gray-600 dark:text-gray-300">PDF language</span>
-            <div role="radiogroup" aria-labelledby="pdf-language-label" className="inline-flex rounded-lg border border-gray-300 dark:border-gray-500 overflow-hidden">
-              {LANGUAGES.map((entry) => (
-                <button
-                  key={entry.code}
-                  type="button"
-                  role="radio"
-                  lang={entry.code}
-                  aria-checked={language === entry.code}
-                  onClick={() => chooseLanguage(entry.code)}
-                  className={`px-3 md:px-4 py-1.5 text-sm font-semibold transition-colors ${language === entry.code
-                    ? 'bg-gray-800 text-white dark:bg-white dark:text-gray-900'
-                    : 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700'}`}
-                >
-                  {entry.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        )}
         <ol className="space-y-3 md:space-y-4">
-          {listed.map((source) => {
-            const part = inLanguage(source, language);
+          {book.parts.map((part) => {
+            const title = part[edition].title;
             const open = expanded.has(part.number);
             const detailsId = `part-${part.number}-details`;
+            const minutes = part.topics.reduce((total, topic) => total + topic[edition].readingMinutes, 0);
             return (
-              <li
-                key={part.number}
-                data-part={part.number}
-                className={`rounded-xl md:rounded-2xl shadow p-4 md:p-6 ${part.released ? 'bg-white dark:bg-gray-700' : 'bg-gray-50 dark:bg-gray-800'}`}
-              >
+              <li key={part.number} data-part={part.number} className="rounded-xl md:rounded-2xl shadow p-4 md:p-6 bg-white dark:bg-gray-700">
                 <div className="flex items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <h3 className={`text-base md:text-lg font-semibold leading-snug ${part.released ? 'dark:text-white' : 'text-gray-600 dark:text-gray-300'}`}>
+                    <h3 className="text-base md:text-lg font-semibold leading-snug dark:text-white">
                       <span className="font-mono text-sm text-gray-500 dark:text-gray-400 mr-2 md:mr-3">{partNumber(part)}</span>
-                      {part.title}
+                      <span lang={language}>{title}</span>
                     </h3>
                     <p className="text-xs md:text-sm text-gray-600 dark:text-gray-300">
-                      {part.topics.length} {part.number === 0 ? 'sections' : 'topics'} · {part.pages} pages
+                      {part.topics.length} topics · {minutes} min
                     </p>
                   </div>
-                  {!part.released && (
-                    <span className="shrink-0 rounded-full border border-gray-300 dark:border-gray-500 px-3 md:px-4 py-1 text-xs md:text-sm font-medium text-gray-600 dark:text-gray-300">
-                      Coming soon
-                    </span>
-                  )}
-                  {part.released && offersSupport && !supported && (
-                    <button type="button" onClick={() => setDownloading(source)} className={downloadClass} aria-label={`Download Part ${partNumber(part)}: ${part.title}`}>
-                      Download PDF
-                    </button>
-                  )}
-                  {part.released && (!offersSupport || supported) && (
-                    <a href={fileUrl(part)} download={part.file} className={downloadClass} aria-label={`Download Part ${partNumber(part)}: ${part.title}`}>
-                      Download PDF
-                    </a>
-                  )}
+                  <Link
+                    to={postPath(slug, part.topics[0].slug, edition)}
+                    className={startClass}
+                    aria-label={`Start reading Part ${partNumber(part)}: ${title}`}
+                  >
+                    Start reading
+                  </Link>
                 </div>
 
                 {/* On a phone the topics are tucked away until asked for; on wider screens they always show. */}
@@ -540,32 +266,31 @@ const HandbookPage = () => {
                   aria-controls={detailsId}
                   className="md:hidden mt-2 text-sm text-gray-600 dark:text-gray-300 underline underline-offset-2"
                 >
-                  {open ? 'Hide topics' : `What is inside (${part.topics.length} ${part.number === 0 ? 'sections' : 'topics'})`}
+                  {open ? 'Hide topics' : `What is inside (${part.topics.length} topics)`}
                 </button>
                 <div id={detailsId} className={`${open ? 'block' : 'hidden'} md:block mt-3`}>
-                  <p lang={language === 'en' && part.en ? 'en' : lang} className={`text-sm mb-3 ${part.released ? 'text-gray-700 dark:text-gray-200' : 'text-gray-500 dark:text-gray-400'}`}>
-                    {part.intro}
+                  <p lang={language} className="text-sm mb-3 text-gray-700 dark:text-gray-200">
+                    {part[edition].intro}
                   </p>
-                  <TopicList
-                    topics={part.topics}
-                    pages={part.topicPages}
-                    href={part.released ? fileUrl(part) : undefined}
-                    muted={!part.released}
-                    lang={language === 'en' && source.en ? 'en' : lang}
-                  />
+                  <ul aria-label={`Topics in Part ${partNumber(part)}`} className="grid md:grid-cols-2 gap-x-6 gap-y-1 text-sm">
+                    {part.topics.map((topic) => (
+                      <li key={topic.slug}>
+                        <Link
+                          to={postPath(slug, topic.slug, edition)}
+                          className="flex gap-2 rounded-md -mx-2 px-2 py-1 text-gray-700 dark:text-gray-200 hover:bg-gray-100 hover:text-gray-900 dark:hover:bg-gray-600 dark:hover:text-white transition-colors"
+                        >
+                          <span className="shrink-0 font-mono text-xs leading-5 text-gray-400">{topic.number}</span>
+                          <span lang={language} className="flex-1 min-w-0">{topic[edition].title}</span>
+                          <span className="shrink-0 text-xs leading-5 text-gray-400">{topic[edition].readingMinutes} min</span>
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               </li>
             );
           })}
         </ol>
-        {!offersSupport && (
-          <p className="mt-4 text-sm text-gray-600 dark:text-gray-300">
-            Want to say thanks?{' '}
-            <a href={supportLinks.buyMeACoffee} target="_blank" rel="noopener noreferrer" className="text-gray-700 dark:text-gray-200 underline">
-              Buy me a coffee
-            </a>.
-          </p>
-        )}
       </section>
 
       <section aria-labelledby="handbook-about" className="text-gray-700 dark:text-gray-200">
@@ -583,26 +308,14 @@ const HandbookPage = () => {
         </p>
       </section>
 
-      {downloading && (
-        <DownloadDialog
-          part={inLanguage(downloading, language)}
-          language={language === 'en' && downloading.en ? 'en' : 'zh-HK'}
-          href={fileUrl(inLanguage(downloading, language))}
-          reference={`${slug}__p${partNumber(downloading)}__${language === 'en' && downloading.en ? 'en' : 'zh'}`}
-          tiers={tiers}
-          custom={custom}
-          currencySymbol={currencySymbol}
-          onPay={() => rememberPendingDownload(slug, downloading.number)}
-          onClose={closeDialog}
-        />
-      )}
-      {thanks && (
-        <ThanksDialog
-          part={thanks.part}
-          href={thanks.part ? fileUrl(thanks.part) : undefined}
-          onClose={closeThanks}
-        />
-      )}
+      <SupportBox
+        key={thanked ? 'thanked' : 'asking'}
+        handbookSlug={slug}
+        reference={paymentReference(slug, null, edition)}
+        returnPath={`/handbook/${slug}`}
+      />
+
+      {thanks && <ThanksDialog back={thanks.back} onClose={closeThanks} />}
     </div>
   );
 };

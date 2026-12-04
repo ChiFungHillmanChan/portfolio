@@ -1,0 +1,103 @@
+<h3 id="how-to-use" class="sub concept"><span>用法</span></h3>
+<p>這個計劃按照本書建議的次序編排：先學習 evaluation，再配合項目學習 LLM、RAG 和 agent，然後處理 production、安全和 ML 基礎，最後準備面試。計劃假設每星期可以投入 12 至 15 小時；閱讀和動手的時間大約是一比二。主力項目以 Part 09 的 RegPilot 為例，亦可以換成其他項目，但每週的「完成標準」應該保持不變。Data Structures &amp; Algorithms（1.2）的練習貫穿十二週，建議每星期固定安排兩至三節，不要留待最後才開始。這個計劃假設讀者已有基本的編程經驗，例如能夠獨立寫出數十行的 Python script。只有少量編程經驗的讀者，應在第 1 週之前加入一至兩個星期的預備階段（計劃表的「預備」一行），完成後才開始計算十二週；完全沒有編程經驗的讀者，預備階段通常需要四至八個星期，其後宜按「兼職學習」的步伐，把計劃延長至二十至二十四週。</p>
+<div class="fig-block"><h3 id="diagram" class="sub diagram"><span>圖解</span></h3><figure class="diagram"><svg id="hb-twelve-week-study-plan-1" width="100%" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" class="flowchart" style="max-width: 844.734375px;" viewBox="0 0 844.734375 151" role="graphics-document document" aria-roledescription="flowchart-v2"><style>#hb-twelve-week-study-plan-1{font-family:"Noto Sans HK",sans-serif;font-size:14px;fill:#1c1c1e;}#hb-twelve-week-study-plan-1 .error-icon{fill:#f6f4f1;}#hb-twelve-week-study-plan-1 .error-text{fill:#090b0e;stroke:#090b0e;}#hb-twelve-week-study-plan-1 .edge-thickness-normal{stroke-width:1px;}#hb-twelve-week-study-plan-1 .edge-thickness-thick{stroke-width:3.5px;}#hb-twelve-week-study-plan-1 .edge-pattern-solid{stroke-dasharray:0;}#hb-twelve-week-study-plan-1 .edge-thickness-invisible{stroke-width:0;fill:none;}#hb-twelve-week-study-plan-1 .edge-pattern-dashed{stroke-dasharray:3;}#hb-twelve-week-study-plan-1 .edge-pattern-dotted{stroke-dasharray:2;}#hb-twelve-week-study-plan-1 .marker{fill:#6b6b70;stroke:#6b6b70;}#hb-twelve-week-study-plan-1 .marker.cross{stroke:#6b6b70;}#hb-twelve-week-study-plan-1 svg{font-family:"Noto Sans HK",sans-serif;font-size:14px;}#hb-twelve-week-study-plan-1 p{margin:0;}#hb-twelve-week-study-plan-1 .label{font-family:"Noto Sans HK",sans-serif;color:#1c1c1e;}#hb-twelve-week-study-plan-1 .cluster-label text{fill:#090b0e;}#hb-twelve-week-study-plan-1 .cluster-label span{color:#090b0e;}#hb-twelve-week-study-plan-1 .cluster-label span p{background-color:transparent;}#hb-twelve-week-study-plan-1 .label text,#hb-twelve-week-study-plan-1 span{fill:#1c1c1e;color:#1c1c1e;}#hb-twelve-week-study-plan-1 .node rect,#hb-twelve-week-study-plan-1 .node circle,#hb-twelve-week-study-plan-1 .node ellipse,#hb-twelve-week-study-plan-1 .node polygon,#hb-twelve-week-study-plan-1 .node path{fill:#fdf0e6;stroke:#E8701A;stroke-width:1px;}#hb-twelve-week-study-plan-1 .rough-node .label text,#hb-twelve-week-study-plan-1 .node .label text,#hb-twelve-week-study-plan-1 .image-shape .label,#hb-twelve-week-study-plan-1 .icon-shape .label{text-anchor:middle;}#hb-twelve-week-study-plan-1 .node .katex path{fill:#000;stroke:#000;stroke-width:1px;}#hb-twelve-week-study-plan-1 .rough-node .label,#hb-twelve-week-study-plan-1 .node .label,#hb-twelve-week-study-plan-1 .image-shape .label,#hb-twelve-week-study-plan-1 .icon-shape .label{text-align:center;}#hb-twelve-week-study-plan-1 .node.clickable{cursor:pointer;}#hb-twelve-week-study-plan-1 .root .anchor path{fill:#6b6b70!important;stroke-width:0;stroke:#6b6b70;}#hb-twelve-week-study-plan-1 .arrowheadPath{fill:#0b0b0b;}#hb-twelve-week-study-plan-1 .edgePath .path{stroke:#6b6b70;stroke-width:2.0px;}#hb-twelve-week-study-plan-1 .flowchart-link{stroke:#6b6b70;fill:none;}#hb-twelve-week-study-plan-1 .edgeLabel{background-color:#ffffff;text-align:center;}#hb-twelve-week-study-plan-1 .edgeLabel p{background-color:#ffffff;}#hb-twelve-week-study-plan-1 .edgeLabel rect{opacity:0.5;background-color:#ffffff;fill:#ffffff;}#hb-twelve-week-study-plan-1 .labelBkg{background-color:rgba(255, 255, 255, 0.5);}#hb-twelve-week-study-plan-1 .cluster rect{fill:#faf7f3;stroke:#d9d2c8;stroke-width:1px;}#hb-twelve-week-study-plan-1 .cluster text{fill:#090b0e;}#hb-twelve-week-study-plan-1 .cluster span{color:#090b0e;}#hb-twelve-week-study-plan-1 div.mermaidTooltip{position:absolute;text-align:center;max-width:200px;padding:2px;font-family:"Noto Sans HK",sans-serif;font-size:12px;background:#f6f4f1;border:1px solid #b9b4ad;border-radius:2px;pointer-events:none;z-index:100;}#hb-twelve-week-study-plan-1 .flowchartTitleText{text-anchor:middle;font-size:18px;fill:#1c1c1e;}#hb-twelve-week-study-plan-1 rect.text{fill:none;stroke-width:0;}#hb-twelve-week-study-plan-1 .icon-shape,#hb-twelve-week-study-plan-1 .image-shape{background-color:#ffffff;text-align:center;}#hb-twelve-week-study-plan-1 .icon-shape p,#hb-twelve-week-study-plan-1 .image-shape p{background-color:#ffffff;padding:2px;}#hb-twelve-week-study-plan-1 .icon-shape rect,#hb-twelve-week-study-plan-1 .image-shape rect{opacity:0.5;background-color:#ffffff;fill:#ffffff;}#hb-twelve-week-study-plan-1 :root{--mermaid-font-family:"Noto Sans HK",sans-serif;}#hb-twelve-week-study-plan-1 .hl&gt;*{fill:#E8701A!important;stroke:#b85510!important;color:#fff!important;font-weight:bold!important;}#hb-twelve-week-study-plan-1 .hl span{fill:#E8701A!important;stroke:#b85510!important;color:#fff!important;font-weight:bold!important;}#hb-twelve-week-study-plan-1 .hl tspan{fill:#fff!important;}#hb-twelve-week-study-plan-1 .soft&gt;*{fill:#fdf0e6!important;stroke:#E8701A!important;color:#1c1c1e!important;}#hb-twelve-week-study-plan-1 .soft span{fill:#fdf0e6!important;stroke:#E8701A!important;color:#1c1c1e!important;}#hb-twelve-week-study-plan-1 .soft tspan{fill:#1c1c1e!important;}#hb-twelve-week-study-plan-1 .dark&gt;*{fill:#2f3a4a!important;stroke:#2f3a4a!important;color:#fff!important;}#hb-twelve-week-study-plan-1 .dark span{fill:#2f3a4a!important;stroke:#2f3a4a!important;color:#fff!important;}#hb-twelve-week-study-plan-1 .dark tspan{fill:#fff!important;}#hb-twelve-week-study-plan-1 .good&gt;*{fill:#e3f2ee!important;stroke:#2f7d6d!important;color:#1c3d36!important;}#hb-twelve-week-study-plan-1 .good span{fill:#e3f2ee!important;stroke:#2f7d6d!important;color:#1c3d36!important;}#hb-twelve-week-study-plan-1 .good tspan{fill:#1c3d36!important;}#hb-twelve-week-study-plan-1 .bad&gt;*{fill:#fbe6e4!important;stroke:#c0392b!important;color:#7a1f16!important;}#hb-twelve-week-study-plan-1 .bad span{fill:#fbe6e4!important;stroke:#c0392b!important;color:#7a1f16!important;}#hb-twelve-week-study-plan-1 .bad tspan{fill:#7a1f16!important;}#hb-twelve-week-study-plan-1 .note&gt;*{fill:#f4f2ef!important;stroke:#b9b4ad!important;color:#55555a!important;stroke-dasharray:4 3!important;}#hb-twelve-week-study-plan-1 .note span{fill:#f4f2ef!important;stroke:#b9b4ad!important;color:#55555a!important;stroke-dasharray:4 3!important;}#hb-twelve-week-study-plan-1 .note tspan{fill:#55555a!important;}#hb-twelve-week-study-plan-1 .purple&gt;*{fill:#eee8f8!important;stroke:#6c4fb3!important;color:#2e2152!important;}#hb-twelve-week-study-plan-1 .purple span{fill:#eee8f8!important;stroke:#6c4fb3!important;color:#2e2152!important;}#hb-twelve-week-study-plan-1 .purple tspan{fill:#2e2152!important;}</style><g><marker id="hb-twelve-week-study-plan-1_flowchart-v2-pointEnd" class="marker flowchart-v2" viewBox="0 0 10 10" refX="5" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></path></marker><marker id="hb-twelve-week-study-plan-1_flowchart-v2-pointStart" class="marker flowchart-v2" viewBox="0 0 10 10" refX="4.5" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M 0 5 L 10 10 L 10 0 z" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></path></marker><marker id="hb-twelve-week-study-plan-1_flowchart-v2-circleEnd" class="marker flowchart-v2" viewBox="0 0 10 10" refX="11" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></circle></marker><marker id="hb-twelve-week-study-plan-1_flowchart-v2-circleStart" class="marker flowchart-v2" viewBox="0 0 10 10" refX="-1" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></circle></marker><marker id="hb-twelve-week-study-plan-1_flowchart-v2-crossEnd" class="marker cross flowchart-v2" viewBox="0 0 11 11" refX="12" refY="5.2" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M 1,1 l 9,9 M 10,1 l -9,9" class="arrowMarkerPath" style="stroke-width: 2; stroke-dasharray: 1, 0;"></path></marker><marker id="hb-twelve-week-study-plan-1_flowchart-v2-crossStart" class="marker cross flowchart-v2" viewBox="0 0 11 11" refX="-1" refY="5.2" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M 1,1 l 9,9 M 10,1 l -9,9" class="arrowMarkerPath" style="stroke-width: 2; stroke-dasharray: 1, 0;"></path></marker><g class="root"><g class="clusters"></g><g class="edgePaths"><path d="M165.984,60.322L169.651,58.852C173.318,57.382,180.651,54.441,187.318,52.97C193.984,51.5,199.984,51.5,202.984,51.5L205.984,51.5" id="L_A_B_0" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-twelve-week-study-plan-1_flowchart-v2-pointEnd)"></path><path d="M341.984,51.5L345.651,51.5C349.318,51.5,356.651,51.5,364.031,51.5C371.411,51.5,378.839,51.5,382.552,51.5L386.266,51.5" id="L_B_C_1" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-twelve-week-study-plan-1_flowchart-v2-pointEnd)"></path><path d="M512.578,51.5L516.958,51.5C521.339,51.5,530.099,51.5,537.479,51.5C544.859,51.5,550.859,51.5,553.859,51.5L556.859,51.5" id="L_C_D_2" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-twelve-week-study-plan-1_flowchart-v2-pointEnd)"></path><path d="M689.125,51.5L692.792,51.5C696.458,51.5,703.792,51.5,710.541,53.191C717.289,54.883,723.454,58.265,726.536,59.957L729.618,61.648" id="L_D_E_3" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-twelve-week-study-plan-1_flowchart-v2-pointEnd)"></path><path d="M165.984,123.678L169.651,125.148C173.318,126.618,180.651,129.559,198.984,131.03C217.318,132.5,246.651,132.5,275.984,132.5C305.318,132.5,334.651,132.5,363.891,132.5C393.13,132.5,422.276,132.5,451.422,132.5C480.568,132.5,509.714,132.5,538.642,132.5C567.57,132.5,596.281,132.5,624.992,132.5C653.703,132.5,682.414,132.5,699.852,130.809C717.289,129.117,723.454,125.735,726.536,124.043L729.618,122.352" id="L_A_E_4" class=" edge-thickness-normal edge-pattern-dotted edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-twelve-week-study-plan-1_flowchart-v2-pointEnd)"></path></g><g class="edgeLabels"><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(451.421875, 132.5)"><g class="label" transform="translate(-65.4375, -10.5)"><foreignObject width="130.875" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>同一套 eval 貫穿全程</p></span></div></foreignObject></g></g></g><g class="nodes"><g class="node default hl " id="flowchart-A-0" transform="translate(86.9921875, 92)"><rect class="basic label-container" style="fill:#E8701A !important;stroke:#b85510 !important" x="-78.9921875" y="-43.5" width="157.984375" height="87"></rect><g class="label" style="color:#fff !important;font-weight:bold !important" transform="translate(-54.9921875, -31.5)"><rect></rect><foreignObject width="109.984375" height="63"><div style="color: rgb(255, 255, 255) !important; font-weight: bold !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#fff !important;font-weight:bold !important" class="nodeLabel "><p>第 1–2 週<br>Eval 基本功<br>小型 benchmark</p></span></div></foreignObject></g></g><g class="node default  " id="flowchart-B-1" transform="translate(275.984375, 51.5)"><rect class="basic label-container" style="" x="-66" y="-43.5" width="132" height="87"></rect><g class="label" style="" transform="translate(-42, -31.5)"><rect></rect><foreignObject width="84" height="63"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>第 3–4 週<br>RAG<br>主力項目起步</p></span></div></foreignObject></g></g><g class="node default  " id="flowchart-C-2" transform="translate(451.421875, 51.5)"><rect class="basic label-container" style="" x="-61.15625" y="-43.5" width="122.3125" height="87"></rect><g class="label" style="" transform="translate(-37.15625, -31.5)"><rect></rect><foreignObject width="74.3125" height="63"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>第 5–7 週<br>Agents<br>工具與 MCP</p></span></div></foreignObject></g></g><g class="node default  " id="flowchart-D-3" transform="translate(624.9921875, 51.5)"><rect class="basic label-container" style="" x="-64.1328125" y="-43.5" width="128.265625" height="87"></rect><g class="label" style="" transform="translate(-40.1328125, -31.5)"><rect></rect><foreignObject width="80.265625" height="63"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>第 8–10 週<br>Ops、Safety<br>ML 基礎</p></span></div></foreignObject></g></g><g class="node default good " id="flowchart-E-4" transform="translate(784.9296875, 92)"><rect class="basic label-container" style="fill:#e3f2ee !important;stroke:#2f7d6d !important" rx="37.5" ry="37.5" x="-51.8046875" y="-37.5" width="103.609375" height="75"></rect><g class="label" style="color:#1c3d36 !important" transform="translate(-36.4296875, -31.5)"><rect></rect><foreignObject width="72.859375" height="63"><div style="color: rgb(28, 61, 54) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#1c3d36 !important" class="nodeLabel "><p>第 11–12 週<br>發佈項目<br>面試準備</p></span></div></foreignObject></g></g></g></g></g></svg><figcaption>圖 10.3　十二週分成五個階段：先建立 eval，其後每個階段的改動都以同一套 eval 量度</figcaption></figure></div>
+<h3 id="the-plan" class="sub concept"><span>計劃表</span></h3>
+<table>
+<thead>
+<tr>
+<th>週</th>
+<th>閱讀</th>
+<th>動手</th>
+<th>完成標準</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><span style="white-space:nowrap">預備</span></td>
+<td>1.5、1.6；1.4 的基本指令</td>
+<td>完成 1.5 和 1.6 的入門練習：以 <code>uv</code> 建立 project、讀寫 JSON 檔案、以 FastAPI 建立一個 endpoint 並加上測試</td>
+<td>不參考答案亦能寫出讀取 JSON 的 script 和一個 endpoint，並看得懂 traceback 和 422 response</td>
+</tr>
+<tr>
+<td>1</td>
+<td>2.1、2.2、2.3、4.6；9.1 和 9.5 先略讀</td>
+<td>CantoBench 小版本：編寫 30 條題目，並寫出可以重複執行的 eval script</td>
+<td>一個指令即可執行全部題目並輸出分數</td>
+</tr>
+<tr>
+<td>2</td>
+<td>4.7、2.11、4.10；1.1 按需要查閱</td>
+<td>加入 LLM-as-a-Judge，人手標註一批答案，計算 judge 與人手的一致率</td>
+<td>取得一致率，並記錄 judge prompt 的修改過程</td>
+</tr>
+<tr>
+<td>3</td>
+<td>2.4、2.5、2.6、4.8；9.2</td>
+<td>主力項目的 walking skeleton：ingestion、retrieval、附 citation 的回答；建立 30 至 50 條題目的 eval set，包括沒有答案的問題</td>
+<td>取得 recall@5 和 faithfulness 的 baseline 數字</td>
+</tr>
+<tr>
+<td>4</td>
+<td>2.7、2.8、2.10、4.11；2.9 按項目的語言選讀</td>
+<td>逐項改進 chunking、hybrid search 和 reranker，每項改動都執行 eval</td>
+<td>一張改動前後的對比表，並完成 error analysis</td>
+</tr>
+<tr>
+<td>5</td>
+<td>3.1、3.2、3.3、3.4</td>
+<td>為項目加入工具和 structured output；所有輸出經 Pydantic validate</td>
+<td>工具呼叫和輸出格式都有測試覆蓋</td>
+</tr>
+<tr>
+<td>6</td>
+<td>3.5、3.6、3.7、3.8</td>
+<td>把一項多步任務實作為 workflow 或 agent，並以 ADR 說明選擇的原因</td>
+<td>一份 ADR，以及該任務的 eval 結果</td>
+</tr>
+<tr>
+<td>7</td>
+<td>3.9、3.10、3.11、3.12、4.9；9.4 選讀</td>
+<td>提供一個 MCP server；建立 agent eval，量度任務完成率和 pass^k</td>
+<td>Agent eval 可以重複執行並輸出結果</td>
+</tr>
+<tr>
+<td>8</td>
+<td>4.1、4.3、4.4、4.5、1.4</td>
+<td>部署項目，加入 tracing，並在 CI 加入 eval 門檻</td>
+<td>項目可以公開存取；PR 的 eval 分數低於門檻時不可 merge</td>
+</tr>
+<tr>
+<td>9</td>
+<td>5.1 至 5.5</td>
+<td>加入 input 和 output guardrails；編寫 prompt injection 和越界問題的測試集；加入 audit log</td>
+<td>取得攔截率和誤攔率</td>
+</tr>
+<tr>
+<td>10</td>
+<td>6.1、6.2、6.8、6.9、9.3；6.3 至 6.7、4.2 和 6.10 按目標職位選讀</td>
+<td>完成一個小型分類 baseline（例如 ReceiptLens 的分類部分），並報告 precision、recall 和 F1；執行 6.9 的 training loop 例子，觀察 training loss 和 validation loss</td>
+<td>一個 scikit-learn <code>Pipeline</code>，附 confusion matrix；能夠說明 training loop 每一步的作用</td>
+</tr>
+<tr>
+<td>11</td>
+<td>7.1 至 7.7、1.3、8.2</td>
+<td>撰寫 README、design doc 和一篇技術文章；量度每次查詢的成本和 P95 延遲；發佈項目</td>
+<td>項目附有 eval set、實測結果和成本數字，並已公開</td>
+</tr>
+<tr>
+<td>12</td>
+<td>8.1、8.3 至 8.8；9.6 選讀</td>
+<td>進行 2 至 3 次模擬面試；準備項目的深入講解和 STAR 故事；按 JD 修訂履歷</td>
+<td>能夠在 10 分鐘內講解項目的架構、eval 結果和主要取捨</td>
+</tr>
+</tbody>
+</table>
+<h3 id="adjustments" class="sub concept"><span>調整</span></h3>
+<ul>
+<li><strong>壓縮至六週</strong>：每兩週合併為一週，保留第 1、3、4、8 和 11 週的完成標準；第 6、7 週的 agent 部分只選一項實作，第 10 週的 ML 基礎只閱讀 6.1。這個安排需要全職投入。</li>
+<li><strong>兼職學習</strong>：每星期只有 6 至 8 小時，可以把計劃延長至二十至二十四週，次序不變。每個階段結束時都應有可以展示的成果，以免半途而廢時一無所有。</li>
+<li><strong>已有相關經驗</strong>：熟悉的主題可以只閱讀「核心重點」，把時間集中在項目和 eval；「動手練習」可以只做進階的兩題。</li>
+<li><strong>初學者</strong>：每個主題先讀「新手入門」，並完成「動手練習」的兩題入門練習才繼續；第 10 週的內容較多，可以分成兩個星期。</li>
+<li><strong>完成之後</strong>：按目標職位選擇一個補充項目，並在求職期間開發 MockLoop（見 9.6），用來練習面試。</li>
+<li><strong>不可省略的部分</strong>：無論如何調整，第 1 週的 eval script 和第 11 週的實測結果都不應省略，因為面試時最有說服力的正是這些數字。</li>
+</ul>

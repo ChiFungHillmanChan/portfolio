@@ -1,0 +1,287 @@
+<h3 id="how-to-use" class="sub concept"><span>How to Use</span></h3>
+<p>In AI, model names, prices and regulatory dates change quickly. The book gathers the facts most likely to go out of date here, with the date they were last checked and the type of source, so you can check them yourself. <strong>Last checked: 28 November 2026.</strong> In the tables, "Official" means that the issuing organisation's own web page or document was found at the time of checking; "Third party" means that only reports from media, law firms or other websites were found, which are less reliable. Prices and dates can change at any time, so check the official page again before you cite them.</p>
+<h3 id="models-and-pricing" class="sub concept"><span>Models and Pricing</span></h3>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Finding</th>
+<th><span style="white-space:nowrap">Source</span></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Claude Fable 5.2</td>
+<td><code>claude-fable-5-2</code>; $8 input and $40 output per million tokens</td>
+<td><span style="white-space:nowrap">Official</span></td>
+</tr>
+<tr>
+<td>Claude Opus 5.5</td>
+<td><code>claude-opus-5-5</code>; $4 input and $20 output per million tokens</td>
+<td><span style="white-space:nowrap">Official</span></td>
+</tr>
+<tr>
+<td>Claude Sonnet 5.5</td>
+<td><code>claude-sonnet-5-5</code>; $2 input and $10 output per million tokens</td>
+<td><span style="white-space:nowrap">Official</span></td>
+</tr>
+<tr>
+<td>Claude Haiku 5.5</td>
+<td><code>claude-haiku-5-5</code>; $0.10 input and $0.50 output per million tokens for prompts up to 100K tokens, with a higher price above that</td>
+<td><span style="white-space:nowrap">Official</span></td>
+</tr>
+<tr>
+<td>Batch API (Anthropic)</td>
+<td>Processing that is not real time, at half price</td>
+<td><span style="white-space:nowrap">Official</span></td>
+</tr>
+<tr>
+<td>GPT-6.2 Astra, GPT-6.2 Sol</td>
+<td>API IDs are <code>gpt-6.2-astra</code> and <code>gpt-6.2-sol</code></td>
+<td><span style="white-space:nowrap">Official</span></td>
+</tr>
+<tr>
+<td>Gemini 4 Argon, Carbon, Hydrogen</td>
+<td>Input, thinking and output share a limit of 1,048,576 tokens; a single response is typically tens of thousands of tokens</td>
+<td><span style="white-space:nowrap">Official</span></td>
+</tr>
+<tr>
+<td>Gemini 4 API IDs</td>
+<td><code>gemini-4-argon</code>, <code>gemini-4-carbon</code>, <code>gemini-4-hydrogen</code> and <code>gemini-4-neon</code></td>
+<td><span style="white-space:nowrap">Official</span></td>
+</tr>
+<tr>
+<td>Gemini Embedding 2</td>
+<td>Multimodal embedding model, generally available from April 2026</td>
+<td><span style="white-space:nowrap">Official</span></td>
+</tr>
+<tr>
+<td>Gemma 4</td>
+<td>Released on 2 April 2026 under the Apache 2.0 licence</td>
+<td><span style="white-space:nowrap">Official</span></td>
+</tr>
+<tr>
+<td>DeepSeek V4-Pro, Qwen3.8-Max</td>
+<td>Both use an MoE architecture; DeepSeek V4-Pro has 1.6T parameters in total, with 49B active per token</td>
+<td><span style="white-space:nowrap">Official</span></td>
+</tr>
+</tbody>
+</table>
+<h3 id="protocols-and-platforms" class="sub concept"><span>Protocols and Platforms</span></h3>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Finding</th>
+<th><span style="white-space:nowrap">Source</span></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MCP specification 2026-07-28</td>
+<td>The core is now stateless and no longer needs the initialize handshake or a protocol-level session</td>
+<td><span style="white-space:nowrap">Official</span></td>
+</tr>
+<tr>
+<td>A2A</td>
+<td>Stable v1.0 released in March 2026; joined the Agentic AI Foundation in August of the same year</td>
+<td><span style="white-space:nowrap">Official</span></td>
+</tr>
+<tr>
+<td>Agent Skills</td>
+<td>Published in December 2025, now supported by more than 70 agent platforms and donated to the Agentic AI Foundation</td>
+<td><span style="white-space:nowrap">Official</span></td>
+</tr>
+<tr>
+<td>Claude Managed Agents</td>
+<td>Anthropic's hosted agent service, in public beta since April 2026; the beta header is <code>managed-agents-2026-04-01</code></td>
+<td><span style="white-space:nowrap">Official</span></td>
+</tr>
+<tr>
+<td>OpenAI Agents API</td>
+<td>Public beta from 10 September 2026</td>
+<td><span style="white-space:nowrap">Official</span></td>
+</tr>
+<tr>
+<td>Gemini Managed Agents</td>
+<td>Google's hosted agent service, with the Interactions API as its runtime interface</td>
+<td><span style="white-space:nowrap">Official</span></td>
+</tr>
+<tr>
+<td>MCP Python SDK</td>
+<td>The server class is <code>MCPServer</code>, imported from <code>mcp.server.mcpserver</code>; it was formerly called <code>FastMCP</code>, and the old import path has been removed</td>
+<td><span style="white-space:nowrap">Official</span></td>
+</tr>
+<tr>
+<td>Claude thinking settings</td>
+<td>Current models use adaptive thinking with effort; a fixed <code>budget_tokens</code> is rejected; newer models do not return thinking text by default and return a summary only when configured to</td>
+<td><span style="white-space:nowrap">Official</span></td>
+</tr>
+<tr>
+<td>Claude thinking blocks and conversation history</td>
+<td>Fable 5.1 and later Fable models, Opus 5.5, Sonnet 5.5 and Haiku 5.5 check the conversation history before replayed thinking blocks (Opus 5, Sonnet 5 and earlier models do not): editing earlier content (including system and tools) between requests invalidates those thinking blocks; on Fable 5.1, Opus 5.5, Sonnet 5.5 and Haiku 5.5, accounts created on or after 31 August 2026 get a 400 error by default, and on Fable 5.2 every account does; to shorten the history, use server-side compaction (beta <code>compact-2026-01-12</code>)</td>
+<td><span style="white-space:nowrap">Official</span></td>
+</tr>
+<tr>
+<td>Default structure of <code>uv init</code></td>
+<td>From uv 0.12.0, creates a packaged structure by default (a <code>src/</code> folder, no <code>main.py</code>); only <code>--no-package</code> produces <code>main.py</code></td>
+<td><span style="white-space:nowrap">Official</span></td>
+</tr>
+<tr>
+<td>HTTPX and <code>httpx2</code></td>
+<td><code>httpx2</code> is the continuation of <code>httpx</code>, now maintained by the Pydantic team; the Anthropic SDK has switched to <code>httpx2</code></td>
+<td><span style="white-space:nowrap">Official</span></td>
+</tr>
+<tr>
+<td>Arena (formerly LMArena)</td>
+<td>Renamed Arena on 28 January 2026, with the address changed to <code>arena.ai</code></td>
+<td><span style="white-space:nowrap">Official</span></td>
+</tr>
+</tbody>
+</table>
+<h3 id="safety-and-regulation" class="sub concept"><span>Safety and Regulation</span></h3>
+<table>
+<thead>
+<tr>
+<th>Item</th>
+<th>Finding</th>
+<th><span style="white-space:nowrap">Source</span></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>OWASP Top 10 for LLM Applications</td>
+<td>The latest is the 2026 edition, published in August 2026; prompt injection is still first</td>
+<td><span style="white-space:nowrap">Official</span></td>
+</tr>
+<tr>
+<td>EU AI Act Digital Omnibus</td>
+<td>Regulation (EU) 2026/1744; political agreement reached in May 2026, formally adopted on 8 July and in force from 27 July</td>
+<td><span style="white-space:nowrap">Official</span></td>
+</tr>
+<tr>
+<td>Annex III standalone high-risk systems</td>
+<td>Obligations postponed to 2 December 2027 (amended Article 113, third paragraph, point (c)(i))</td>
+<td><span style="white-space:nowrap">Official</span></td>
+</tr>
+<tr>
+<td>High-risk AI embedded in regulated products</td>
+<td>Obligations postponed to 2 August 2028 (amended Article 113, third paragraph, point (c)(ii))</td>
+<td><span style="white-space:nowrap">Official</span></td>
+</tr>
+<tr>
+<td>Article 50 transparency obligations</td>
+<td>Apply from 2 August 2026; for generative AI systems placed on the market before that date, the grace period for the Article 50(2) content-marking obligation runs to 2 December 2026 (new Article 111(4))</td>
+<td><span style="white-space:nowrap">Official</span></td>
+</tr>
+<tr>
+<td>New prohibited practices in the Omnibus</td>
+<td>Generating intimate images of an identifiable person without consent, and generating child sexual abuse material, are prohibited from 2 December 2026</td>
+<td><span style="white-space:nowrap">Official</span></td>
+</tr>
+<tr>
+<td>UK Regulating for Growth Bill</td>
+<td>Announced in the King's Speech on 13 May 2026: a strengthened Growth Duty for regulators and powers to set up regulatory sandboxes; the King's Speech proposed no AI bill; at the time of checking, no record was found of the bill having been introduced to Parliament</td>
+<td><span style="white-space:nowrap">Official</span></td>
+</tr>
+<tr>
+<td>UK Data (Use and Access) Act 2025</td>
+<td>The new automated decision-making rules (UK GDPR Articles 22A to 22D) in force from 5 February 2026</td>
+<td><span style="white-space:nowrap">Official</span></td>
+</tr>
+<tr>
+<td>Hong Kong PCPD</td>
+<td>"Artificial Intelligence: Model Personal Data Protection Framework" published in June 2024; checklist on guidelines for employees' use of generative AI published on 31 March 2025</td>
+<td><span style="white-space:nowrap">Official</span></td>
+</tr>
+<tr>
+<td>Hong Kong Digital Policy Office</td>
+<td>Hong Kong Generative AI Technical and Application Guideline published on 15 April 2025 and updated to version 1.1 in December 2025; written for technology developers, service providers and service users</td>
+<td><span style="white-space:nowrap">Official</span></td>
+</tr>
+<tr>
+<td>HKMA</td>
+<td>ART framework and Supervisory Guidance for Responsible Adoption of Artificial Intelligence announced on 15 October 2026</td>
+<td><span style="white-space:nowrap">Official</span></td>
+</tr>
+<tr>
+<td>Hong Kong SFC</td>
+<td>Circular to licensed corporations on the use of generative AI language models issued on 12 November 2024 (reference 24EC55); using AI for investment recommendations, advice or research is a high-risk use</td>
+<td><span style="white-space:nowrap">Official</span></td>
+</tr>
+<tr>
+<td>Hong Kong 2026 Policy Address</td>
+<td>Creates a Commissioner for AI post in the Digital Policy Office; on deepfakes, the Government will consider legislation in line with the Law Reform Commission's recommendations</td>
+<td><span style="white-space:nowrap">Official</span></td>
+</tr>
+</tbody>
+</table>
+<p>For the EU items, the text of the regulation as published in the Official Journal (Regulation (EU) 2026/1744) was consulted directly, and for the UK and Hong Kong items, the government's and regulators' own web pages were consulted. Laws and guidance will be revised again, so for any compliance decision, rely on the latest official text and professional legal advice.</p>
+<h3 id="official-sources" class="sub concept"><span>Official Sources</span></h3>
+<p>The addresses below are all the issuing organisations' own websites, grouped by area. Sites may be reorganised; if an address does not open, search for the organisation's name and the document title.</p>
+<p><strong>Models and APIs</strong></p>
+<ul>
+<li>Anthropic (Claude) developer documentation: <code>platform.claude.com/docs</code></li>
+<li>OpenAI developer documentation: <code>platform.openai.com/docs</code></li>
+<li>Google Gemini API documentation: <code>ai.google.dev/gemini-api/docs</code></li>
+<li>Hugging Face (open models and datasets): <code>huggingface.co</code></li>
+<li>Ollama (running models locally): <code>ollama.com</code></li>
+<li>vLLM documentation: <code>docs.vllm.ai</code></li>
+<li>Arena (formerly LMArena; model comparison rankings): <code>arena.ai</code></li>
+<li>Claude Code documentation (coding agent): <code>code.claude.com/docs</code></li>
+</ul>
+<p><strong>Protocols and standards</strong></p>
+<ul>
+<li>Model Context Protocol: <code>modelcontextprotocol.io</code></li>
+<li>Agent Skills: <code>agentskills.io</code></li>
+<li>A2A specification: <code>github.com/a2aproject/A2A</code></li>
+<li>Agentic AI Foundation: <code>aaif.io</code></li>
+<li>OpenTelemetry: <code>opentelemetry.io</code></li>
+<li>MCP Python SDK: <code>py.sdk.modelcontextprotocol.io</code></li>
+<li>AGENTS.md (project instruction files for coding agents): <code>agents.md</code></li>
+</ul>
+<p><strong>Frameworks and tools</strong></p>
+<ul>
+<li>LangChain and LangGraph documentation: <code>docs.langchain.com</code></li>
+<li>LlamaIndex documentation: <code>docs.llamaindex.ai</code></li>
+<li>Pydantic documentation: <code>docs.pydantic.dev</code></li>
+<li>FastAPI documentation: <code>fastapi.tiangolo.com</code></li>
+<li>pgvector: <code>github.com/pgvector/pgvector</code></li>
+<li>scikit-learn: <code>scikit-learn.org</code></li>
+<li>MLflow: <code>mlflow.org</code></li>
+<li>DVC: <code>dvc.org</code></li>
+<li>uv: <code>docs.astral.sh/uv</code></li>
+<li>Official Python documentation and tutorial: <code>docs.python.org</code></li>
+<li>HTTPX: <code>www.python-httpx.org</code></li>
+<li>PyTorch documentation: <code>docs.pytorch.org</code></li>
+<li>Hugging Face PEFT (LoRA) documentation: <code>huggingface.co/docs/peft</code></li>
+<li>LoRA and QLoRA papers: <code>arxiv.org/abs/2106.09685</code>, <code>arxiv.org/abs/2305.14314</code></li>
+<li>Hugging Face Transformers documentation: <code>huggingface.co/docs/transformers</code></li>
+<li>OpenAI Agents SDK: <code>openai.github.io/openai-agents-python</code></li>
+<li>Langfuse documentation: <code>langfuse.com/docs</code></li>
+<li>GitHub Actions documentation: <code>docs.github.com/actions</code></li>
+</ul>
+<p><strong>Safety and governance</strong></p>
+<ul>
+<li>OWASP GenAI Security Project (LLM and agentic Top 10): <code>genai.owasp.org</code></li>
+<li>EU AI Act text (Regulation (EU) 2024/1689): <code>eur-lex.europa.eu/eli/reg/2024/1689/oj</code></li>
+<li>Digital Omnibus on AI text (Regulation (EU) 2026/1744): <code>eur-lex.europa.eu/eli/reg/2026/1744/oj</code></li>
+<li>UK legislation text (including the Data (Use and Access) Act 2025): <code>legislation.gov.uk</code></li>
+<li>UK Information Commissioner's Office: <code>ico.org.uk</code></li>
+<li>UK Financial Conduct Authority: <code>fca.org.uk</code></li>
+<li>UK AI Security Institute: <code>aisi.gov.uk</code></li>
+<li>Office of the Privacy Commissioner for Personal Data, Hong Kong: <code>pcpd.org.hk</code></li>
+<li>Hong Kong Monetary Authority: <code>hkma.gov.hk</code></li>
+<li>Securities and Futures Commission, Hong Kong: <code>sfc.hk</code></li>
+<li>Digital Policy Office, Hong Kong: <code>digitalpolicy.gov.hk</code></li>
+<li>NIST AI Risk Management Framework: <code>nist.gov/itl/ai-risk-management-framework</code></li>
+<li>ISO/IEC 42001: search for the standard number at <code>iso.org</code></li>
+</ul>
+<h3 id="how-to-re-check" class="sub concept"><span>How to Re-check</span></h3>
+<ul>
+<li><strong>Model names and prices</strong>: Rely on each provider's models and pricing pages; before switching to a new model, run it once on your own eval set.</li>
+<li><strong>API behaviour</strong>: Rely on the official documentation and the SDK changelog; the code examples in this book illustrate concepts, and you will need to adjust parameters and versions for your environment.</li>
+<li><strong>Protocol specifications</strong>: MCP, A2A and Agent Skills all have public specifications and version histories; when you implement them, follow the specification rather than second-hand articles.</li>
+<li><strong>Regulation</strong>: Rely on the official text and regulators' guidance; timetables may shift as legislation progresses.</li>
+<li><strong>If you find that something in this book is out of date</strong>: Rely on the official source, and note the date you checked it in your own notes.</li>
+</ul>

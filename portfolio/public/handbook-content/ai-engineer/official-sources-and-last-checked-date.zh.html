@@ -1,0 +1,287 @@
+<h3 id="how-to-use" class="sub concept"><span>用法</span></h3>
+<p>AI 領域的模型名稱、價格和法規日期更新得很快。本書把容易過時的事實集中列於這裡，並註明最後核對日期和來源類別，方便讀者自行覆核。<strong>最後核對日期：2026 年 11 月 28 日。</strong> 表中的「官方」表示核對時找到發佈機構本身的網頁或文件；「第三方」表示只找到媒體、律師事務所或其他網站的報道，可信程度較低。價格和日期隨時會改變，引用之前必須再次查閱官方網頁。</p>
+<h3 id="models-and-pricing" class="sub concept"><span>模型與價格</span></h3>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>核對結果</th>
+<th><span style="white-space:nowrap">來源</span></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Claude Fable 5.2</td>
+<td><code>claude-fable-5-2</code>；每百萬 token 輸入 $8、輸出 $40</td>
+<td><span style="white-space:nowrap">官方</span></td>
+</tr>
+<tr>
+<td>Claude Opus 5.5</td>
+<td><code>claude-opus-5-5</code>；每百萬 token 輸入 $4、輸出 $20</td>
+<td><span style="white-space:nowrap">官方</span></td>
+</tr>
+<tr>
+<td>Claude Sonnet 5.5</td>
+<td><code>claude-sonnet-5-5</code>；每百萬 token 輸入 $2、輸出 $10</td>
+<td><span style="white-space:nowrap">官方</span></td>
+</tr>
+<tr>
+<td>Claude Haiku 5.5</td>
+<td><code>claude-haiku-5-5</code>；每百萬 token 輸入 $0.10、輸出 $0.50，適用於 100K token 以內的 prompt，超過則價格較高</td>
+<td><span style="white-space:nowrap">官方</span></td>
+</tr>
+<tr>
+<td>Batch API（Anthropic）</td>
+<td>非即時處理，價格為五折</td>
+<td><span style="white-space:nowrap">官方</span></td>
+</tr>
+<tr>
+<td>GPT-6.2 Astra、GPT-6.2 Sol</td>
+<td>API ID 為 <code>gpt-6.2-astra</code>、<code>gpt-6.2-sol</code></td>
+<td><span style="white-space:nowrap">官方</span></td>
+</tr>
+<tr>
+<td>Gemini 4 Argon、Carbon、Hydrogen</td>
+<td>輸入、思考和輸出共用 1,048,576 token 的上限；一般單次回應為數萬 token</td>
+<td><span style="white-space:nowrap">官方</span></td>
+</tr>
+<tr>
+<td>Gemini 4 的 API ID</td>
+<td><code>gemini-4-argon</code>、<code>gemini-4-carbon</code>、<code>gemini-4-hydrogen</code>、<code>gemini-4-neon</code></td>
+<td><span style="white-space:nowrap">官方</span></td>
+</tr>
+<tr>
+<td>Gemini Embedding 2</td>
+<td>多模態 embedding 模型，2026 年 4 月正式推出</td>
+<td><span style="white-space:nowrap">官方</span></td>
+</tr>
+<tr>
+<td>Gemma 4</td>
+<td>2026 年 4 月 2 日發佈，採用 Apache 2.0 授權</td>
+<td><span style="white-space:nowrap">官方</span></td>
+</tr>
+<tr>
+<td>DeepSeek V4-Pro、Qwen3.8-Max</td>
+<td>兩者都是 MoE 架構；DeepSeek V4-Pro 共有 1.6T 參數，每個 token 啟用 49B</td>
+<td><span style="white-space:nowrap">官方</span></td>
+</tr>
+</tbody>
+</table>
+<h3 id="protocols-and-platforms" class="sub concept"><span>協議與平台</span></h3>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>核對結果</th>
+<th><span style="white-space:nowrap">來源</span></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>MCP 規格 2026-07-28</td>
+<td>核心改為 stateless，不再需要 initialize 握手和 protocol-level session</td>
+<td><span style="white-space:nowrap">官方</span></td>
+</tr>
+<tr>
+<td>A2A</td>
+<td>2026 年 3 月推出 v1.0 穩定版，同年 8 月加入 Agentic AI Foundation</td>
+<td><span style="white-space:nowrap">官方</span></td>
+</tr>
+<tr>
+<td>Agent Skills</td>
+<td>2025 年 12 月公開，已有超過 70 個 agent 平台支援，並已捐贈予 Agentic AI Foundation</td>
+<td><span style="white-space:nowrap">官方</span></td>
+</tr>
+<tr>
+<td>Claude Managed Agents</td>
+<td>Anthropic 的託管 agent 服務，2026 年 4 月起 public beta，beta header 為 <code>managed-agents-2026-04-01</code></td>
+<td><span style="white-space:nowrap">官方</span></td>
+</tr>
+<tr>
+<td>OpenAI Agents API</td>
+<td>2026 年 9 月 10 日開始 public beta</td>
+<td><span style="white-space:nowrap">官方</span></td>
+</tr>
+<tr>
+<td>Gemini Managed Agents</td>
+<td>Google 的託管 agent 服務，以 Interactions API 作為執行時的介面</td>
+<td><span style="white-space:nowrap">官方</span></td>
+</tr>
+<tr>
+<td>MCP Python SDK</td>
+<td>Server class 是 <code>MCPServer</code>，由 <code>mcp.server.mcpserver</code> import；舊稱 <code>FastMCP</code>，舊的 import 路徑已經移除</td>
+<td><span style="white-space:nowrap">官方</span></td>
+</tr>
+<tr>
+<td>Claude 的 thinking 設定</td>
+<td>現時的模型採用 adaptive thinking 配合 effort；固定的 <code>budget_tokens</code> 會被拒絕；較新的模型預設不返回 thinking 的文字，要另行設定才會返回摘要</td>
+<td><span style="white-space:nowrap">官方</span></td>
+</tr>
+<tr>
+<td>Claude 的 thinking block 與對話歷史</td>
+<td>Fable 5.1 及之後的 Fable、Opus 5.5、Sonnet 5.5 和 Haiku 5.5 會檢查重播的 thinking block 之前的對話歷史（Opus 5、Sonnet 5 和更早的模型不會）：在兩次 request 之間修改較早的內容（包括 system 和 tools）會令這些 thinking block 失效；Fable 5.1、Opus 5.5、Sonnet 5.5 和 Haiku 5.5 對 2026 年 8 月 31 日或之後建立的帳戶預設返回 400 錯誤，Fable 5.2 則對所有帳戶返回；需要縮短歷史時，應使用 server-side compaction（beta <code>compact-2026-01-12</code>）</td>
+<td><span style="white-space:nowrap">官方</span></td>
+</tr>
+<tr>
+<td><code>uv init</code> 的預設結構</td>
+<td>uv 0.12.0 起預設建立 packaged 結構（<code>src/</code> 資料夾，沒有 <code>main.py</code>）；加上 <code>--no-package</code> 才會產生 <code>main.py</code></td>
+<td><span style="white-space:nowrap">官方</span></td>
+</tr>
+<tr>
+<td>HTTPX 與 <code>httpx2</code></td>
+<td><code>httpx2</code> 是 <code>httpx</code> 的延續版本，現由 Pydantic 團隊維護；Anthropic SDK 已經改用 <code>httpx2</code></td>
+<td><span style="white-space:nowrap">官方</span></td>
+</tr>
+<tr>
+<td>Arena（前稱 LMArena）</td>
+<td>2026 年 1 月 28 日改名為 Arena，網址改為 <code>arena.ai</code></td>
+<td><span style="white-space:nowrap">官方</span></td>
+</tr>
+</tbody>
+</table>
+<h3 id="safety-and-regulation" class="sub concept"><span>安全與法規</span></h3>
+<table>
+<thead>
+<tr>
+<th>項目</th>
+<th>核對結果</th>
+<th><span style="white-space:nowrap">來源</span></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>OWASP Top 10 for LLM Applications</td>
+<td>最新為 2026 年 8 月發佈的 2026 版，首位仍然是 prompt injection</td>
+<td><span style="white-space:nowrap">官方</span></td>
+</tr>
+<tr>
+<td>EU AI Act Digital Omnibus</td>
+<td>Regulation (EU) 2026/1744；2026 年 5 月達成政治協議，7 月 8 日正式通過，7 月 27 日生效</td>
+<td><span style="white-space:nowrap">官方</span></td>
+</tr>
+<tr>
+<td>Annex III 獨立高風險系統</td>
+<td>義務延後至 2027 年 12 月 2 日（修訂後的第 113 條第 3 段 (c)(i)）</td>
+<td><span style="white-space:nowrap">官方</span></td>
+</tr>
+<tr>
+<td>嵌入受監管產品的高風險 AI</td>
+<td>義務延後至 2028 年 8 月 2 日（修訂後的第 113 條第 3 段 (c)(ii)）</td>
+<td><span style="white-space:nowrap">官方</span></td>
+</tr>
+<tr>
+<td>第 50 條透明度義務</td>
+<td>由 2026 年 8 月 2 日起適用；在該日之前已推出市場的生成式 AI 系統，第 50 條第 2 款內容標記義務的寬限期至 2026 年 12 月 2 日（新增的第 111 條第 4 款）</td>
+<td><span style="white-space:nowrap">官方</span></td>
+</tr>
+<tr>
+<td>Omnibus 新增的禁止用途</td>
+<td>未經同意生成可識別人士的私密影像，以及生成兒童性侵犯材料，由 2026 年 12 月 2 日起禁止</td>
+<td><span style="white-space:nowrap">官方</span></td>
+</tr>
+<tr>
+<td>英國 Regulating for Growth Bill</td>
+<td>2026 年 5 月 13 日於 King's Speech 提出，內容是加強監管機構的 Growth Duty 和設立監管 sandbox 的權力；King's Speech 沒有提出 AI 法案；核對時未找到法案已提交國會的記錄</td>
+<td><span style="white-space:nowrap">官方</span></td>
+</tr>
+<tr>
+<td>英國 Data (Use and Access) Act 2025</td>
+<td>自動化決定的新規定（UK GDPR 第 22A 至 22D 條）由 2026 年 2 月 5 日起生效</td>
+<td><span style="white-space:nowrap">官方</span></td>
+</tr>
+<tr>
+<td>香港私隱專員公署</td>
+<td>2024 年 6 月發佈《人工智能：個人資料保障模範框架》；2025 年 3 月 31 日發佈僱員使用生成式 AI 的指引清單</td>
+<td><span style="white-space:nowrap">官方</span></td>
+</tr>
+<tr>
+<td>香港數字政策辦公室</td>
+<td>2025 年 4 月 15 日發佈《香港生成式人工智能技術及應用指引》，2025 年 12 月更新至 1.1 版；對象是技術開發者、服務提供者和服務使用者</td>
+<td><span style="white-space:nowrap">官方</span></td>
+</tr>
+<tr>
+<td>香港金管局</td>
+<td>2026 年 10 月 15 日公佈 ART 框架，並發出 Supervisory Guidance for Responsible Adoption of Artificial Intelligence</td>
+<td><span style="white-space:nowrap">官方</span></td>
+</tr>
+<tr>
+<td>香港證監會</td>
+<td>2024 年 11 月 12 日向持牌法團發出關於使用生成式 AI 語言模型的通函（編號 24EC55）；以 AI 提供投資建議、意見或研究屬高風險用途</td>
+<td><span style="white-space:nowrap">官方</span></td>
+</tr>
+<tr>
+<td>香港 2026 年《施政報告》</td>
+<td>在數字政策辦公室開設人工智能專員一職；就深偽內容，政府會按法律改革委員會的建議考慮訂立法例</td>
+<td><span style="white-space:nowrap">官方</span></td>
+</tr>
+</tbody>
+</table>
+<p>歐盟的項目已直接查閱 Official Journal 刊載的法規原文（Regulation (EU) 2026/1744），英國和香港的項目亦已查閱政府和監管機構本身的網頁。法規和指引會再修訂，涉及合規的決定，仍須以最新的官方文本和專業法律意見為準。</p>
+<h3 id="official-sources" class="sub concept"><span>官方資料</span></h3>
+<p>以下網址都是發佈機構本身的網站，按範疇排列。網址可能改版，如未能開啟，可以用機構名稱和文件名稱搜尋。</p>
+<p><strong>模型和 API</strong></p>
+<ul>
+<li>Anthropic（Claude）開發者文件：<code>platform.claude.com/docs</code></li>
+<li>OpenAI 開發者文件：<code>platform.openai.com/docs</code></li>
+<li>Google Gemini API 文件：<code>ai.google.dev/gemini-api/docs</code></li>
+<li>Hugging Face（開源模型和 dataset）：<code>huggingface.co</code></li>
+<li>Ollama（本地執行模型）：<code>ollama.com</code></li>
+<li>vLLM 文件：<code>docs.vllm.ai</code></li>
+<li>Arena（前稱 LMArena，模型對比排名）：<code>arena.ai</code></li>
+<li>Claude Code 文件（coding agent）：<code>code.claude.com/docs</code></li>
+</ul>
+<p><strong>協議和標準</strong></p>
+<ul>
+<li>Model Context Protocol：<code>modelcontextprotocol.io</code></li>
+<li>Agent Skills：<code>agentskills.io</code></li>
+<li>A2A 規格：<code>github.com/a2aproject/A2A</code></li>
+<li>Agentic AI Foundation：<code>aaif.io</code></li>
+<li>OpenTelemetry：<code>opentelemetry.io</code></li>
+<li>MCP Python SDK：<code>py.sdk.modelcontextprotocol.io</code></li>
+<li>AGENTS.md（寫給 coding agent 的項目指示檔案）：<code>agents.md</code></li>
+</ul>
+<p><strong>Framework 和工具</strong></p>
+<ul>
+<li>LangChain 和 LangGraph 文件：<code>docs.langchain.com</code></li>
+<li>LlamaIndex 文件：<code>docs.llamaindex.ai</code></li>
+<li>Pydantic 文件：<code>docs.pydantic.dev</code></li>
+<li>FastAPI 文件：<code>fastapi.tiangolo.com</code></li>
+<li>pgvector：<code>github.com/pgvector/pgvector</code></li>
+<li>scikit-learn：<code>scikit-learn.org</code></li>
+<li>MLflow：<code>mlflow.org</code></li>
+<li>DVC：<code>dvc.org</code></li>
+<li>uv：<code>docs.astral.sh/uv</code></li>
+<li>Python 官方文件和教學：<code>docs.python.org</code></li>
+<li>HTTPX：<code>www.python-httpx.org</code></li>
+<li>PyTorch 文件：<code>docs.pytorch.org</code></li>
+<li>Hugging Face PEFT（LoRA）文件：<code>huggingface.co/docs/peft</code></li>
+<li>LoRA 和 QLoRA 論文：<code>arxiv.org/abs/2106.09685</code>、<code>arxiv.org/abs/2305.14314</code></li>
+<li>Hugging Face Transformers 文件：<code>huggingface.co/docs/transformers</code></li>
+<li>OpenAI Agents SDK：<code>openai.github.io/openai-agents-python</code></li>
+<li>Langfuse 文件：<code>langfuse.com/docs</code></li>
+<li>GitHub Actions 文件：<code>docs.github.com/actions</code></li>
+</ul>
+<p><strong>安全和治理</strong></p>
+<ul>
+<li>OWASP GenAI Security Project（LLM 和 agentic Top 10）：<code>genai.owasp.org</code></li>
+<li>EU AI Act 原文（Regulation (EU) 2024/1689）：<code>eur-lex.europa.eu/eli/reg/2024/1689/oj</code></li>
+<li>Digital Omnibus on AI 原文（Regulation (EU) 2026/1744）：<code>eur-lex.europa.eu/eli/reg/2026/1744/oj</code></li>
+<li>英國法例原文（包括 Data (Use and Access) Act 2025）：<code>legislation.gov.uk</code></li>
+<li>英國 Information Commissioner's Office：<code>ico.org.uk</code></li>
+<li>英國 Financial Conduct Authority：<code>fca.org.uk</code></li>
+<li>英國 AI Security Institute：<code>aisi.gov.uk</code></li>
+<li>香港個人資料私隱專員公署：<code>pcpd.org.hk</code></li>
+<li>香港金融管理局：<code>hkma.gov.hk</code></li>
+<li>香港證券及期貨事務監察委員會：<code>sfc.hk</code></li>
+<li>香港數字政策辦公室：<code>digitalpolicy.gov.hk</code></li>
+<li>NIST AI Risk Management Framework：<code>nist.gov/itl/ai-risk-management-framework</code></li>
+<li>ISO/IEC 42001：於 <code>iso.org</code> 搜尋標準編號</li>
+</ul>
+<h3 id="how-to-re-check" class="sub concept"><span>覆核方法</span></h3>
+<ul>
+<li><strong>模型名稱和價格</strong>：以各 provider 的 models 和 pricing 頁面為準；轉用新模型之前，先在自己的 eval set 上執行一次。</li>
+<li><strong>API 行為</strong>：以官方文件和 SDK 的 changelog 為準；本書的 code 例子用來說明概念，參數和版本需要按你的環境調整。</li>
+<li><strong>協議規格</strong>：MCP、A2A 和 Agent Skills 都有公開的規格和版本記錄，實作時以規格為準，不要依賴二手文章。</li>
+<li><strong>法規</strong>：以官方文本和監管機構的指引為準；時間表可能隨立法進度而調整。</li>
+<li><strong>如發現本書內容已經過時</strong>：以官方資料為準，並在自己的筆記中記下核對日期。</li>
+</ul>

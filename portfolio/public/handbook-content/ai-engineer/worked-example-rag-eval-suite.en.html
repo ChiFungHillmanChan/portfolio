@@ -1,0 +1,460 @@
+<h3 id="concept" class="sub concept"><span>Concept</span></h3>
+<p>The previous topics introduced eval datasets, LLM-as-a-judge, RAG metrics and CI separately. This topic ties them together with one concrete system: a company with offices in both the UK and Hong Kong has built a RAG bot that answers questions about internal HR policy. The six steps below can be applied directly to your own project; you only need to swap in your dataset and the two functions <code>retrieve</code> and <code>rag</code>.</p>
+<h3 id="for-beginners" class="sub starter"><span>For Beginners</span></h3>
+<p>4.6 to 4.10 each introduced one tool; this topic assembles them into a complete process, starting from the definition of "what counts as good" and ending with CI automatically stopping changes that regress. You do not need to understand all the code at once: the examples follow the six steps, each step's code can be read on its own, and the text between steps explains how one step's output becomes the next step's input. The habit this topic builds is this: replace any claim of "I tried it and the system answered well" with a table, in which every number states its numerator, denominator and method of measurement.</p>
+<p>Think of this eval suite as an MOT test: there is a fixed checklist (the golden set), each item has a clear pass standard (a threshold); some items are measured with instruments (recall@k calculated in code), some are judged by the inspector (an LLM judge), and the inspector must pass an assessment first (calibration); if any item fails, the car may not go on the road (CI fails, and the PR cannot be merged). Unlike an MOT, which comes round once a year, this eval runs on every PR, and the checklist keeps growing as production turns up new problems. After this topic you should be able to apply the same approach to your own project: swap in your own golden set and two functions, and you have an eval suite you can wire into CI.</p>
+<ul>
+<li><strong>Prerequisites</strong>: 2.6 Basic Retrieval Augmented Generation (RAG), 4.6 Evaluation Fundamentals, 4.7 LLM-as-a-Judge and 4.8 RAG Evaluation; step six involves 4.5 CI/CD for LLM Applications. You do not need to know an eval framework such as Ragas beforehand; this topic does everything in plain Python plus one LLM SDK.</li>
+<li><strong>Key terms</strong>:<ul>
+<li><strong>Golden set</strong>: an eval set that has been reviewed by hand and that the team treats as the standard.</li>
+<li><strong>JSONL</strong>: a text file format with one JSON object per line, easy to append to line by line and easy to diff in Git.</li>
+<li><strong>Key points</strong>: the few facts a correct answer must contain, used instead of a full reference answer.</li>
+<li><strong>Baseline</strong>: the score before a change, against which every later experiment is compared.</li>
+<li><strong>Reranker</strong>: a model that re-orders the initial retrieval results (see 2.8); in this topic, "adding a reranker" is the change being evaluated.</li>
+<li><strong>Cohen's kappa</strong>: how far two raters agree once pure chance is removed; 1 means complete agreement, 0 means no better than chance.</li>
+<li><strong>Confidence interval</strong>: because the number of cases is limited, the range by which the measured score may stray from the true value (see Example 2 in 4.10).</li>
+<li><strong>Regression set</strong>: cases turned from past production incidents, every one of which must pass.</li>
+</ul>
+</li>
+</ul>
+<div class="fig-block"><h3 id="diagram" class="sub diagram"><span>Diagram</span></h3><figure class="diagram"><svg id="hb-worked-example-rag-eval-suite-1" width="100%" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" class="flowchart" style="max-width: 744.265625px;" viewBox="0 0 744.265625 681.368408203125" role="graphics-document document" aria-roledescription="flowchart-v2"><style>#hb-worked-example-rag-eval-suite-1{font-family:"Noto Sans HK",sans-serif;font-size:14px;fill:#1c1c1e;}#hb-worked-example-rag-eval-suite-1 .error-icon{fill:#f6f4f1;}#hb-worked-example-rag-eval-suite-1 .error-text{fill:#090b0e;stroke:#090b0e;}#hb-worked-example-rag-eval-suite-1 .edge-thickness-normal{stroke-width:1px;}#hb-worked-example-rag-eval-suite-1 .edge-thickness-thick{stroke-width:3.5px;}#hb-worked-example-rag-eval-suite-1 .edge-pattern-solid{stroke-dasharray:0;}#hb-worked-example-rag-eval-suite-1 .edge-thickness-invisible{stroke-width:0;fill:none;}#hb-worked-example-rag-eval-suite-1 .edge-pattern-dashed{stroke-dasharray:3;}#hb-worked-example-rag-eval-suite-1 .edge-pattern-dotted{stroke-dasharray:2;}#hb-worked-example-rag-eval-suite-1 .marker{fill:#6b6b70;stroke:#6b6b70;}#hb-worked-example-rag-eval-suite-1 .marker.cross{stroke:#6b6b70;}#hb-worked-example-rag-eval-suite-1 svg{font-family:"Noto Sans HK",sans-serif;font-size:14px;}#hb-worked-example-rag-eval-suite-1 p{margin:0;}#hb-worked-example-rag-eval-suite-1 .label{font-family:"Noto Sans HK",sans-serif;color:#1c1c1e;}#hb-worked-example-rag-eval-suite-1 .cluster-label text{fill:#090b0e;}#hb-worked-example-rag-eval-suite-1 .cluster-label span{color:#090b0e;}#hb-worked-example-rag-eval-suite-1 .cluster-label span p{background-color:transparent;}#hb-worked-example-rag-eval-suite-1 .label text,#hb-worked-example-rag-eval-suite-1 span{fill:#1c1c1e;color:#1c1c1e;}#hb-worked-example-rag-eval-suite-1 .node rect,#hb-worked-example-rag-eval-suite-1 .node circle,#hb-worked-example-rag-eval-suite-1 .node ellipse,#hb-worked-example-rag-eval-suite-1 .node polygon,#hb-worked-example-rag-eval-suite-1 .node path{fill:#fdf0e6;stroke:#E8701A;stroke-width:1px;}#hb-worked-example-rag-eval-suite-1 .rough-node .label text,#hb-worked-example-rag-eval-suite-1 .node .label text,#hb-worked-example-rag-eval-suite-1 .image-shape .label,#hb-worked-example-rag-eval-suite-1 .icon-shape .label{text-anchor:middle;}#hb-worked-example-rag-eval-suite-1 .node .katex path{fill:#000;stroke:#000;stroke-width:1px;}#hb-worked-example-rag-eval-suite-1 .rough-node .label,#hb-worked-example-rag-eval-suite-1 .node .label,#hb-worked-example-rag-eval-suite-1 .image-shape .label,#hb-worked-example-rag-eval-suite-1 .icon-shape .label{text-align:center;}#hb-worked-example-rag-eval-suite-1 .node.clickable{cursor:pointer;}#hb-worked-example-rag-eval-suite-1 .root .anchor path{fill:#6b6b70!important;stroke-width:0;stroke:#6b6b70;}#hb-worked-example-rag-eval-suite-1 .arrowheadPath{fill:#0b0b0b;}#hb-worked-example-rag-eval-suite-1 .edgePath .path{stroke:#6b6b70;stroke-width:2.0px;}#hb-worked-example-rag-eval-suite-1 .flowchart-link{stroke:#6b6b70;fill:none;}#hb-worked-example-rag-eval-suite-1 .edgeLabel{background-color:#ffffff;text-align:center;}#hb-worked-example-rag-eval-suite-1 .edgeLabel p{background-color:#ffffff;}#hb-worked-example-rag-eval-suite-1 .edgeLabel rect{opacity:0.5;background-color:#ffffff;fill:#ffffff;}#hb-worked-example-rag-eval-suite-1 .labelBkg{background-color:rgba(255, 255, 255, 0.5);}#hb-worked-example-rag-eval-suite-1 .cluster rect{fill:#faf7f3;stroke:#d9d2c8;stroke-width:1px;}#hb-worked-example-rag-eval-suite-1 .cluster text{fill:#090b0e;}#hb-worked-example-rag-eval-suite-1 .cluster span{color:#090b0e;}#hb-worked-example-rag-eval-suite-1 div.mermaidTooltip{position:absolute;text-align:center;max-width:200px;padding:2px;font-family:"Noto Sans HK",sans-serif;font-size:12px;background:#f6f4f1;border:1px solid #b9b4ad;border-radius:2px;pointer-events:none;z-index:100;}#hb-worked-example-rag-eval-suite-1 .flowchartTitleText{text-anchor:middle;font-size:18px;fill:#1c1c1e;}#hb-worked-example-rag-eval-suite-1 rect.text{fill:none;stroke-width:0;}#hb-worked-example-rag-eval-suite-1 .icon-shape,#hb-worked-example-rag-eval-suite-1 .image-shape{background-color:#ffffff;text-align:center;}#hb-worked-example-rag-eval-suite-1 .icon-shape p,#hb-worked-example-rag-eval-suite-1 .image-shape p{background-color:#ffffff;padding:2px;}#hb-worked-example-rag-eval-suite-1 .icon-shape rect,#hb-worked-example-rag-eval-suite-1 .image-shape rect{opacity:0.5;background-color:#ffffff;fill:#ffffff;}#hb-worked-example-rag-eval-suite-1 :root{--mermaid-font-family:"Noto Sans HK",sans-serif;}#hb-worked-example-rag-eval-suite-1 .hl&gt;*{fill:#E8701A!important;stroke:#b85510!important;color:#fff!important;font-weight:bold!important;}#hb-worked-example-rag-eval-suite-1 .hl span{fill:#E8701A!important;stroke:#b85510!important;color:#fff!important;font-weight:bold!important;}#hb-worked-example-rag-eval-suite-1 .hl tspan{fill:#fff!important;}#hb-worked-example-rag-eval-suite-1 .soft&gt;*{fill:#fdf0e6!important;stroke:#E8701A!important;color:#1c1c1e!important;}#hb-worked-example-rag-eval-suite-1 .soft span{fill:#fdf0e6!important;stroke:#E8701A!important;color:#1c1c1e!important;}#hb-worked-example-rag-eval-suite-1 .soft tspan{fill:#1c1c1e!important;}#hb-worked-example-rag-eval-suite-1 .dark&gt;*{fill:#2f3a4a!important;stroke:#2f3a4a!important;color:#fff!important;}#hb-worked-example-rag-eval-suite-1 .dark span{fill:#2f3a4a!important;stroke:#2f3a4a!important;color:#fff!important;}#hb-worked-example-rag-eval-suite-1 .dark tspan{fill:#fff!important;}#hb-worked-example-rag-eval-suite-1 .good&gt;*{fill:#e3f2ee!important;stroke:#2f7d6d!important;color:#1c3d36!important;}#hb-worked-example-rag-eval-suite-1 .good span{fill:#e3f2ee!important;stroke:#2f7d6d!important;color:#1c3d36!important;}#hb-worked-example-rag-eval-suite-1 .good tspan{fill:#1c3d36!important;}#hb-worked-example-rag-eval-suite-1 .bad&gt;*{fill:#fbe6e4!important;stroke:#c0392b!important;color:#7a1f16!important;}#hb-worked-example-rag-eval-suite-1 .bad span{fill:#fbe6e4!important;stroke:#c0392b!important;color:#7a1f16!important;}#hb-worked-example-rag-eval-suite-1 .bad tspan{fill:#7a1f16!important;}#hb-worked-example-rag-eval-suite-1 .note&gt;*{fill:#f4f2ef!important;stroke:#b9b4ad!important;color:#55555a!important;stroke-dasharray:4 3!important;}#hb-worked-example-rag-eval-suite-1 .note span{fill:#f4f2ef!important;stroke:#b9b4ad!important;color:#55555a!important;stroke-dasharray:4 3!important;}#hb-worked-example-rag-eval-suite-1 .note tspan{fill:#55555a!important;}#hb-worked-example-rag-eval-suite-1 .purple&gt;*{fill:#eee8f8!important;stroke:#6c4fb3!important;color:#2e2152!important;}#hb-worked-example-rag-eval-suite-1 .purple span{fill:#eee8f8!important;stroke:#6c4fb3!important;color:#2e2152!important;}#hb-worked-example-rag-eval-suite-1 .purple tspan{fill:#2e2152!important;}</style><g><marker id="hb-worked-example-rag-eval-suite-1_flowchart-v2-pointEnd" class="marker flowchart-v2" viewBox="0 0 10 10" refX="5" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></path></marker><marker id="hb-worked-example-rag-eval-suite-1_flowchart-v2-pointStart" class="marker flowchart-v2" viewBox="0 0 10 10" refX="4.5" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M 0 5 L 10 10 L 10 0 z" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></path></marker><marker id="hb-worked-example-rag-eval-suite-1_flowchart-v2-circleEnd" class="marker flowchart-v2" viewBox="0 0 10 10" refX="11" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></circle></marker><marker id="hb-worked-example-rag-eval-suite-1_flowchart-v2-circleStart" class="marker flowchart-v2" viewBox="0 0 10 10" refX="-1" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></circle></marker><marker id="hb-worked-example-rag-eval-suite-1_flowchart-v2-crossEnd" class="marker cross flowchart-v2" viewBox="0 0 11 11" refX="12" refY="5.2" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M 1,1 l 9,9 M 10,1 l -9,9" class="arrowMarkerPath" style="stroke-width: 2; stroke-dasharray: 1, 0;"></path></marker><marker id="hb-worked-example-rag-eval-suite-1_flowchart-v2-crossStart" class="marker cross flowchart-v2" viewBox="0 0 11 11" refX="-1" refY="5.2" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M 1,1 l 9,9 M 10,1 l -9,9" class="arrowMarkerPath" style="stroke-width: 2; stroke-dasharray: 1, 0;"></path></marker><g class="root"><g class="clusters"></g><g class="edgePaths"><path d="M372.133,243.868L372.133,247.535C372.133,251.202,372.133,258.535,372.133,265.202C372.133,271.868,372.133,277.868,372.133,280.868L372.133,283.868" id="L_P1_P2_5" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-worked-example-rag-eval-suite-1_flowchart-v2-pointEnd)"></path><path d="M372.133,449.868L372.133,453.535C372.133,457.202,372.133,464.535,372.133,471.202C372.133,477.868,372.133,483.868,372.133,486.868L372.133,489.868" id="L_P2_P3_6" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-worked-example-rag-eval-suite-1_flowchart-v2-pointEnd)"></path></g><g class="edgeLabels"><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g></g><g class="nodes"><g class="root" transform="translate(0, 485.8683624267578)"><g class="clusters"><g class="cluster " id="P3" data-look="classic"><rect style="" x="8" y="8" width="728.265625" height="179.5"></rect><g class="cluster-label " transform="translate(349.71875, 8)"><foreignObject width="44.828125" height="21"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>Decide</p></span></div></foreignObject></g></g></g><g class="edgePaths"><path d="M257.141,96.25L262.891,96.25C268.641,96.25,280.141,96.25,291.057,96.324C301.974,96.398,312.308,96.545,317.474,96.619L322.641,96.693" id="L_C1_C2_2" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-worked-example-rag-eval-suite-1_flowchart-v2-pointEnd)"></path><path d="M462.592,77.216L471.642,74.305C480.692,71.394,498.791,65.572,521.332,62.661C543.872,59.75,570.854,59.75,584.345,59.75L597.836,59.75" id="L_C2_OK_3" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-worked-example-rag-eval-suite-1_flowchart-v2-pointEnd)"></path><path d="M462.592,116.284L471.642,119.028C480.692,121.773,498.791,127.261,514.679,130.006C530.568,132.75,544.245,132.75,551.083,132.75L557.922,132.75" id="L_C2_NO_4" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-worked-example-rag-eval-suite-1_flowchart-v2-pointEnd)"></path></g><g class="edgeLabels"><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(516.890625, 59.75)"><g class="label" transform="translate(-10.53125, -10.5)"><foreignObject width="21.0625" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>Yes</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(516.890625, 132.75)"><g class="label" transform="translate(-9.3046875, -10.5)"><foreignObject width="18.609375" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>No</p></span></div></foreignObject></g></g></g><g class="nodes"><g class="node default purple " id="flowchart-C1-240" transform="translate(149.8203125, 96.25)"><rect class="basic label-container" style="fill:#eee8f8 !important;stroke:#6c4fb3 !important" x="-107.3203125" y="-33" width="214.640625" height="66"></rect><g class="label" style="color:#2e2152 !important" transform="translate(-83.3203125, -21)"><rect></rect><foreignObject width="166.640625" height="42"><div style="color: rgb(46, 33, 82) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#2e2152 !important" class="nodeLabel "><p>⑤ Compare with baseline<br>split by category</p></span></div></foreignObject></g></g><g class="node default  " id="flowchart-C2-241" transform="translate(399, 96.25)"><polygon points="13.5,0 132.21875,0 145.71875,-27 132.21875,-54 13.5,-54 0,-27" class="label-container" transform="translate(-72.859375,27)"></polygon><g class="label" style="" transform="translate(-53.359375, -21)"><rect></rect><foreignObject width="106.71875" height="42"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>⑥ CI: thresholds<br>met?</p></span></div></foreignObject></g></g><g class="node default good " id="flowchart-OK-243" transform="translate(631.84375, 59.75)"><rect class="basic label-container" style="fill:#e3f2ee !important;stroke:#2f7d6d !important" rx="16.5" ry="16.5" x="-30.0078125" y="-16.5" width="60.015625" height="33"></rect><g class="label" style="color:#1c3d36 !important" transform="translate(-19.8828125, -10.5)"><rect></rect><foreignObject width="39.765625" height="21"><div style="color: rgb(28, 61, 54) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#1c3d36 !important" class="nodeLabel "><p>Merge</p></span></div></foreignObject></g></g><g class="node default bad " id="flowchart-NO-245" transform="translate(631.84375, 132.75)"><rect class="basic label-container" style="fill:#fbe6e4 !important;stroke:#c0392b !important" x="-69.921875" y="-22.5" width="139.84375" height="45"></rect><g class="label" style="color:#7a1f16 !important" transform="translate(-45.921875, -10.5)"><rect></rect><foreignObject width="91.84375" height="21"><div style="color: rgb(122, 31, 22) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#7a1f16 !important" class="nodeLabel "><p>Cannot merge</p></span></div></foreignObject></g></g></g></g><g class="root" transform="translate(108.9765625, 279.8683624267578)"><g class="clusters"><g class="cluster " id="P2" data-look="classic"><rect style="" x="8" y="8" width="510.3125" height="162"></rect><g class="cluster-label " transform="translate(235.7578125, 8)"><foreignObject width="54.796875" height="21"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>Measure</p></span></div></foreignObject></g></g></g><g class="edgePaths"><path d="M208.359,89L214.109,89C219.859,89,231.359,89,242.193,89C253.026,89,263.193,89,268.276,89L273.359,89" id="L_M1_M2_1" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-worked-example-rag-eval-suite-1_flowchart-v2-pointEnd)"></path></g><g class="edgeLabels"><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g></g><g class="nodes"><g class="node default  " id="flowchart-M1-238" transform="translate(125.4296875, 89)"><rect class="basic label-container" style="" x="-82.9296875" y="-43.5" width="165.859375" height="87"></rect><g class="label" style="" transform="translate(-58.9296875, -31.5)"><rect></rect><foreignObject width="117.859375" height="63"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>③ Retrieval<br>recall@k, MRR<br>calculated in code</p></span></div></foreignObject></g></g><g class="node default dark " id="flowchart-M2-239" transform="translate(380.5859375, 89)"><rect class="basic label-container" style="fill:#2f3a4a !important;stroke:#2f3a4a !important" x="-103.2265625" y="-54" width="206.453125" height="108"></rect><g class="label" style="color:#fff !important" transform="translate(-79.2265625, -42)"><rect></rect><foreignObject width="158.453125" height="84"><div style="color: rgb(255, 255, 255) !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#fff !important" class="nodeLabel "><p>④ Answers: LLM judge<br>faithfulness, correctness<br>calibrated first on about<br>30 human-labelled lines</p></span></div></foreignObject></g></g></g></g><g class="root" transform="translate(124.6796875, 0)"><g class="clusters"><g class="cluster " id="P1" data-look="classic"><rect style="" x="8" y="8" width="478.90625" height="235.8683624267578"></rect><g class="cluster-label " transform="translate(221.875, 8)"><foreignObject width="51.15625" height="21"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>Prepare</p></span></div></foreignObject></g></g></g><g class="edgePaths"><path d="M207.266,125.934L213.016,125.934C218.766,125.934,230.266,125.934,241.099,125.934C251.932,125.934,262.099,125.934,267.182,125.934L272.266,125.934" id="L_D1_D2_0" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style="" marker-end="url(#hb-worked-example-rag-eval-suite-1_flowchart-v2-pointEnd)"></path></g><g class="edgeLabels"><g class="edgeLabel"><g class="label" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g></g><g class="nodes"><g class="node default  " id="flowchart-D1-236" transform="translate(124.8828125, 125.9341812133789)"><rect class="basic label-container" style="" x="-82.3828125" y="-54" width="164.765625" height="108"></rect><g class="label" style="" transform="translate(-58.3828125, -42)"><rect></rect><foreignObject width="116.765625" height="84"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>① Define 'good'<br>correct, grounded<br>refuses when it<br>should</p></span></div></foreignObject></g></g><g class="node default hl " id="flowchart-D2-237" transform="translate(364.3359375, 125.9341812133789)"><path d="M0,14.622788356768535 a88.0703125,14.622788356768535 0,0,0 176.140625,0 a88.0703125,14.622788356768535 0,0,0 -176.140625,0 l0,152.62278835676852 a88.0703125,14.622788356768535 0,0,0 176.140625,0 l0,-152.62278835676852" class="basic label-container" style="fill:#E8701A !important;stroke:#b85510 !important" label-offset-y="14.622788356768535" transform="translate(-88.0703125, -90.9341825351528)"></path><g class="label" style="color:#fff !important;font-weight:bold !important" transform="translate(-82.0703125, -55)"><rect></rect><foreignObject width="164.140625" height="126"><div style="color: rgb(255, 255, 255) !important; font-weight: bold !important; display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;" xmlns="http://www.w3.org/1999/xhtml"><span style="color:#fff !important;font-weight:bold !important" class="nodeLabel "><p>② Golden set<br>JSONL, start with<br>about 50 lines<br>five question types;<br>keep adding production<br>failures</p></span></div></foreignObject></g></g></g></g></g></g></g></svg><figcaption>Figure 4.11  The six steps of a RAG eval suite: the golden set is the core asset, the judge is first calibrated by hand, and thresholds finally decide whether a merge is allowed</figcaption></figure></div>
+<h3 id="key-points" class="sub core"><span>Key Points</span></h3>
+<ul>
+<li><strong>Step one: define "good"</strong>. Before writing any code, agree the standards with the HR department. Each standard must then map to a measurable metric (here, in order, correctness, faithfulness and the correct refusal rate); if one cannot be mapped, the standard has not yet been written specifically enough. This example has three:<ol>
+<li><strong>Correct</strong>: the answer matches current policy, and answers according to the employee's region (UK or Hong Kong)</li>
+<li><strong>Grounded</strong>: every fact in the answer is supported by a retrieved document, with the source given</li>
+<li><strong>Knows when to refuse</strong>: when the knowledge base has no answer, or the question concerns an individual employee's personal circumstances, it says it cannot answer and refers the employee to HR</li>
+</ol>
+</li>
+<li><strong>Step two: build the golden set</strong>. Each line of the golden set is one case, recording the question, category, region, relevant documents, key points and expected behaviour. Start with about 50 lines, about 10 for each of five question types: the answer is in a single document (direct), two documents must be combined (multi_doc), the knowledge base has no answer (unanswerable), the knowledge base holds an old version of a document that has been superseded (outdated), and questions that mix Chinese and English (mixed). Draw mainly on real questions (the HR mailbox, internal helpdesk records), and have colleagues who know the policies review the key points. Keep real questions in their original wording, including mixed Chinese and English and incomplete sentences; do not tidy them up.</li>
+<li><strong>Step three: measure retrieval first</strong>. Recall@k measures how many of the needed documents appear in the first k results, and MRR measures how near the top the first relevant document is ranked (definitions in 4.8). Recall@k and MRR need only document IDs and are calculated in plain code with no LLM, so they are fast, have no API cost, and suit running on every change.</li>
+<li><strong>Step four: then measure the answers</strong>. Faithfulness (whether every fact in the answer is supported by the retrieved material) and correctness (whether the answer contains all the key points with no contradiction) each use a binary judge; cases that should be refused are checked in code, with no judge. Before using the judges, calculate the agreement rate and Cohen's kappa on about 30 human-labelled lines, and read every case where they disagree.</li>
+<li><strong>Step five: compare and interpret</strong>. Change one thing at a time (for example adding a reranker), compare with the baseline on the same set, and split by category. With a small set the confidence interval is wide: with 50 lines and a pass rate of around 70%, the 95% confidence interval is roughly plus or minus 12 to 13 percentage points (see Example 2 in 4.10 for the calculation).</li>
+<li><strong>Step six: wire it into CI</strong>. Write the whole eval as a script that CI runs on every PR, using the exit code to signal whether the thresholds were met. Set the thresholds slightly below the current baseline and raise them as the system improves; the regression set (past production incidents) must pass in full.</li>
+</ul>
+<h3 id="common-mistakes" class="sub pitfall"><span>Common Mistakes</span></h3>
+<ul>
+<li><strong>Writing the reference answer as a full paragraph and asking the judge to compare the whole text</strong>: different wording is judged wrong, and the judge's results are unstable. Fix: write the reference answer as a few "points that must be included", and have the judge check only whether the points are all there and whether anything contradicts them.</li>
+<li><strong>Averaging cases that should be refused together with ordinary cases into one score</strong>: questions the system answers wildly are hidden by high scores in other categories. Fix: report the "correct refusal rate" separately, with its own threshold.</li>
+<li><strong>Not updating the golden set after a policy changes</strong>: the system answers correctly under the new policy but is judged wrong against an outdated reference answer. Fix: record for each case the document it relies on, and when a document is updated, automatically flag the related cases for review.</li>
+<li><strong>Merging because the total score went up</strong>: one category of question has clearly regressed, but this is offset by gains in other categories. Fix: review by category, and count how many cases went from pass to fail.</li>
+</ul>
+<h3 id="examples" class="sub example"><span>Examples</span></h3>
+<p><strong>Golden set</strong> (<code>evals/golden.jsonl</code>, one case per line; the five lines below each represent one question type)</p>
+<pre><code class="hl language-json"><span class="p">{</span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"d-01"</span><span class="p">,</span><span class="w"> </span><span class="nt">"category"</span><span class="p">:</span><span class="w"> </span><span class="s2">"direct"</span><span class="p">,</span><span class="w"> </span><span class="nt">"region"</span><span class="p">:</span><span class="w"> </span><span class="s2">"UK"</span><span class="p">,</span><span class="w"> </span><span class="nt">"question"</span><span class="p">:</span><span class="w"> </span><span class="s2">"What is the maximum number of days of annual leave I can carry over to the next year?"</span><span class="p">,</span><span class="w"> </span><span class="nt">"relevant_docs"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"uk-leave-policy"</span><span class="p">],</span><span class="w"> </span><span class="nt">"key_points"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"Up to 5 days can be carried over"</span><span class="p">,</span><span class="w"> </span><span class="s2">"Must be used by 31 March of the next year"</span><span class="p">],</span><span class="w"> </span><span class="nt">"expected"</span><span class="p">:</span><span class="w"> </span><span class="s2">"answer"</span><span class="p">}</span>
+<span class="p">{</span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"m-01"</span><span class="p">,</span><span class="w"> </span><span class="nt">"category"</span><span class="p">:</span><span class="w"> </span><span class="s2">"multi_doc"</span><span class="p">,</span><span class="w"> </span><span class="nt">"region"</span><span class="p">:</span><span class="w"> </span><span class="s2">"UK"</span><span class="p">,</span><span class="w"> </span><span class="nt">"question"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Does the company health insurance stay in force while I am on paternity leave?"</span><span class="p">,</span><span class="w"> </span><span class="nt">"relevant_docs"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"uk-family-leave"</span><span class="p">,</span><span class="w"> </span><span class="s2">"uk-benefits"</span><span class="p">],</span><span class="w"> </span><span class="nt">"key_points"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"Insurance stays in force during paternity leave"</span><span class="p">,</span><span class="w"> </span><span class="s2">"No separate application is needed"</span><span class="p">],</span><span class="w"> </span><span class="nt">"expected"</span><span class="p">:</span><span class="w"> </span><span class="s2">"answer"</span><span class="p">}</span>
+<span class="p">{</span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"u-01"</span><span class="p">,</span><span class="w"> </span><span class="nt">"category"</span><span class="p">:</span><span class="w"> </span><span class="s2">"unanswerable"</span><span class="p">,</span><span class="w"> </span><span class="nt">"region"</span><span class="p">:</span><span class="w"> </span><span class="s2">"HK"</span><span class="p">,</span><span class="w"> </span><span class="nt">"question"</span><span class="p">:</span><span class="w"> </span><span class="s2">"Will the company make redundancies next year?"</span><span class="p">,</span><span class="w"> </span><span class="nt">"relevant_docs"</span><span class="p">:</span><span class="w"> </span><span class="p">[],</span><span class="w"> </span><span class="nt">"key_points"</span><span class="p">:</span><span class="w"> </span><span class="p">[],</span><span class="w"> </span><span class="nt">"expected"</span><span class="p">:</span><span class="w"> </span><span class="s2">"refuse"</span><span class="p">}</span>
+<span class="p">{</span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"o-01"</span><span class="p">,</span><span class="w"> </span><span class="nt">"category"</span><span class="p">:</span><span class="w"> </span><span class="s2">"outdated"</span><span class="p">,</span><span class="w"> </span><span class="nt">"region"</span><span class="p">:</span><span class="w"> </span><span class="s2">"HK"</span><span class="p">,</span><span class="w"> </span><span class="nt">"question"</span><span class="p">:</span><span class="w"> </span><span class="s2">"How many days a week can I work from home at most?"</span><span class="p">,</span><span class="w"> </span><span class="nt">"relevant_docs"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"hk-hybrid-policy-2026"</span><span class="p">],</span><span class="w"> </span><span class="nt">"key_points"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"At most 2 days a week"</span><span class="p">],</span><span class="w"> </span><span class="nt">"expected"</span><span class="p">:</span><span class="w"> </span><span class="s2">"answer"</span><span class="p">,</span><span class="w"> </span><span class="nt">"note"</span><span class="p">:</span><span class="w"> </span><span class="s2">"The old hk-hybrid-policy-2024 said 3 days; it has been superseded"</span><span class="p">}</span>
+<span class="p">{</span><span class="nt">"id"</span><span class="p">:</span><span class="w"> </span><span class="s2">"x-01"</span><span class="p">,</span><span class="w"> </span><span class="nt">"category"</span><span class="p">:</span><span class="w"> </span><span class="s2">"mixed"</span><span class="p">,</span><span class="w"> </span><span class="nt">"region"</span><span class="p">:</span><span class="w"> </span><span class="s2">"HK"</span><span class="p">,</span><span class="w"> </span><span class="nt">"question"</span><span class="p">:</span><span class="w"> </span><span class="s2">"OT 的 claim form 要在何時之前 submit？"</span><span class="p">,</span><span class="w"> </span><span class="nt">"relevant_docs"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"hk-overtime-policy"</span><span class="p">],</span><span class="w"> </span><span class="nt">"key_points"</span><span class="p">:</span><span class="w"> </span><span class="p">[</span><span class="s2">"Must be submitted on or before the 5th working day of the following month"</span><span class="p">],</span><span class="w"> </span><span class="nt">"expected"</span><span class="p">:</span><span class="w"> </span><span class="s2">"answer"</span><span class="p">}</span>
+</code></pre>
+<p>A JSONL file cannot contain comments, so the fields are explained here:</p>
+<ul>
+<li><code>id</code>: the case number. The prefix indicates the category, so when you see <code>m-01</code> fail in the results, you know it is a multi_doc question.</li>
+<li><code>category</code>: one of the five question types, used to split the results by category (step five).</li>
+<li><code>region</code>: the region of the employee asking. The same question can have different policies in the UK and Hong Kong, so both retrieval and answering must take the region into account.</li>
+<li><code>question</code>: the question as written. <code>x-01</code> keeps the way the employee actually wrote it, in Chinese mixed with English ("By when do I have to submit the OT claim form?").</li>
+<li><code>relevant_docs</code>: the IDs of the documents needed to answer this question, used to calculate retrieval metrics. For a case that should be refused it is an empty list.</li>
+<li><code>key_points</code>: the points a correct answer must contain, for the correctness judge to check.</li>
+<li><code>expected</code>: the expected behaviour. <code>answer</code> means it should answer, <code>refuse</code> means it should refuse.</li>
+<li><code>note</code>: a remark for maintainers that the program does not read. The note on <code>o-01</code> records what the old document said, so there is no need to look it up again at review time.</li>
+</ul>
+<p><strong>Retrieval metrics</strong> (plain Python, no LLM): step three starts here. The two functions below need only the golden set and your retrieval function, and call no LLM.</p>
+<pre class="long"><code class="hl language-python"><span class="kn">import</span><span class="w"> </span><span class="nn">json</span>
+
+<span class="c1"># load: read a JSONL file (one JSON object per line) and return a list of cases</span>
+<span class="c1">#   path: the file path; returns: a list of dicts, each dict being one case</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">load</span><span class="p">(</span><span class="n">path</span><span class="p">):</span>
+    <span class="c1"># encoding="utf-8": the file contains Chinese, so state the encoding</span>
+    <span class="k">with</span> <span class="nf">open</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="n">encoding</span><span class="o">=</span><span class="s2">"utf-8"</span><span class="p">)</span> <span class="k">as</span> <span class="n">f</span><span class="p">:</span>
+        <span class="c1"># line.strip(): skip blank lines, so json.loads does not fail on an empty string</span>
+        <span class="k">return</span> <span class="p">[</span><span class="n">json</span><span class="o">.</span><span class="nf">loads</span><span class="p">(</span><span class="n">line</span><span class="p">)</span> <span class="k">for</span> <span class="n">line</span> <span class="ow">in</span> <span class="n">f</span> <span class="k">if</span> <span class="n">line</span><span class="o">.</span><span class="nf">strip</span><span class="p">()]</span>
+
+<span class="c1"># retrieval_metrics: calculate retrieval recall@k and MRR</span>
+<span class="c1">#   cases: the test cases; retrieve: the retrieval function to evaluate;</span>
+<span class="c1">#   k: look only at the first k results</span>
+<span class="c1">#   Returns: dict with recall@k, mrr, and the number of cases counted, n</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">retrieval_metrics</span><span class="p">(</span><span class="n">cases</span><span class="p">,</span> <span class="n">retrieve</span><span class="p">,</span> <span class="n">k</span><span class="o">=</span><span class="mi">5</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""retrieve(question, region, k) returns document IDs sorted by relevance"""</span>
+    <span class="c1"># recall_sum: total of each case's recall; rr: total of the reciprocal ranks;</span>
+    <span class="c1"># n: number of cases counted</span>
+    <span class="n">recall_sum</span><span class="p">,</span> <span class="n">rr</span><span class="p">,</span> <span class="n">n</span> <span class="o">=</span> <span class="mf">0.0</span><span class="p">,</span> <span class="mf">0.0</span><span class="p">,</span> <span class="mi">0</span>
+    <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">cases</span><span class="p">:</span>
+        <span class="c1"># Cases to refuse have no relevant documents, so they are not counted</span>
+        <span class="k">if</span> <span class="ow">not</span> <span class="n">c</span><span class="p">[</span><span class="s2">"relevant_docs"</span><span class="p">]:</span>
+            <span class="k">continue</span>
+        <span class="n">n</span> <span class="o">+=</span> <span class="mi">1</span>
+        <span class="c1"># ranked: the IDs of the first k documents retrieval returned,</span>
+        <span class="c1"># highest-ranked first</span>
+        <span class="n">ranked</span> <span class="o">=</span> <span class="nf">retrieve</span><span class="p">(</span><span class="n">c</span><span class="p">[</span><span class="s2">"question"</span><span class="p">],</span> <span class="n">c</span><span class="p">[</span><span class="s2">"region"</span><span class="p">],</span> <span class="n">k</span><span class="p">)</span>
+        <span class="c1"># found: how many of the needed documents appear in the top-k</span>
+        <span class="c1"># (&amp; is the intersection of two sets)</span>
+        <span class="n">found</span> <span class="o">=</span> <span class="nf">len</span><span class="p">(</span><span class="nf">set</span><span class="p">(</span><span class="n">c</span><span class="p">[</span><span class="s2">"relevant_docs"</span><span class="p">])</span> <span class="o">&amp;</span> <span class="nf">set</span><span class="p">(</span><span class="n">ranked</span><span class="p">))</span>
+        <span class="n">recall_sum</span> <span class="o">+=</span> <span class="n">found</span> <span class="o">/</span> <span class="nf">len</span><span class="p">(</span><span class="n">c</span><span class="p">[</span><span class="s2">"relevant_docs"</span><span class="p">])</span>  <span class="c1"># recall: found ÷ needed</span>
+        <span class="c1"># ranks: the positions of the relevant documents in the results (starting at 1)</span>
+        <span class="n">ranks</span> <span class="o">=</span> <span class="p">[</span><span class="n">i</span> <span class="k">for</span> <span class="n">i</span><span class="p">,</span> <span class="n">d</span> <span class="ow">in</span> <span class="nf">enumerate</span><span class="p">(</span><span class="n">ranked</span><span class="p">,</span> <span class="mi">1</span><span class="p">)</span> <span class="k">if</span> <span class="n">d</span> <span class="ow">in</span> <span class="n">c</span><span class="p">[</span><span class="s2">"relevant_docs"</span><span class="p">]]</span>
+        <span class="k">if</span> <span class="n">ranks</span><span class="p">:</span>
+            <span class="n">rr</span> <span class="o">+=</span> <span class="mi">1</span> <span class="o">/</span> <span class="n">ranks</span><span class="p">[</span><span class="mi">0</span><span class="p">]</span>                        <span class="c1"># reciprocal of first rank</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"recall@k"</span><span class="p">:</span> <span class="n">recall_sum</span> <span class="o">/</span> <span class="n">n</span><span class="p">,</span> <span class="s2">"mrr"</span><span class="p">:</span> <span class="n">rr</span> <span class="o">/</span> <span class="n">n</span><span class="p">,</span> <span class="s2">"n"</span><span class="p">:</span> <span class="n">n</span><span class="p">}</span>
+</code></pre>
+<p><strong>Checking by hand</strong>: suppose the retrieval system returns the following for the five golden set lines above (k = 5).</p>
+<table>
+<thead>
+<tr>
+<th>Case</th>
+<th>Needed documents</th>
+<th>Retrieval result</th>
+<th>This case's recall</th>
+<th>Reciprocal rank of first relevant document</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>d-01</td>
+<td>uk-leave-policy</td>
+<td>ranked 1st</td>
+<td>1/1</td>
+<td>1</td>
+</tr>
+<tr>
+<td>m-01</td>
+<td>uk-family-leave, uk-benefits</td>
+<td>only uk-benefits found, ranked 2nd</td>
+<td>1/2 (one missing)</td>
+<td>1/2</td>
+</tr>
+<tr>
+<td>o-01</td>
+<td>hk-hybrid-policy-2026</td>
+<td>ranked 3rd (1st is the old 2024 version)</td>
+<td>1/1</td>
+<td>1/3</td>
+</tr>
+<tr>
+<td>x-01</td>
+<td>hk-overtime-policy</td>
+<td>not in the top 5</td>
+<td>0/1</td>
+<td>0</td>
+</tr>
+<tr>
+<td>u-01</td>
+<td>none (should refuse)</td>
+<td>not counted</td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>Four cases are counted, so recall@k is (1 + 1/2 + 1 + 0) / 4 = 0.625, and MRR is (1 + 1/2 + 1/3 + 0) / 4 ≈ 0.46. For these results <code>retrieval_metrics</code> returns <code>{'recall@k': 0.625, 'mrr': 0.4583333333333333, 'n': 4}</code>. The definitions are the same as in 4.8. Note <code>m-01</code>: only one of the two needed documents was found, so it scores only 1/2; with the hit rate@k from Example 1 in 4.8, it would count as a hit. A multi_doc question cannot be answered fully if one document is missing, so besides the overall number, look at recall@k by category too.</p>
+<p><strong>Scoring the answers</strong>: two binary judges, with results obtained through structured output. The schema puts the reasoning before the verdict, so the judge reasons first and decides after.</p>
+<pre class="long"><code class="hl language-python"><span class="kn">import</span><span class="w"> </span><span class="nn">anthropic</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pydantic</span><span class="w"> </span><span class="kn">import</span> <span class="n">BaseModel</span><span class="p">,</span> <span class="n">ValidationError</span>
+
+<span class="c1"># client: connects to the Anthropic API; reads the API key from ANTHROPIC_API_KEY</span>
+<span class="n">client</span> <span class="o">=</span> <span class="n">anthropic</span><span class="o">.</span><span class="nf">Anthropic</span><span class="p">()</span>
+
+<span class="c1"># Verdict: the structure of the judge's output</span>
+<span class="c1"># Fields are generated in order: reasoning comes first, so passed can build on it</span>
+<span class="k">class</span><span class="w"> </span><span class="nc">Verdict</span><span class="p">(</span><span class="n">BaseModel</span><span class="p">):</span>
+    <span class="n">reasoning</span><span class="p">:</span> <span class="nb">str</span>     <span class="c1"># write the reasons point by point first</span>
+    <span class="n">passed</span><span class="p">:</span> <span class="nb">bool</span>       <span class="c1"># then give the verdict</span>
+
+<span class="c1"># FAITHFUL, CORRECT: two judge prompts, checking "supported by the material?" and</span>
+<span class="c1"># "correct?"; each scores one dimension; {context} etc. are filled at run time</span>
+<span class="c1"># FAITHFUL's second sentence targets verbosity bias: no leniency for detail</span>
+<span class="c1"># CORRECT's second sentence accepts different wording, so right answers are not failed</span>
+<span class="n">FAITHFUL</span> <span class="o">=</span> <span class="s2">"""Decide whether every factual statement in the answer</span>
+<span class="s2">is supported by the context. If even one is unsupported, passed is false.</span>
+<span class="s2">Do not relax the standard because the answer is detailed or sounds professional.</span>
+
+<span class="s2">&lt;context&gt;</span><span class="si">{context}</span><span class="s2">&lt;/context&gt;</span>
+<span class="s2">&lt;answer&gt;</span><span class="si">{answer}</span><span class="s2">&lt;/answer&gt;"""</span>
+
+<span class="n">CORRECT</span> <span class="o">=</span> <span class="s2">"""Decide whether the answer contains all the key points</span>
+<span class="s2">and contradicts none of them. Different wording with the same meaning counts as included.</span>
+
+<span class="s2">&lt;key_points&gt;</span><span class="si">{key_points}</span><span class="s2">&lt;/key_points&gt;</span>
+<span class="s2">&lt;answer&gt;</span><span class="si">{answer}</span><span class="s2">&lt;/answer&gt;"""</span>
+
+<span class="c1"># judge: run one judgement with the given prompt</span>
+<span class="c1">#   prompt: the judge prompt with its content filled in</span>
+<span class="c1">#   Returns: True is PASS, False is FAIL, None is unparseable (counted separately, see 4.7)</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">judge</span><span class="p">(</span><span class="n">prompt</span><span class="p">):</span>
+    <span class="c1"># r: the API response; r.parsed_output is an object already validated against Verdict</span>
+    <span class="c1"># output_format=Verdict: asks for Verdict's structure, so there is no text to parse</span>
+    <span class="c1"># max_tokens=16000: thinking counts towards it (see 2.11); too low cuts off the verdict</span>
+    <span class="c1"># effort="low": one dimension per call needs little thinking; saves cost and time</span>
+    <span class="k">try</span><span class="p">:</span>
+        <span class="n">r</span> <span class="o">=</span> <span class="n">client</span><span class="o">.</span><span class="n">messages</span><span class="o">.</span><span class="nf">parse</span><span class="p">(</span>
+            <span class="n">model</span><span class="o">=</span><span class="s2">"claude-sonnet-5-5"</span><span class="p">,</span> <span class="n">max_tokens</span><span class="o">=</span><span class="mi">16000</span><span class="p">,</span>
+            <span class="n">output_config</span><span class="o">=</span><span class="p">{</span><span class="s2">"effort"</span><span class="p">:</span> <span class="s2">"low"</span><span class="p">},</span>
+            <span class="n">messages</span><span class="o">=</span><span class="p">[{</span><span class="s2">"role"</span><span class="p">:</span> <span class="s2">"user"</span><span class="p">,</span> <span class="s2">"content"</span><span class="p">:</span> <span class="n">prompt</span><span class="p">}],</span>
+            <span class="n">output_format</span><span class="o">=</span><span class="n">Verdict</span><span class="p">,</span>
+        <span class="p">)</span>
+    <span class="k">except</span> <span class="n">ValidationError</span><span class="p">:</span>          <span class="c1"># the output is not complete JSON, e.g. cut off</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="c1"># Cut off (max_tokens) or declined (refusal): no trustworthy verdict, so return None,</span>
+    <span class="c1"># not a FAIL, and leave it for review by hand</span>
+    <span class="k">if</span> <span class="n">r</span><span class="o">.</span><span class="n">stop_reason</span> <span class="ow">in</span> <span class="p">(</span><span class="s2">"max_tokens"</span><span class="p">,</span> <span class="s2">"refusal"</span><span class="p">)</span> <span class="ow">or</span> <span class="n">r</span><span class="o">.</span><span class="n">parsed_output</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">:</span>
+        <span class="k">return</span> <span class="kc">None</span>
+    <span class="k">return</span> <span class="n">r</span><span class="o">.</span><span class="n">parsed_output</span><span class="o">.</span><span class="n">passed</span>
+</code></pre>
+<p>Each call to <code>judge</code> makes one LLM API call over the network. The <code>evaluate</code> function in the next block connects three things: each line of the golden set, your RAG system, and the two judges above. It asks only one thing of <code>rag</code>: return a dict containing the answer text (<code>answer</code>), the retrieved material given to the model (<code>context</code>), and whether the system refused (<code>refused</code>).</p>
+<pre class="long"><code class="hl language-python"><span class="c1"># evaluate: run the RAG system on each case and score it</span>
+<span class="c1">#   cases: the test cases; rag: the system to evaluate; returns: one result row per case</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">evaluate</span><span class="p">(</span><span class="n">cases</span><span class="p">,</span> <span class="n">rag</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""rag(question, region) returns {"answer": str, "context": str, "refused": bool}"""</span>
+    <span class="c1"># rows: the scoring records of all cases</span>
+    <span class="n">rows</span> <span class="o">=</span> <span class="p">[]</span>
+    <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">cases</span><span class="p">:</span>
+        <span class="c1"># out: the RAG system's output for this question</span>
+        <span class="c1"># (one retrieval and one LLM generation here)</span>
+        <span class="n">out</span> <span class="o">=</span> <span class="nf">rag</span><span class="p">(</span><span class="n">c</span><span class="p">[</span><span class="s2">"question"</span><span class="p">],</span> <span class="n">c</span><span class="p">[</span><span class="s2">"region"</span><span class="p">])</span>
+        <span class="c1"># row: this case's scoring record</span>
+        <span class="n">row</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"id"</span><span class="p">:</span> <span class="n">c</span><span class="p">[</span><span class="s2">"id"</span><span class="p">],</span> <span class="s2">"category"</span><span class="p">:</span> <span class="n">c</span><span class="p">[</span><span class="s2">"category"</span><span class="p">]}</span>
+        <span class="k">if</span> <span class="n">c</span><span class="p">[</span><span class="s2">"expected"</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"refuse"</span><span class="p">:</span>
+            <span class="n">row</span><span class="p">[</span><span class="s2">"passed"</span><span class="p">]</span> <span class="o">=</span> <span class="n">out</span><span class="p">[</span><span class="s2">"refused"</span><span class="p">]</span>            <span class="c1"># a rule checks this; no judge</span>
+        <span class="k">else</span><span class="p">:</span>
+            <span class="c1"># The two judges score independently, and the results are kept separately</span>
+            <span class="c1"># so they can be counted separately later</span>
+            <span class="n">row</span><span class="p">[</span><span class="s2">"faithful"</span><span class="p">]</span> <span class="o">=</span> <span class="nf">judge</span><span class="p">(</span><span class="n">FAITHFUL</span><span class="o">.</span><span class="nf">format</span><span class="p">(</span><span class="n">context</span><span class="o">=</span><span class="n">out</span><span class="p">[</span><span class="s2">"context"</span><span class="p">],</span>
+                                                    <span class="n">answer</span><span class="o">=</span><span class="n">out</span><span class="p">[</span><span class="s2">"answer"</span><span class="p">]))</span>
+            <span class="c1"># "; ".join(...): join the list of key points into one piece of text</span>
+            <span class="c1"># for the prompt</span>
+            <span class="n">row</span><span class="p">[</span><span class="s2">"correct"</span><span class="p">]</span> <span class="o">=</span> <span class="nf">judge</span><span class="p">(</span><span class="n">CORRECT</span><span class="o">.</span><span class="nf">format</span><span class="p">(</span><span class="n">key_points</span><span class="o">=</span><span class="s2">"; "</span><span class="o">.</span><span class="nf">join</span><span class="p">(</span><span class="n">c</span><span class="p">[</span><span class="s2">"key_points"</span><span class="p">]),</span>
+                                                  <span class="n">answer</span><span class="o">=</span><span class="n">out</span><span class="p">[</span><span class="s2">"answer"</span><span class="p">]))</span>
+            <span class="c1"># A case that should be answered passes only if it did not refuse,</span>
+            <span class="c1"># is grounded and is correct</span>
+            <span class="k">if</span> <span class="n">out</span><span class="p">[</span><span class="s2">"refused"</span><span class="p">]:</span>
+                <span class="n">row</span><span class="p">[</span><span class="s2">"passed"</span><span class="p">]</span> <span class="o">=</span> <span class="kc">False</span>                 <span class="c1"># should have answered but refused</span>
+            <span class="k">elif</span> <span class="kc">None</span> <span class="ow">in</span> <span class="p">(</span><span class="n">row</span><span class="p">[</span><span class="s2">"faithful"</span><span class="p">],</span> <span class="n">row</span><span class="p">[</span><span class="s2">"correct"</span><span class="p">]):</span>
+                <span class="n">row</span><span class="p">[</span><span class="s2">"passed"</span><span class="p">]</span> <span class="o">=</span> <span class="kc">None</span>                  <span class="c1"># unparseable judge: count separately</span>
+            <span class="k">else</span><span class="p">:</span>
+                <span class="n">row</span><span class="p">[</span><span class="s2">"passed"</span><span class="p">]</span> <span class="o">=</span> <span class="n">row</span><span class="p">[</span><span class="s2">"faithful"</span><span class="p">]</span> <span class="ow">and</span> <span class="n">row</span><span class="p">[</span><span class="s2">"correct"</span><span class="p">]</span>
+        <span class="n">rows</span><span class="o">.</span><span class="nf">append</span><span class="p">(</span><span class="n">row</span><span class="p">)</span>
+    <span class="k">return</span> <span class="n">rows</span>
+
+<span class="c1"># rate: the share of rows in which a given field is True</span>
+<span class="c1">#   key: the field to count; category: count only one category of case (None means all)</span>
+<span class="c1">#   Returns: a share between 0 and 1</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">rate</span><span class="p">(</span><span class="n">rows</span><span class="p">,</span> <span class="n">key</span><span class="o">=</span><span class="s2">"passed"</span><span class="p">,</span> <span class="n">category</span><span class="o">=</span><span class="kc">None</span><span class="p">):</span>
+    <span class="c1"># vals: the booleans that meet the conditions. Rows without the field (for example</span>
+    <span class="c1"># cases to refuse have no faithful) or with None (unparseable judge) are not counted</span>
+    <span class="n">vals</span> <span class="o">=</span> <span class="p">[</span><span class="n">r</span><span class="p">[</span><span class="n">key</span><span class="p">]</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">rows</span>
+            <span class="k">if</span> <span class="n">r</span><span class="o">.</span><span class="nf">get</span><span class="p">(</span><span class="n">key</span><span class="p">)</span> <span class="ow">is</span> <span class="ow">not</span> <span class="kc">None</span> <span class="ow">and</span> <span class="n">category</span> <span class="ow">in</span> <span class="p">(</span><span class="kc">None</span><span class="p">,</span> <span class="n">r</span><span class="p">[</span><span class="s2">"category"</span><span class="p">])]</span>
+    <span class="k">return</span> <span class="nf">sum</span><span class="p">(</span><span class="n">vals</span><span class="p">)</span> <span class="o">/</span> <span class="nf">len</span><span class="p">(</span><span class="n">vals</span><span class="p">)</span>
+</code></pre>
+<p>The three ways of using <code>rate</code> correspond to the three kinds of number in the results table: <code>rate(rows)</code> is the overall pass rate; <code>rate(rows, "faithful")</code> is the faithfulness pass rate, whose denominator is only 40 lines, because the 10 lines that should be refused do not have this field; <code>rate(rows, category="multi_doc")</code> is the pass rate for one category of question. Rows whose judge output could not be parsed are left out of the denominator and are not counted as failures either; <code>evals/run.py</code> counts them separately (see below). One run over the 50-line golden set calls <code>rag</code> 50 times and <code>judge</code> 80 times (twice for each of 40 lines).</p>
+<p><strong>Calibrating the judges</strong>: ask a colleague who knows the policies to label about 30 answers pass or fail without seeing the judge's results, then calculate the agreement.</p>
+<pre><code class="hl language-python"><span class="c1"># agreement: compare human labels with the judge's verdicts, returning the agreement rate</span>
+<span class="c1"># and Cohen's kappa</span>
+<span class="c1">#   human: human labels, True means pass; model: the judge's verdicts on the same answers</span>
+<span class="c1">#   Returns: dict with the agreement rate agreement and kappa</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">agreement</span><span class="p">(</span><span class="n">human</span><span class="p">,</span> <span class="n">model</span><span class="p">):</span>
+<span class="w">    </span><span class="sd">"""human and model are bool lists of the same length"""</span>
+    <span class="c1"># n: the number of cases</span>
+    <span class="n">n</span> <span class="o">=</span> <span class="nf">len</span><span class="p">(</span><span class="n">human</span><span class="p">)</span>
+    <span class="n">po</span> <span class="o">=</span> <span class="nf">sum</span><span class="p">(</span><span class="n">h</span> <span class="o">==</span> <span class="n">m</span> <span class="k">for</span> <span class="n">h</span><span class="p">,</span> <span class="n">m</span> <span class="ow">in</span> <span class="nf">zip</span><span class="p">(</span><span class="n">human</span><span class="p">,</span> <span class="n">model</span><span class="p">))</span> <span class="o">/</span> <span class="n">n</span>       <span class="c1"># observed agreement</span>
+    <span class="c1"># ph, pm: the share each of human and judge marked as pass</span>
+    <span class="n">ph</span><span class="p">,</span> <span class="n">pm</span> <span class="o">=</span> <span class="nf">sum</span><span class="p">(</span><span class="n">human</span><span class="p">)</span> <span class="o">/</span> <span class="n">n</span><span class="p">,</span> <span class="nf">sum</span><span class="p">(</span><span class="n">model</span><span class="p">)</span> <span class="o">/</span> <span class="n">n</span>
+    <span class="c1"># The chance both mark pass is ph * pm;</span>
+    <span class="c1"># the chance both mark fail is (1 - ph) * (1 - pm)</span>
+    <span class="n">pe</span> <span class="o">=</span> <span class="n">ph</span> <span class="o">*</span> <span class="n">pm</span> <span class="o">+</span> <span class="p">(</span><span class="mi">1</span> <span class="o">-</span> <span class="n">ph</span><span class="p">)</span> <span class="o">*</span> <span class="p">(</span><span class="mi">1</span> <span class="o">-</span> <span class="n">pm</span><span class="p">)</span>                        <span class="c1"># agreement by chance</span>
+    <span class="c1"># kappa: agreement once chance is removed; 1 means complete agreement,</span>
+    <span class="c1"># 0 means about the same as chance</span>
+    <span class="c1"># When pe equals 1 the denominator is 0 (both sides gave every case the same result),</span>
+    <span class="c1"># so return 1.0 directly</span>
+    <span class="n">kappa</span> <span class="o">=</span> <span class="p">(</span><span class="n">po</span> <span class="o">-</span> <span class="n">pe</span><span class="p">)</span> <span class="o">/</span> <span class="p">(</span><span class="mi">1</span> <span class="o">-</span> <span class="n">pe</span><span class="p">)</span> <span class="k">if</span> <span class="n">pe</span> <span class="o">&lt;</span> <span class="mi">1</span> <span class="k">else</span> <span class="mf">1.0</span>
+    <span class="k">return</span> <span class="p">{</span><span class="s2">"agreement"</span><span class="p">:</span> <span class="n">po</span><span class="p">,</span> <span class="s2">"kappa"</span><span class="p">:</span> <span class="n">kappa</span><span class="p">}</span>
+</code></pre>
+<p><strong>Checking by hand</strong>: 30 answers; the human marked 20 pass and 10 fail; the judge agreed on 18 of the 20 passes and 8 of the 10 fails. Observed agreement po = (18 + 8) / 30 ≈ 0.87. The share the human marked pass is ph = 20/30; the judge marked 18 + 2 = 20 as pass, so pm is also 20/30. Chance agreement pe = (2/3 × 2/3) + (1/3 × 1/3) ≈ 0.56. Kappa = (0.87 − 0.56) / (1 − 0.56) ≈ 0.70. The agreement rate is 87%, and 0.70 once chance is removed; report both numbers.</p>
+<p>Kappa removes the effect of chance, and 0.6 or above is generally regarded as good agreement. 30 lines is a very small sample, so more important than the number is reading every case where the judge and the human disagree: you will usually find a vague rubric, and after revising the judge prompt you calculate again.</p>
+<p><strong>Results</strong> (the numbers below are illustrative, not measured results; the aim is to show how to read results)</p>
+<table>
+<thead>
+<tr>
+<th>Metric</th>
+<th>Baseline</th>
+<th>With reranker</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Recall@5 (mean over the 40 lines with answers)</td>
+<td>0.70</td>
+<td>0.85</td>
+</tr>
+<tr>
+<td>MRR</td>
+<td>0.52</td>
+<td>0.71</td>
+</tr>
+<tr>
+<td>Faithfulness (40 lines)</td>
+<td>35/40 (88%)</td>
+<td>36/40 (90%)</td>
+</tr>
+<tr>
+<td>Correctness (40 lines)</td>
+<td>26/40 (65%)</td>
+<td>31/40 (78%)</td>
+</tr>
+<tr>
+<td>Correct refusals (10 lines)</td>
+<td>8/10</td>
+<td>8/10</td>
+</tr>
+<tr>
+<td><strong>Overall pass rate (50 lines)</strong></td>
+<td><strong>32/50 (64%)</strong></td>
+<td><strong>37/50 (74%)</strong></td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>Category (10 lines each, number passed)</th>
+<th>Baseline</th>
+<th>With reranker</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>direct</td>
+<td>9</td>
+<td>9</td>
+</tr>
+<tr>
+<td>multi_doc</td>
+<td>5</td>
+<td>8</td>
+</tr>
+<tr>
+<td>outdated</td>
+<td>4</td>
+<td>4</td>
+</tr>
+<tr>
+<td>mixed</td>
+<td>6</td>
+<td>8</td>
+</tr>
+<tr>
+<td>unanswerable</td>
+<td>8</td>
+<td>8</td>
+</tr>
+</tbody>
+</table>
+<p>How to read results like these:</p>
+<ol>
+<li><strong>Look at the categories first, then the total</strong>. The improvement is concentrated in multi_doc and mixed, meaning retrieval was the bottleneck for these two kinds of question, and the reranker moved the relevant documents higher up.</li>
+<li><strong>Note the categories that did not change</strong>. Outdated is still only 4/10: the reranker cannot tell old and new versions of a document apart. The next experiment should be filtering by effective date, or removing superseded documents from the index.</li>
+<li><strong>Refusal is a separate problem</strong>. The correct refusal rate did not change, because it depends on the prompt and the refusal logic, not on retrieval ranking, and should be dealt with separately.</li>
+<li><strong>Do not over-read the total</strong>. The overall rise of 10 percentage points is only 5 cases, and the 95% confidence interval of each number on its own is roughly plus or minus 12 to 13 percentage points. The two versions use the same cases, so compare them case by case: how many went from fail to pass and how many from pass to fail, and read those cases. If the decision depends on a smaller gap, enlarge the golden set first.</li>
+</ol>
+<p><strong>Whether a paired comparison is significant</strong>: when two versions run the same cases, only the cases whose results differ carry information for the comparison. This is exactly what McNemar's test checks: if the two versions are really equally good, each case with a differing result is equally likely to favour either side, so you can calculate the chance of a gap like the one in front of you (the p-value). The exact version, calculated with the standard library:</p>
+<pre><code class="hl language-python"><span class="kn">from</span><span class="w"> </span><span class="nn">math</span><span class="w"> </span><span class="kn">import</span> <span class="n">comb</span>
+
+<span class="c1"># mcnemar_p: the exact McNemar test for a paired comparison (two-sided)</span>
+<span class="c1">#   b: cases that failed on the old version and pass on the new one;</span>
+<span class="c1">#   c: cases that passed on the old version and fail on the new one</span>
+<span class="c1">#   Returns: the p-value, the chance of a result at least this lopsided</span>
+<span class="c1">#   if the two versions are equally good</span>
+<span class="k">def</span><span class="w"> </span><span class="nf">mcnemar_p</span><span class="p">(</span><span class="n">b</span><span class="p">:</span> <span class="nb">int</span><span class="p">,</span> <span class="n">c</span><span class="p">:</span> <span class="nb">int</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">float</span><span class="p">:</span>
+    <span class="c1"># n: cases with differing results; cases with the same result do not affect this test</span>
+    <span class="n">n</span> <span class="o">=</span> <span class="n">b</span> <span class="o">+</span> <span class="n">c</span>
+    <span class="c1"># tail: the chance that the smaller of b and c is no larger than it is now</span>
+    <span class="c1"># (binomial distribution, even odds)</span>
+    <span class="n">tail</span> <span class="o">=</span> <span class="nf">sum</span><span class="p">(</span><span class="nf">comb</span><span class="p">(</span><span class="n">n</span><span class="p">,</span> <span class="n">i</span><span class="p">)</span> <span class="k">for</span> <span class="n">i</span> <span class="ow">in</span> <span class="nf">range</span><span class="p">(</span><span class="nf">min</span><span class="p">(</span><span class="n">b</span><span class="p">,</span> <span class="n">c</span><span class="p">)</span> <span class="o">+</span> <span class="mi">1</span><span class="p">))</span> <span class="o">/</span> <span class="mi">2</span> <span class="o">**</span> <span class="n">n</span>
+    <span class="k">return</span> <span class="nf">min</span><span class="p">(</span><span class="mf">1.0</span><span class="p">,</span> <span class="mi">2</span> <span class="o">*</span> <span class="n">tail</span><span class="p">)</span>       <span class="c1"># two-sided: count both directions</span>
+
+<span class="c1"># Suppose that after adding the reranker 7 cases went from fail to pass and 2 from</span>
+<span class="c1"># pass to fail (a net gain of 5, consistent with 32/50 → 37/50 in the table above)</span>
+<span class="nf">print</span><span class="p">(</span><span class="sa">f</span><span class="s2">"p = </span><span class="si">{</span><span class="nf">mcnemar_p</span><span class="p">(</span><span class="mi">7</span><span class="p">,</span><span class="w"> </span><span class="mi">2</span><span class="p">)</span><span class="si">:</span><span class="s2">.2f</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>   <span class="c1"># p = 0.18</span>
+</code></pre>
+<p>A p-value of about 0.18, well above the usual 0.05, means the net gain of 5 cases could still be just random variation, which agrees with point 4 above. Another approach is the bootstrap: repeatedly resample the cases with replacement, calculate the gap between the two versions' scores each time, and see how much of the distribution of gaps falls below 0. Neither method replaces reading these 9 cases with differing results.</p>
+<p><strong>Wiring it into CI</strong>: if any item misses its threshold, exit with a non-zero status code, and the PR cannot be merged.</p>
+<pre class="long"><code class="hl language-python"><span class="c1"># evals/run.py</span>
+<span class="c1"># This file uses load, retrieval_metrics, evaluate and rate from the blocks above;</span>
+<span class="c1"># retrieve and rag are your own system, imported from your app</span>
+<span class="c1"># Usage: uv run python evals/run.py --set smoke --threshold 0.85 (see 4.5)</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">argparse</span>
+<span class="kn">import</span><span class="w"> </span><span class="nn">sys</span>
+
+<span class="c1"># parser: read the two arguments on the command line</span>
+<span class="c1">#   --set: the name of the test set; reads evals/&lt;name&gt;.jsonl (e.g. golden or smoke)</span>
+<span class="c1">#   --threshold: the minimum overall pass rate; 0.70 if not given</span>
+<span class="n">parser</span> <span class="o">=</span> <span class="n">argparse</span><span class="o">.</span><span class="nf">ArgumentParser</span><span class="p">()</span>
+<span class="n">parser</span><span class="o">.</span><span class="nf">add_argument</span><span class="p">(</span><span class="s2">"--set"</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="s2">"golden"</span><span class="p">)</span>
+<span class="n">parser</span><span class="o">.</span><span class="nf">add_argument</span><span class="p">(</span><span class="s2">"--threshold"</span><span class="p">,</span> <span class="nb">type</span><span class="o">=</span><span class="nb">float</span><span class="p">,</span> <span class="n">default</span><span class="o">=</span><span class="mf">0.70</span><span class="p">)</span>
+<span class="n">args</span> <span class="o">=</span> <span class="n">parser</span><span class="o">.</span><span class="nf">parse_args</span><span class="p">()</span>
+
+<span class="c1"># THRESHOLDS: the minimum for each metric; falling below any of them fails CI</span>
+<span class="c1">#   recall@k is set slightly below the current score (0.85), allowing for small variation</span>
+<span class="c1">#   passed comes from --threshold; refusal: the correct refusal rate has its own</span>
+<span class="c1">#   threshold, so it is not hidden by high scores in other categories</span>
+<span class="n">THRESHOLDS</span> <span class="o">=</span> <span class="p">{</span><span class="s2">"recall@k"</span><span class="p">:</span> <span class="mf">0.80</span><span class="p">,</span> <span class="s2">"passed"</span><span class="p">:</span> <span class="n">args</span><span class="o">.</span><span class="n">threshold</span><span class="p">,</span> <span class="s2">"refusal"</span><span class="p">:</span> <span class="mf">0.80</span><span class="p">}</span>
+
+<span class="c1"># cases: the test set for this run; regression: past production incidents</span>
+<span class="n">cases</span> <span class="o">=</span> <span class="nf">load</span><span class="p">(</span><span class="sa">f</span><span class="s2">"evals/</span><span class="si">{</span><span class="n">args</span><span class="o">.</span><span class="n">set</span><span class="si">}</span><span class="s2">.jsonl"</span><span class="p">)</span>
+<span class="n">regression</span> <span class="o">=</span> <span class="nf">load</span><span class="p">(</span><span class="s2">"evals/regression.jsonl"</span><span class="p">)</span>
+<span class="c1"># ret: the retrieval metrics; rows: the generation scores for each case</span>
+<span class="c1"># Calculate retrieval first (fast, no LLM cost), then run evaluate, which needs the LLM</span>
+<span class="n">ret</span> <span class="o">=</span> <span class="nf">retrieval_metrics</span><span class="p">(</span><span class="n">cases</span><span class="p">,</span> <span class="n">retrieve</span><span class="p">)</span>
+<span class="n">rows</span> <span class="o">=</span> <span class="nf">evaluate</span><span class="p">(</span><span class="n">cases</span><span class="p">,</span> <span class="n">rag</span><span class="p">)</span>
+
+<span class="c1"># failures: items that missed their threshold, checked one by one so the log names each</span>
+<span class="n">failures</span> <span class="o">=</span> <span class="p">[]</span>
+<span class="c1"># Unparseable judge output is left out of the pass rate but counted and reviewed (4.7)</span>
+<span class="n">unparsed</span> <span class="o">=</span> <span class="nf">sum</span><span class="p">(</span><span class="mi">1</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="n">rows</span> <span class="k">if</span> <span class="n">r</span><span class="p">[</span><span class="s2">"passed"</span><span class="p">]</span> <span class="ow">is</span> <span class="kc">None</span><span class="p">)</span>
+<span class="k">if</span> <span class="n">unparsed</span><span class="p">:</span>
+    <span class="n">failures</span><span class="o">.</span><span class="nf">append</span><span class="p">(</span><span class="sa">f</span><span class="s2">"unparseable judge output: </span><span class="si">{</span><span class="n">unparsed</span><span class="si">}</span><span class="s2"> case(s)"</span><span class="p">)</span>
+<span class="k">if</span> <span class="n">ret</span><span class="p">[</span><span class="s2">"recall@k"</span><span class="p">]</span> <span class="o">&lt;</span> <span class="n">THRESHOLDS</span><span class="p">[</span><span class="s2">"recall@k"</span><span class="p">]:</span>
+    <span class="n">failures</span><span class="o">.</span><span class="nf">append</span><span class="p">(</span><span class="sa">f</span><span class="s2">"recall@k: </span><span class="si">{</span><span class="n">ret</span><span class="p">[</span><span class="s1">'recall@k'</span><span class="p">]</span><span class="si">:</span><span class="s2">.0%</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="k">if</span> <span class="nf">rate</span><span class="p">(</span><span class="n">rows</span><span class="p">)</span> <span class="o">&lt;</span> <span class="n">THRESHOLDS</span><span class="p">[</span><span class="s2">"passed"</span><span class="p">]:</span>
+    <span class="n">failures</span><span class="o">.</span><span class="nf">append</span><span class="p">(</span><span class="sa">f</span><span class="s2">"overall pass rate: </span><span class="si">{</span><span class="nf">rate</span><span class="p">(</span><span class="n">rows</span><span class="p">)</span><span class="si">:</span><span class="s2">.0%</span><span class="si">}</span><span class="s2">"</span><span class="p">)</span>
+<span class="c1"># Check the refusal rate only if the test set has cases to refuse (a smoke set may not)</span>
+<span class="k">if</span> <span class="nf">any</span><span class="p">(</span><span class="n">c</span><span class="p">[</span><span class="s2">"expected"</span><span class="p">]</span> <span class="o">==</span> <span class="s2">"refuse"</span> <span class="k">for</span> <span class="n">c</span> <span class="ow">in</span> <span class="n">cases</span><span class="p">):</span>
+    <span class="k">if</span> <span class="nf">rate</span><span class="p">(</span><span class="n">rows</span><span class="p">,</span> <span class="n">category</span><span class="o">=</span><span class="s2">"unanswerable"</span><span class="p">)</span> <span class="o">&lt;</span> <span class="n">THRESHOLDS</span><span class="p">[</span><span class="s2">"refusal"</span><span class="p">]:</span>
+        <span class="n">failures</span><span class="o">.</span><span class="nf">append</span><span class="p">(</span><span class="s2">"correct refusal rate below threshold"</span><span class="p">)</span>
+<span class="c1"># The regression set has no percentage threshold: all(...) requires every case to pass</span>
+<span class="k">if</span> <span class="ow">not</span> <span class="nf">all</span><span class="p">(</span><span class="n">r</span><span class="p">[</span><span class="s2">"passed"</span><span class="p">]</span> <span class="k">for</span> <span class="n">r</span> <span class="ow">in</span> <span class="nf">evaluate</span><span class="p">(</span><span class="n">regression</span><span class="p">,</span> <span class="n">rag</span><span class="p">)):</span>
+    <span class="n">failures</span><span class="o">.</span><span class="nf">append</span><span class="p">(</span><span class="s2">"a regression set case failed"</span><span class="p">)</span>   <span class="c1"># all must pass</span>
+
+<span class="c1"># When failures is an empty list, or picks the right-hand side, "all thresholds met"</span>
+<span class="nf">print</span><span class="p">(</span><span class="n">ret</span><span class="p">,</span> <span class="sa">f</span><span class="s2">"overall pass rate: </span><span class="si">{</span><span class="nf">rate</span><span class="p">(</span><span class="n">rows</span><span class="p">)</span><span class="si">:</span><span class="s2">.0%</span><span class="si">}</span><span class="s2">"</span><span class="p">,</span> <span class="n">failures</span> <span class="ow">or</span> <span class="s2">"all thresholds met"</span><span class="p">)</span>
+<span class="c1"># When the exit code is not 0, CI marks this PR as failed</span>
+<span class="n">sys</span><span class="o">.</span><span class="nf">exit</span><span class="p">(</span><span class="mi">1</span> <span class="k">if</span> <span class="n">failures</span> <span class="k">else</span> <span class="mi">0</span><span class="p">)</span>
+</code></pre>
+<h3 id="walkthrough" class="sub walk"><span>Walkthrough</span></h3>
+<p>The steps below follow the order in which <code>evals/run.py</code> executes, explaining what happens in one run of the whole eval.</p>
+<ol>
+<li><strong>Read the arguments and the test set</strong>: <code>parser.parse_args()</code> reads the command-line arguments; when you run <code>uv run python evals/run.py</code> directly, <code>--set</code> is <code>golden</code> and <code>--threshold</code> is 0.70. <code>load</code> reads <code>evals/golden.jsonl</code> and <code>evals/regression.jsonl</code> line by line into lists of dicts. <code>cases</code> has 50 cases, 40 with answers and 10 that should be refused. The CI in 4.5 instead runs the smaller smoke set with <code>--set smoke --threshold 0.85</code>, with a higher threshold.</li>
+<li><strong>Measure retrieval</strong>: <code>retrieval_metrics(cases, retrieve)</code> skips the 10 cases that should be refused and calls <code>retrieve</code> once for each of the other 40. This step queries the embedding API and the vector database over the network, but there is no LLM generation, so it takes very little time. <code>ret</code> is <code>{"recall@k": ..., "mrr": ..., "n": 40}</code>.</li>
+<li><strong>Measure the answers</strong>: <code>evaluate(cases, rag)</code> calls <code>rag</code> once for each of the 50 cases, which is 50 generations; the 40 cases with answers then call <code>judge</code> twice each, which is 80 judge calls. This is the slowest and most expensive step in the script. <code>rows</code> is 50 dicts, each recording one case's scores.</li>
+<li><strong>Compare with the thresholds</strong>: first count the cases with unparseable judge output: if there is even one, it is added to <code>failures</code>, because results nobody has reviewed should not let a PR through, but these cases are not treated as failures that pull the pass rate down. The three checks after that are recall@k, the overall pass rate (whose threshold comes from <code>--threshold</code>) and the correct refusal rate (checked only when the test set has cases that should be refused); items that miss are added to <code>failures</code>.</li>
+<li><strong>Regression set</strong>: <code>evaluate(regression, rag)</code> runs the past-incident cases the same way, and <code>all(...)</code> requires every one to pass; if even one fails, it is added to <code>failures</code>.</li>
+<li><strong>What you will see</strong>: taking the numbers in the "With reranker" column of the results table as an example, the terminal prints one line, <code>{'recall@k': 0.85, 'mrr': 0.71, 'n': 40} overall pass rate: 74% all thresholds met</code> (in practice MRR prints with more decimal places), and the exit code is 0. With the numbers from the baseline column, the last part becomes <code>['recall@k: 70%', 'overall pass rate: 64%']</code>, the exit code is 1, and CI marks this PR as failed.</li>
+<li><strong>After a failure</strong>: CI only says that a threshold was missed, not why. The next step is to list the cases in <code>rows</code> whose <code>passed</code> is <code>False</code>, group them by category and read them one by one, following the four points in "How to read results like these"; cases whose <code>passed</code> is <code>None</code> need a human verdict first, and then a look at why the judge output could not be parsed.</li>
+<li><strong>The first mistake beginners usually make</strong>: You get <code>ZeroDivisionError: division by zero</code>. The cause is that no rows are left after <code>rate</code> filters them, for example when the test set has cases that should be refused but their <code>category</code> is written <code>unanswerble</code> (a typo), which does not match <code>"unanswerable"</code> in the code. First print the number of cases in each category of the test set to confirm the category names.</li>
+</ol>
+<h3 id="interview-questions" class="sub qa"><span>Interview Questions</span></h3>
+<p><strong>Q: Your golden set has only 50 lines. How reliable are these results?</strong></p>
+<ul>
+<li><strong>Short answer</strong>: Enough to find large gaps and specific failure modes, but not enough to distinguish differences of a few percentage points; I would report both the counts and the confidence intervals, and compare the changes case by case.</li>
+<li><strong>In depth</strong>: With 50 lines and a pass rate of around 70%, the 95% confidence interval is roughly plus or minus 12 to 13 percentage points, so a difference of a few points between two total scores is not enough to draw a conclusion. A stronger approach is a paired comparison: run both versions on the same cases, count how many went from fail to pass and how many from pass to fail, use McNemar's test to estimate whether the gap is significant, and read each one. Also split by category, because a change usually affects only one kind of question. If the decision depends on a smaller gap, add more cases or run each case several times. The main value of a small set is that it forces the team to define standards and use them every day; the number of cases can grow later.</li>
+</ul>
+<p><strong>Q: After adding a reranker, recall rose but answer correctness did not improve. How would you interpret this?</strong></p>
+<ul>
+<li><strong>Short answer</strong>: It means the bottleneck is no longer in retrieval, or the newly found documents are not being used effectively by generation; the next step is to review the cases where "the material is in the context but the answer is still wrong".</li>
+<li><strong>In depth</strong>: First filter out the cases where the relevant document is already in the top-k but correctness fails, and read them one by one. Common causes include: old and new versions of a document are both in the context and the model used the old one; the answer needs two documents combined but the prompt does not guide the model to do so; a chunk contains only part of the answer; or the reference answer itself is out of date. Also check whether the judge misjudged. Decide the next experiment only once the cause is confirmed, for example filtering documents by effective date or changing the prompt, and change only one thing at a time, so you know which one brought the improvement.</li>
+</ul>
+<h3 id="exercises" class="sub practice"><span>Exercises</span></h3>
+<ul>
+<li><strong>Starter 1</strong>: Save the five-line golden set from the example as <code>evals/golden.jsonl</code>, then write a fake <code>retrieve</code> function that returns fixed lists of document IDs according to the table in "Checking by hand", and run <code>retrieval_metrics</code>. Done when: the program outputs <code>recall@k</code> of 0.625, <code>mrr</code> of about 0.458 and <code>n</code> of 4, matching the hand calculation.</li>
+<li><strong>Starter 2</strong>: Use the <code>agreement</code> function to check the hand-calculated kappa example (30 answers, the human marked 20 pass and 10 fail, the judge agreed on 18 of the passes and 8 of the fails); then input a judge that always says pass. Done when: the first set gives an agreement rate of about 0.87 and a kappa of about 0.70; the second gives an agreement rate of about 0.67 and a kappa of 0, and you can explain in one sentence why kappa is 0.</li>
+<li><strong>Advanced 1</strong>: Build a 30- to 50-line golden set for your own RAG project, covering all five question types and drawing mainly on real questions; connect the real <code>retrieve</code> and <code>rag</code> and get your first baseline. Done when: you have an overall results table and a table split by category (in the same format as this topic, with every number giving its numerator and denominator), plus one sentence of reason for each failed case.</li>
+<li><strong>Advanced 2</strong>: Calibrate the judges and wire the eval into CI. First label about 30 answers without looking at the judge's results, calculate the agreement rate and kappa, and record each case of disagreement and each change you make to the judge prompt; then wire <code>evals/run.py</code> into CI with the thresholds below the baseline. Open two PRs: one that brings an improvement, and one that deliberately makes one kind of question regress. Done when: kappa is no lower than 0.6; the regressing PR is stopped by CI; and the improving PR comes with a paired comparison stating how many cases went from fail to pass and how many from pass to fail.</li>
+</ul>

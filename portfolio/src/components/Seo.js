@@ -1,6 +1,33 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import projectData from '../projectData.json';
+
+// Same pattern as HANDBOOK_POST_PATH in handbookSeo.js, kept here so that module (and the
+// handbook contents it imports) loads only on a handbook post.
+const HANDBOOK_POST_PATH = /^\/handbook\/[^/]+\/[^/]+(\/en)?$/i;
+
+// A handbook post's title and description, loaded on demand. Until it arrives (one chunk the
+// post page has usually loaded already) the handbook index metadata stands in.
+function useHandbookPostMetadata(path) {
+  const isPost = HANDBOOK_POST_PATH.test(path);
+  const [loaded, setLoaded] = useState(null);
+
+  useEffect(() => {
+    if (!isPost) return undefined;
+    let current = true;
+    import('./handbookSeo')
+      .then(({ seoForHandbookPath }) => {
+        if (current) setLoaded({ path, metadata: seoForHandbookPath(path) });
+      })
+      .catch(() => {
+        // The chunk could not load: keep the stand-in metadata.
+      });
+    return () => { current = false; };
+  }, [path, isPost]);
+
+  if (!isPost) return null;
+  return loaded && loaded.path === path && loaded.metadata ? loaded.metadata : PAGE_METADATA['/handbook'];
+}
 
 const SITE_URL = 'https://hillmanchan.com';
 const DEFAULT_IMAGE = `${SITE_URL}/port_logo.png`;
@@ -29,11 +56,13 @@ const PAGE_METADATA = {
   },
   '/handbook': {
     title: 'Handbooks | Hillman Chan',
-    description: 'Study guides by Hillman Chan, as PDF booklets you can download one part at a time, starting with the free AI 軟件工程師完整學習手冊.',
+    description: 'Study guides by Hillman Chan to read online, starting with the free AI 軟件工程師完整學習手冊.',
   },
+  // scripts/prerender-handbook.mjs (postbuild) parses this entry for the static handbook home
+  // page: keep it as a single-quoted title, then a single-quoted description.
   '/handbook/ai-engineer': {
-    title: 'AI Engineer Handbook (free PDF) | Hillman Chan',
-    description: 'The AI 軟件工程師完整學習手冊, a free handbook in Traditional Chinese and English on software fundamentals, LLMs, RAG, agents, AI ops and evaluation, safety, ML fundamentals, building projects and interviews, with project ideas and an appendix. Download it part by part.',
+    title: 'AI Engineer Handbook (free) | Hillman Chan',
+    description: 'The AI 軟件工程師完整學習手冊, a free handbook in Traditional Chinese and English on software fundamentals, LLMs, RAG, agents, AI ops and evaluation, safety, ML fundamentals, building projects and interviews, with project ideas and an appendix. Read it online, one topic at a time.',
   },
   '/contact': {
     title: 'Contact | Hillman Chan',
@@ -90,12 +119,13 @@ function Seo() {
   const projectMatch = path.match(/^\/project\/([^/]+)$/);
   const project = projectMatch && projectData.find(({ id }) => String(id) === projectMatch[1]);
   const missingProject = Boolean(projectMatch && !project);
+  const handbookPost = useHandbookPostMetadata(path);
   const noindex = missingProject || project?.category === 'none' || path === '/my-offer';
   const metadata = project
     ? { title: `${project.title} | Hillman Chan`, description: project.shortDescription }
     : missingProject
       ? { title: 'Project Not Found | Hillman Chan', description: 'This project could not be found.' }
-      : PAGE_METADATA[path] || PAGE_METADATA['/'];
+      : handbookPost || PAGE_METADATA[path] || PAGE_METADATA['/'];
 
   useEffect(() => {
     const previousTitle = document.title;
