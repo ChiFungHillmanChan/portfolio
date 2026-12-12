@@ -240,18 +240,24 @@ test('the wheel, colour stacks and recessed chipper share the cloth without movi
     assert.ok(Math.abs(hit.uv.y - (0.5 - z / felt.FD)) < 1e-6);
   }
   const stock = table.children.filter(m => m.name === 'roulette-colour-bank' || m.name === 'roulette-reserve');
-  assert.ok(new Set(stock.map(m => m.userData.value)).size >= 6);
+  const piles = stock.filter(m => m.userData.bankTop);
+  assert.deepEqual(new Set(piles.map(m => m.userData.value)), new Set(Object.keys(C.chips.CHIP_COLORS).map(Number)));
+  assert.equal(table.getObjectByName('roulette-working-bank'), undefined, 'no temporary chip tray');
   const matrix = new T.Matrix4();
   for (const mesh of stock) {
+    const top = mesh.userData.bankTop;
+    let highest = -Infinity;
     for (let i = 0; i < mesh.count; i++) {
       mesh.getMatrixAt(i, matrix);
       const point = new T.Vector3().setFromMatrixPosition(matrix).add(mesh.position);
+      if (top && Math.hypot(point.x - top[0], point.z - top[2]) < 1e-6) highest = Math.max(highest, point.y);
       if (point.y > cloth.position.y + C.chips.CHIP_H) continue;
       const r = C.chips.CHIP_RADIUS;
       assert.ok(Math.hypot(point.x - wheel.position.x, point.z) > 0.745 + r);
       assert.ok(point.x + r < (felt.LX / felt.W - 0.5) * felt.FW, 'no stock on printed bets');
       assert.ok(ray(point.x, point.z).intersectObject(cloth).length, 'all stacks stand on cloth');
     }
+    if (top) assert.ok(Math.abs(highest + C.chips.CHIP_H - top[1]) < 1e-6, 'return lands on top of the printed pile');
   }
   assert.ok(bars.isInstancedMesh && bars.count >= 7 && bars.parent.rotation.x > 0);
   for (const dx of [-C.chips.CHIP_RADIUS, 0, C.chips.CHIP_RADIUS]) {
@@ -296,6 +302,29 @@ test('settlement clears losers, preserves winning stakes, pays net winnings, and
   assert.equal(hooks.size, 0);
 });
 
+test('reduced motion restocks every denomination and keeps each pile across spins', async () => {
+  const { C, table, hooks } = setup();
+  const values = [...Object.keys(C.chips.CHIP_COLORS).map(Number), 0.01];
+  const straight = Object.fromEntries(values.map((value, i) => [i + 1, value]));
+  const losses = betSpots({ straight }, C.floor.ROULETTE_FELT);
+  const receipts = table.getObjectByName('roulette-bank-receipts');
+  const piles = table.children.filter(mesh => mesh.userData.bankTop);
+  for (const round of [0, 1]) {
+    table.userData.setBets(losses);
+    await table.userData.spinTo(17);
+    await table.userData.settleBets({ losingSpots: losses });
+    assert.equal(receipts.children.length, values.length * (round + 1));
+    for (const value of values) {
+      const [x, y, z] = piles.find(mesh => mesh.userData.value === value).userData.bankTop;
+      const returned = receipts.children.filter(cut => cut.children[0].userData.value === value);
+      assert.equal(returned.length, round + 1);
+      const point = returned.at(-1).position;
+      assert.ok(Math.hypot(point.x - x, point.y - y - C.chips.CHIP_H * round, point.z - z) < 1e-6);
+    }
+  }
+  assert.equal(hooks.size, 0);
+});
+
 test('small wagers and their winnings keep their exact printed chip values', async () => {
   const { table } = setup();
   const winning = { x: 0.4, z: 0.2, amount: 5, factor: 35 };
@@ -323,7 +352,7 @@ test('dealer places the marker above a wager, rakes a column, pays on release an
     let done = false;
     promise.then(() => { done = true; });
     const start = elapsed;
-    while (!done && elapsed - start < 8000) {
+    while (!done && elapsed - start < 13000) {
       elapsed += 40; tick(elapsed); inspect();
       await Promise.resolve();
     }
@@ -348,7 +377,7 @@ test('dealer places the marker above a wager, rakes a column, pays on release an
   assert.equal(hooks.size, originalHooks);
 });
 
-test('the rake feeds the separator while only the payout is lifted on a rotated table', async () => {
+test('on a rotated table the dealer feeds all losses, waits, returns each chip to its colour, then pays', async () => {
   const { C, table, hooks, tick } = setup(true);
   table.rotation.y = -Math.PI / 2;
   table.position.set(3.85, 0, -5.1);
@@ -364,15 +393,33 @@ test('the rake feeds the separator while only the payout is lifted on a rotated 
   const rake = table.getObjectByName('roulette-rake');
   const shaft = table.getObjectByName('roulette-rake-shaft');
   const receipts = table.getObjectByName('roulette-bank-receipts');
-  const bank = table.getObjectByName('roulette-working-bank');
-  const bankY = bank.position.y + bank.geometry.parameters.height / 2;
+  const stock = table.children.filter(mesh => mesh.userData.bankTop);
   const rig = table.userData.dealerRig;
-  const held = new Set();
-  let done = false, contacts = 0;
-  const sequence = table.userData.settleBets({ losingSpots: losses, winningSpots: [winner] });
+  const held = new Set(), lifted = new Set(), counts = new Map();
+  let time = 0, fedAt, onRamp = false, paying = false, done = false, contacts = 0, landed = 0;
+  const sequence = table.userData.settleBets({
+    losingSpots: losses, winningSpots: [winner],
+    onSort() {
+      assert.equal(fedAt, undefined, 'all chips enter before the machine starts');
+      fedAt = time;
+      assert.equal(rake.visible, false);
+      assert.equal(contents.children.length, 2);
+      for (const stack of [far, near]) {
+        assert.ok(!held.has(stack) && stack.parent === contents && !stack.visible);
+        assert.equal(stack.position.y, 0.86 + C.chips.CHIP_H / 2);
+        assert.ok(Math.abs(stack.position.x - feeder.position.x) < 0.001);
+        assert.ok(Math.abs(stack.position.z - feeder.position.z) < 0.001);
+      }
+    },
+    onBank() {
+      paying = true;
+      assert.equal(chips.size, 0, 'payout starts only after the last chip has been put away');
+      assert.equal(contents.children.length, 0);
+    },
+  });
   sequence.then(() => { done = true; });
-  for (let ms = 10; !done && ms <= 10000; ms += 10) {
-    tick(ms);
+  while (!done && time < 16000) {
+    tick(time += 10);
     if (rake.visible) {
       const grip = shaft.worldToLocal(rig.handContactWorld('R'));
       assert.ok(Math.hypot(grip.x, grip.z) < 0.001 && Math.abs(grip.y) < 0.725);
@@ -386,8 +433,36 @@ test('the rake feeds the separator while only the payout is lifted on a rotated 
         if (far.position.z > losses[1].z + 0.06) assert.equal(near.position.z, losses[1].z);
       }
     }
+    if (fedAt !== undefined && !paying) {
+      const visible = contents.children.filter(cut => cut.visible);
+      if (time - fedAt < 400) assert.equal(visible.length, 0, 'the dealer waits for the sorter');
+      if (visible.some(cut => cut.rotation.x > 0 && cut.position.z > -0.743 && cut.position.z < -0.680)) onRamp = true;
+      const inHand = visible.filter(cut => cut.rotation.x === 0 && cut.position.y > 0.97);
+      assert.ok(inHand.length <= 1, 'only one pickup in progress');
+      for (const cut of inHand) {
+        assert.equal(cut.children.length, 1);
+        assert.ok(table.worldToLocal(rig.handContactWorld('L')).distanceTo(cut.position) < 0.001);
+        lifted.add(cut.children[0]);
+      }
+      if (receipts.children.length !== landed) {
+        assert.equal(receipts.children.length, ++landed, 'chips land one at a time');
+        const cut = receipts.children.at(-1);
+        assert.equal(cut.children.length, 1);
+        const [chip] = cut.children;
+        assert.ok(lifted.has(chip) && chips.delete(chip), 'the original chip was lifted and returned once');
+        const value = chip.userData.value;
+        const pile = stock.find(mesh => mesh.userData.value === value);
+        assert.ok(pile, 'matching permanent stack for ' + value);
+        const [x, y, z] = pile.userData.bankTop;
+        const count = counts.get(value) || 0;
+        const position = table.worldToLocal(chip.getWorldPosition(cut.position.clone()));
+        assert.ok(Math.hypot(position.x - x, position.z - z, position.y - y - count * C.chips.CHIP_H) < 1e-6);
+        counts.set(value, count + 1);
+      }
+    }
     for (const stack of bets.children) {
-      if (stack.position.y < bankY + 0.04) continue;
+      if (stack.position.y < 0.91) continue;
+      assert.ok(paying, 'no losses are picked up off the cloth');
       const center = stack.position.clone();
       center.y += (stack.children.length - 1) * C.chips.CHIP_H / 2;
       assert.ok(table.worldToLocal(rig.handContactWorld('L')).distanceTo(center) < 0.001);
@@ -395,48 +470,41 @@ test('the rake feeds the separator while only the payout is lifted on a rotated 
     }
     await Promise.resolve();
   }
-  assert.ok(done && contacts > 20);
+  assert.ok(done && contacts > 20 && onRamp && paying);
   await sequence;
   assert.equal(held.size, 1);
-  for (const stack of [far, near]) {
-    assert.ok(!held.has(stack) && stack.parent === contents && !stack.visible);
-    assert.equal(stack.position.y, 0.86 + C.chips.CHIP_H / 2);
-    assert.ok(Math.abs(stack.position.x - feeder.position.x) < 0.001);
-    assert.ok(Math.abs(stack.position.z - feeder.position.z) < 0.001);
-  }
+  assert.equal(counts.get(10), 2);
+  assert.equal(counts.get(50), 1);
   const payout = bets.children.find(stack => stack !== winning);
   assert.ok(held.has(payout));
   assert.equal(payout.position.y, 0.86 + C.chips.CHIP_H / 2);
   assert.equal(payout.userData.amount, 3500);
-  table.userData.setBets([]);
-  assert.equal(receipts.children.length, 0);
   assert.equal(hooks.size, originalHooks);
+});
 
-  const sorting = table.userData.sortChips();
-  let nextBet, sorted = false, onRamp = false;
-  sorting.then(() => { sorted = true; });
-  for (let ms = 10010; !sorted && ms < 16500; ms += 20) {
+test('a new wager during a pickup does not interrupt or inherit the previous sorted chips', async () => {
+  const { table, hooks, tick } = setup(true);
+  const originalHooks = hooks.size;
+  const losses = [{ x: -0.9, z: 0.18, amount: 135 }];
+  const receipts = table.getObjectByName('roulette-bank-receipts');
+  const contents = table.getObjectByName('roulette-separator-contents');
+  const bets = table.getObjectByName('roulette-bets');
+  table.userData.setBets(losses);
+  let nextBet, done = false;
+  const sequence = table.userData.settleBets({ losingSpots: losses }).then(() => { done = true; });
+  for (let ms = 20; !done && ms < 15000; ms += 20) {
     tick(ms);
-    if (contents.children.some(cut => cut.rotation.x > 0 && cut.position.z > -0.743 && cut.position.z < -0.680)) onRamp = true;
-    if (!nextBet && contents.children.some(cut => cut.rotation.x === 0 && cut.position.y > 0.93)) {
+    if (!nextBet && contents.children.some(cut => cut.visible && cut.rotation.x === 0 && cut.position.y > 0.97)) {
       table.userData.setBets([{ x: 0.2, z: 0.1, amount: 25 }]);
       nextBet = bets.children[0];
     }
     await Promise.resolve();
   }
-  assert.ok(onRamp, 'a sorted cut slides between the guides before levelling on the shelf');
-  assert.ok(sorted && nextBet, 'the player bet during the dealer pickup');
+  assert.ok(done && nextBet, 'the player bet during the dealer pickup');
+  await sequence;
   assert.equal(bets.children[0], nextBet);
   assert.equal(contents.children.length, 0);
-  assert.equal(receipts.children.length, 2);
-  for (const cut of receipts.children) {
-    assert.equal(cut.position.y, bankY + C.chips.CHIP_H / 2);
-    for (const chip of cut.children) {
-      assert.equal(chip.userData.value, cut.userData.value);
-      assert.ok(chips.delete(chip), 'the original chips come out of the separator');
-    }
-  }
-  assert.equal(chips.size, 0);
+  assert.deepEqual(Array.from(receipts.children, cut => cut.children[0].userData.value).sort((a, b) => a - b), [10, 25, 100]);
   assert.equal(hooks.size, originalHooks);
 });
 
@@ -508,12 +576,23 @@ test('scattered bets leave the layout in one continuous sweep, even with every r
   const separator = table.getObjectByName('roulette-separator-contents');
   const shaft = table.getObjectByName('roulette-rake-shaft');
   const stacks = [...bets.children];
+  const originals = new Set(stacks.map(stack => stack.children[0]));
+  const receipts = table.getObjectByName('roulette-bank-receipts');
   let done = false, passes = 0, sounds = 0, engaged = false, simultaneous = 0;
   C.sound = { play: name => { if (name === 'chipSweep') sounds++; } };
-  const sequence = table.userData.settleBets({ losingSpots: losses }).then(() => { done = true; });
-  for (let ms = 20; !done && ms <= 9000; ms += 20) {
+  let fed = false;
+  const sequence = table.userData.settleBets({
+    losingSpots: losses,
+    onSort() {
+      assert.equal(separator.children.length, stacks.length);
+      assert.ok(stacks.every(s => s.parent === separator && !s.visible));
+      fed = true;
+    },
+  }).then(() => { done = true; });
+  let ms = 0;
+  while (!fed && ms < 9600) {
     const before = stacks.map(stack => stack.position.clone());
-    tick(ms);
+    tick(ms += 20);
     if (rake.visible && !engaged) passes++;
     engaged = rake.visible;
     if (engaged) {
@@ -526,14 +605,33 @@ test('scattered bets leave the layout in one continuous sweep, even with every r
     simultaneous = Math.max(simultaneous, moving.filter(s => s.position.z > -0.45).length);
     await Promise.resolve();
   }
-  assert.ok(done, 'collection time depends on table length, not the number of betting spots');
-  await sequence;
+  assert.ok(fed, 'collection time depends on table length, not the number of betting spots');
   assert.equal(passes, 1);
   assert.equal(sounds, 1);
   assert.ok(simultaneous >= 4, 'multiple columns move together before reaching the apron');
-  assert.equal(separator.children.length, stacks.length);
-  assert.ok(stacks.every(s => s.parent === separator && !s.visible));
   assert.equal(rake.visible, false);
+  const deadline = ms + 60000;
+  let previous;
+  while (!done && ms < deadline) {
+    tick(ms += 40);
+    const top = receipts.children.at(-1);
+    if (top && top !== previous) {
+      assert.equal(top.children.length, 1);
+      assert.ok(originals.delete(top.children[0]), 'every visible return is a new chip from the original 36');
+      previous = top;
+    }
+    await Promise.resolve();
+  }
+  assert.ok(done);
+  await sequence;
+  assert.equal(originals.size, 0, 'the dealer handles every chip, even after the pile is full');
+  assert.equal(receipts.children.length, 12, 'the full pile absorbs the bottom chip on each return');
+  const pile = table.children.find(mesh => mesh.userData.value === 10 && mesh.userData.bankTop);
+  const [x, y, z] = pile.userData.bankTop;
+  receipts.children.forEach((cut, i) => {
+    assert.ok(Math.hypot(cut.position.x - x, cut.position.y - y - i * C.chips.CHIP_H, cut.position.z - z) < 1e-6);
+  });
+  assert.equal(separator.children.length, 0);
   assert.equal(hooks.size, rest);
 });
 
@@ -543,45 +641,38 @@ test('ending a session interrupts the separator without retaining a chip or fram
   const contents = table.getObjectByName('roulette-separator-contents');
   const losses = [{ x: -0.9, z: 0.18, amount: 135 }];
   table.userData.setBets(losses);
-  let cleared = false;
-  const sequence = table.userData.settleBets({ losingSpots: losses }).then(() => { cleared = true; });
-  for (let t = 20; !cleared && t < 5000; t += 20) {
+  const sequence = table.userData.settleBets({ losingSpots: losses });
+  for (let t = 20; !contents.children.some(cut => cut.visible) && t < 8000; t += 20) {
     tick(t);
     await Promise.resolve();
   }
-  assert.ok(cleared);
-  await sequence;
-  const sorting = table.userData.sortChips();
-  for (let i = 0; i < 4; i++) await Promise.resolve();
-  assert.equal(contents.children.length, 3);
+  assert.ok(contents.children.some(cut => cut.visible), 'machine has started ejecting chips');
   assert.ok(hooks.size > rest);
   table.userData.cancelSpin();
-  await sorting;
-  tick(8000);
+  await sequence;
+  tick(9000);
   assert.equal(contents.children.length, 0);
   assert.equal(table.getObjectByName('roulette-bank-receipts').children.length, 0);
   assert.equal(hooks.size, rest);
 });
 
-test('an interrupted tray count never becomes a wager or leaves a floating chip', async () => {
+test('arrival at the wheel never creates a temporary chip or replaces the first wager', async () => {
   const { table, tick, hooks } = setup(true);
   const originalHooks = hooks.size;
   const bets = table.getObjectByName('roulette-bets');
   const receipts = table.getObjectByName('roulette-bank-receipts');
   table.userData.setBets([]);
   const arrival = table.userData.buyIn();
-  let interrupted = false;
   for (let ms = 20; ms <= 3000; ms += 20) {
     tick(ms);
-    if (!interrupted && receipts.children[0]?.position.y > 0.92) {
+    assert.equal(receipts.children.length, 0);
+    if (ms === 200) {
       assert.equal(bets.children.length, 0);
       table.userData.setBets([{ x: 0.4, z: 0.2, amount: 10 }]);
-      interrupted = true;
     }
     await Promise.resolve();
   }
   await arrival;
-  assert.ok(interrupted);
   assert.equal(receipts.children.length, 0);
   assert.equal(bets.children.length, 1);
   assert.equal(bets.children[0].userData.amount, 10);

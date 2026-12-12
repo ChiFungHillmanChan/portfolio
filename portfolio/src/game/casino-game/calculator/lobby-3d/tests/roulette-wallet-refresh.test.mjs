@@ -92,7 +92,7 @@ test('closing an iframe cancels deferred work and ignores a late refresh respons
   assert.equal(late.messages.length, before, 'no message posted after iframe teardown');
 });
 
-test('parent refresh keeps the existing roulette iframe and retries after its module becomes ready', async () => {
+function liveTable() {
   const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://casino.test/lobby-3d/' });
   globalThis.window = dom.window; globalThis.document = dom.window.document;
   const context = vm.createContext({});
@@ -100,12 +100,64 @@ test('parent refresh keeps the existing roulette iframe and retries after its mo
   globalThis.THREE = context.THREE;
   const rig = new THREE.Group();
   rig.userData = { setBoardStats() {}, setBets() {}, buyIn() {}, cancelSpin() {} };
-  let cameraMoves = 0;
+  const cameraMoves = [];
   globalThis.CASINO = {
     floor: { rouletteRigs: new Map([['r1', rig]]), ROULETTE_FELT: {} },
     floorplan: { WALK_RECTS: [{ id: 'floor', x0: -20 }] },
-    app: { glideTo: async () => { cameraMoves++; } }, world: { anchorById: () => null },
+    app: { glideTo: async (_, look) => { cameraMoves.push(look); }, banner() {} }, world: { anchorById: () => null },
   };
+  return { dom, rig, cameraMoves };
+}
+
+test('a second spin and the reveal wait for every chip to return, even without a winning bet', async () => {
+  const { dom, rig, cameraMoves } = liveTable();
+  let finishSort;
+  const sorting = new Promise(resolve => { finishSort = resolve; });
+  const events = [];
+  globalThis.CASINO.rouletteCover = { splitByOutcome: bets => ({ losing: bets, wins: [] }) };
+  Object.assign(rig.userData, {
+    spinTo() { events.push('spin'); },
+    placeDolly() { events.push('mark'); },
+    async settleBets({ onSort }) {
+      events.push('sort');
+      onSort();
+      await sorting;
+      events.push('returned');
+    },
+    liftDolly() { events.push('lift'); },
+    sortChips() { events.push('background sort'); return Promise.resolve(); },
+  });
+  try {
+    const session = openRouletteLive({ table: { id: 'r1', key: 'low' } });
+    await flush();
+    const iframe = document.querySelector('iframe');
+    iframe.contentWindow.postMessage = ({ type }) => events.push(type);
+    const send = data => window.dispatchEvent(new window.MessageEvent('message', {
+      origin: window.location.origin, source: iframe.contentWindow, data: { source: 'cg-roulette', ...data },
+    }));
+    send({ type: 'bets', bets: { straight: { 1: 10 } } });
+    send({ type: 'spin', result: 17 });
+    await flush();
+    send({ type: 'spin', result: 30 });
+    await flush();
+    assert.ok(session.spinning());
+    assert.deepEqual(events, ['spin', 'mark', 'sort']);
+    assert.ok(cameraMoves.at(-1)[0] < -1.4, 'the camera follows the chips to the wheel');
+    finishSort();
+    await flush();
+    assert.deepEqual(events, ['spin', 'mark', 'sort', 'returned', 'lift', 'reveal']);
+    assert.equal(session.spinning(), false);
+    assert.deepEqual(cameraMoves.at(-2), cameraMoves[2], 'the camera returns to the felt for the marker');
+  } finally {
+    closeRouletteLive();
+    finishSort();
+    dom.window.close();
+    delete globalThis.CASINO;
+  }
+});
+
+test('parent refresh keeps the existing roulette iframe and retries after its module becomes ready', async () => {
+  const { dom, rig, cameraMoves } = liveTable();
   try {
     assert.equal(refreshRouletteWallet(), false);
     openRouletteLive({ table: { id: 'r1', key: 'low' } }); await flush();
@@ -141,7 +193,7 @@ test('parent refresh keeps the existing roulette iframe and retries after its mo
       data: { source: 'cg-lobby', type: 'layout', compact }, origin: window.location.origin,
     })));
     assert.equal(document.querySelector('iframe'), iframe);
-    assert.equal(cameraMoves, 1, 'purchase does not navigate away from the live table');
+    assert.equal(cameraMoves.length, 1, 'purchase does not navigate away from the live table');
     const selector = wrap.querySelector('.rl-neighbours select');
     window.dispatchEvent(new window.MessageEvent('message', {
       origin: window.location.origin, source: iframe.contentWindow,

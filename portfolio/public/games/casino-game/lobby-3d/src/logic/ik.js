@@ -71,17 +71,22 @@
     press: [[.18,.19,.13], [.05,.25,.10], [.08,.38,.20], [.13,.50,.35], [-.62,.09,.04]],
     pinch: [[-.08,1.36,.95], [-.09,1.39,.93], [.08,.74,.86], [.20,.70,.72], [-.18,.12,.02]],
     chip: [[.32,.44,.21], [.14,.76,.35], [.26,.40,.19], [.30,.37,.18], [-.37,.235,.17]],
+    marker: [[.35,.87,.53], [.34,.90,.51], [.41,.72,.39], [.48,.61,.35], [-.18,.39,.35]],
     ball: [[.27,.65,.32], [.43,.90,.46], [.39,.79,.38], [.42,.70,.35], [-.14,.24,.22]],
     snap: [[.20,.36,.16], [.70,1.44,.85], [.48,.96,.48], [.50,.89,.42], [-.51,.10,.08]],
-    rake: [[.73,1.35,.92], [.84,1.41,.98], [.83,1.42,.92], [.80,1.31,.88], [-.34,.24,.38]],
+    rake: [[.73,1.35,.92], [.84,1.41,.98], [.83,1.42,.92], [.80,1.31,.88], [-.17,.47,.60]],
     service: [[.24,.45,.25], [.30,.50,.28], [.34,.58,.30], [.38,.62,.32], [-.18,.28,.17]],
   };
 
   // Ease into a pinch just before contact and open after releasing.
   // A hand without an event (e.g. steadying a packet) keeps its grip.
-  function gripWeight(points, t, duration) {
+  function gripWeight(points, t, duration, grip) {
     const close = points.find(p => p.event === 'grab' || p.event === 'contact');
     const release = points.find(p => p.event === 'release');
+    // The marker is held across two hand paths and the walk between
+    // them. Only the actual grab and release change the grip.
+    if (grip === 'marker') return close ? smooth(1 + (t - close.at) * duration / 140)
+      : smooth(1 + (release.at - t) * duration / 130);
     const start = close ? close.at : Math.min(0.2, 110 / duration);
     const finish = release ? release.at : points[points.length - 1].rest ? 0.84 : 1;
     return smooth(1 + (t - start) * duration / 140) * smooth(1 + (finish - t) * duration / 130);

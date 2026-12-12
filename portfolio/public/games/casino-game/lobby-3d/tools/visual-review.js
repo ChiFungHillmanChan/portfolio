@@ -49,7 +49,7 @@
     // Each preset sets a minimum distance and a width to keep in frame
     // on portrait screens. Focus on the active end of the roulette rail.
     const presets = {
-      bank: [-1.35, 0.92, -0.45, 0.28, 0.62, 0.96, 0.78],
+      bank: [-1.52, 0.93, -0.47, 0.38, 0.76, 1.02, 0.84],
       wheel: [-2.35, 0.95, 0, 0.09, 1.18, 2.45, 1.65],
       shoe: [0.62, 0.91, blackjack ? 0.24 : -0.40, -0.58, 0.59, 0.67, 0.63],
       hands: roulette ? [-2.23, 1.08, -0.30, 0.15, 0.54, 2.77, 1.83]
@@ -292,8 +292,12 @@
     await wheel.placeDolly(n);
     await wheel.settleBets({
       ...settlementSpots(C.rouletteCover.splitByOutcome(wagers, n), felt),
+      onSort() {
+        status.textContent = 'Sorting chips and returning each one to its colour stack…';
+        if (view === 'overview') setView('bank', true);
+      },
       onBank() {
-        status.textContent = 'Chips in the separator. Counting the payout…';
+        status.textContent = 'Counting the payout…';
         if (view === 'overview') setView('bank', true);
       },
       onPush() {
@@ -303,8 +307,7 @@
     });
     status.textContent = 'Returning the marker to the chip station…';
     await wheel.liftDolly();
-    status.textContent = 'Pocket ' + n + ' · Winners paid. Select Bank to see the sorted chips.';
-    wheel.sortChips().catch(err => { error.textContent = err.message; });
+    status.textContent = 'Pocket ' + n + ' · Winners paid. Chips stacked by colour.';
   }
 
   document.querySelectorAll('[data-game]').forEach(button => {

@@ -883,28 +883,29 @@
     // denomination prints. Their undersides are never exposed.
     const stockDisc = new THREE.CylinderGeometry(C.chips.CHIP_RADIUS, C.chips.CHIP_RADIUS, C.chips.CHIP_H - 0.0002, 20);
     stockDisc.groups.pop(); // Keep only the edge and top print groups.
-    const inventory = (value, counts, locate) => {
+    const inventory = (value, columns) => {
       const chip = C.chips.makeChip(value);
-      const stock = new THREE.InstancedMesh(stockDisc, chip.material, counts.reduce((a, b) => a + b));
+      const plaque = chip.geometry.type === 'BoxGeometry';
+      const count = columns.reduce((total, [n]) => total + n, 0);
+      const stock = new THREE.InstancedMesh(plaque ? chip.geometry : stockDisc, chip.material, count);
       const pose = new THREE.Object3D();
       let index = 0;
-      counts.forEach((count, column) => {
-        const [x, z] = locate ? locate(column) : [0, 0];
-        for (let i = 0; i < count; i++) {
+      for (const [height, x = 0, z = 0] of columns) {
+        for (let i = 0; i < height; i++) {
           pose.position.set(x, i * C.chips.CHIP_H, z);
-          pose.rotation.y = Math.random() * 0.3 - 0.15;
+          pose.rotation.y = plaque ? 0 : Math.random() * 0.3 - 0.15;
           pose.updateMatrix();
           stock.setMatrixAt(index++, pose.matrix);
         }
-      });
+      }
       stock.userData.value = value;
       stock.castShadow = stock.receiveShadow = true;
       return stock;
     };
-    const c1 = inventory(500, [6]);
+    const c1 = inventory(500, [[6]]);
     c1.position.set(0.35, FELT_Y + 0.02 + C.chips.CHIP_H / 2, 0.05);
     betLayer.add(c1);
-    const c2 = inventory(100, [4]);
+    const c2 = inventory(100, [[4]]);
     c2.position.set(0.05, FELT_Y + 0.02 + C.chips.CHIP_H / 2, 0.52);
     betLayer.add(c2);
 
@@ -920,34 +921,61 @@
       return bundle;
     };
 
-    // Fan the colour bank around the stationary bowl. Shorter reserve
-    // cuts sit on the outside of each high-value colour, clear of zero.
+    // The dealer works from the near end of the colour bank. Stagger
+    // the rows around the bowl and step up the heights away from the
+    // dealer so the fingers can reach the back row over the front one.
+    const bankColumns = new Map();
+    const bankTops = new Map();
+    const plaqueValue = 0.01;
+    const rows = [[100, 25, 10, 50], [1, 500, 5], [5000, 0.5, 1000, plaqueValue]];
+    rows.forEach((values, row) => {
+      values.forEach((value, column) => {
+        // Bring the wider plaques a little closer for the outer reach.
+        const z = value === plaqueValue ? -0.30 : -0.444 + row * 0.087;
+        const height = value === plaqueValue ? 13 : 12 + row * 2;
+        const radius = 0.83 + column * 0.075;
+        const x = Math.sqrt(radius * radius - z * z);
+        bankColumns.set(value, [[height, x, z]]);
+        bankTops.set(value, [wheelX + x, surface + (height + 0.5) * C.chips.CHIP_H, z]);
+      });
+    });
+    // Counted values share the rectangular plaque pile. All other
+    // destinations are the next free disc centre on the matching stack.
+    function bankDestination(value, added = 0) {
+      const [x, y, z] = bankTops.get(value) || bankTops.get(plaqueValue);
+      return [x, y + added * C.chips.CHIP_H, z];
+    }
+    function addStock(value, columns, name) {
+      const stock = inventory(value, columns);
+      stock.name = name;
+      stock.userData.closeDetail = true;
+      stock.position.set(wheelX, surface + C.chips.CHIP_H / 2, 0);
+      g.add(stock);
+      return stock;
+    }
+    // Continue the fan around the player side of the wheel. Batch the
+    // matching piles together, even where the dealer can't reach them.
     [100, 1, 500, 10, 1000, 50, 5000].forEach((value, band) => {
-      function addStock(name, row, counts) {
-        const stock = inventory(value, counts, column => {
+      function fan(row, counts) {
+        return counts.map((height, column) => {
           const radius = 0.783 + PITCH * (row + Math.floor(column / 2));
-          const angle = -0.30 + band * 0.166 + (column % 2) * 0.075;
-          return [radius * Math.cos(angle), radius * Math.sin(angle)];
+          const angle = -0.16 + band * 0.155 + (column % 2) * 0.075;
+          return [height, radius * Math.cos(angle), radius * Math.sin(angle)];
         });
-        stock.name = name;
-        stock.userData.closeDetail = true;
-        stock.position.set(wheelX, surface + C.chips.CHIP_H / 2, 0);
-        g.add(stock);
       }
       const full = 17 - band % 3;
-      addStock('roulette-colour-bank', 0, [full, full - 1, full - 3, full - 2]);
+      bankColumns.get(value).push(...fan(0, [full, full - 1, full - 3, full - 2]));
       if (band % 2 === 0) {
         const count = 7 + (band / 2) % 2;
-        addStock('roulette-reserve', 2, [count, count - 1]);
+        addStock(value, fan(2, [count, count - 1]), 'roulette-reserve');
       }
     });
+    for (const [value, columns] of bankColumns) {
+      const name = value === plaqueValue ? 'roulette-plaque-bank' : 'roulette-colour-bank';
+      const stock = addStock(value, columns, name);
+      stock.userData.bankTop = bankTops.get(value);
+    }
 
-    // Keep sorted receipts in the rear well, separate from payout cuts.
-    const bankTop = FELT_Y + 0.036;
-    const bank = block([0.224, 0.016, 0.218], [-1.44, bankTop - 0.008, -0.442], wood);
-    bank.name = 'roulette-working-bank';
-    for (const x of [-1.544, -1.336]) rod(0.005, 0.213, [x, bankTop, -0.442], brass, 'z');
-    for (const z of [-0.545, -0.468, -0.353]) rod(0.004, 0.204, [-1.44, bankTop, z], brass);
     const receipts = new THREE.Group();
     receipts.name = 'roulette-bank-receipts';
     g.add(receipts);
@@ -983,7 +1011,7 @@
     // picking shelf below the rails, out of the returning rake's path.
     const rackX = -1.63, lanePitch = 0.061, lanes = 7;
     // Keep the leading edge low enough for the thumb to pass over the
-    // empty sleeves when returning a cut to the working bank.
+    // empty sleeves when returning a chip to its colour stack.
     const shelfHeight = 0.024, shelfY = surface + shelfHeight, outletY = shelfY + 0.019;
     const rise = 0.052, rearZ = -0.79, frontZ = -0.645, run = frontZ - rearZ;
     const bevel = 0.004, sideHeight = shelfHeight - 2 * bevel;
@@ -1031,7 +1059,7 @@
       pose.rotation.x = Math.PI / 2;
     }).userData.closeDetail = true;
     // The separator owns its contents across the iframe's repeated
-    // setBets calls. A new spin or leaving the seat clears it.
+    // setBets calls. A spin waits for the last pickup before starting.
     const contents = new THREE.Group();
     contents.name = 'roulette-separator-contents';
     sorter.add(contents);
@@ -1083,7 +1111,6 @@
       actionGeneration++;
       activeRakeStop?.();
       betLayer.children.slice().forEach(disposeStack);
-      receipts.children.filter(stack => stack.userData.buyIn).forEach(disposeStack);
       (spots || []).forEach(({ x, z, amount }) => {
         const stk = chipBundle(amount);
         stk.position.set(x, FELT_Y + 0.02 + C.chips.CHIP_H / 2, z);
@@ -1094,7 +1121,7 @@
     // ---- dealer choreography rig (visual only; roulette-live.js drives it) ----
     const CHIP_Y = FELT_Y + 0.02 + C.chips.CHIP_H / 2;
     const RACK_LOCAL = [-1.225, CHIP_Y, -0.485];
-    const CUT_LOCAL = [-1.471, bankTop + C.chips.CHIP_H / 2, -0.409];
+    const CUT_LOCAL = [-1.304, CHIP_Y, -0.444];
     const toW = (p) => g.localToWorld(new THREE.Vector3(p[0], p[1], p[2])).toArray();
     const rigPlay = (name, refs, opts = {}) =>
       dealerRig ? dealerRig.play(C.app, name, { refs, ...opts }) : Promise.resolve();
@@ -1166,7 +1193,7 @@
           on: { grab: () => { held = true; } }, onProgress: carry,
         });
         if (!active()) return;
-        const walk = walkDealer(placing ? stance : BANK, undefined, 'L');
+        const walk = walkDealer(placing ? stance : BANK, undefined, 'L', 'marker');
         C.app.onFrame(carry);
         try { await walk; } finally { C.app.offFrame(carry); }
         if (!active()) return;
@@ -1200,17 +1227,18 @@
     const gripHeight = stack => (stack.children.length - 1) * C.chips.CHIP_H / 2;
     // Each hand carries a single column. Keep the actual chips under the
     // thumb and fingertips from the grip event until they touch down.
-    async function transfer(stack, destination, active, ms) {
+    async function transfer(stack, destination, active, ms, path = 'rouletteBank') {
       if (!active() || !stack.parent) return;
       const height = gripHeight(stack);
       const contact = ([x, y, z]) => toW([x, y + height, z]);
       let held = false;
       const release = () => {
         if (!active() || !stack.parent) return;
+        if (held && stack.parent === contents) C.sound?.play?.('chip');
         held = false;
         stack.position.set(...destination);
       };
-      await rigPlay('rouletteBank', {
+      await rigPlay(path, {
         rack: contact(stack.position.toArray()), target: contact(destination),
       }, {
         ms,
@@ -1238,7 +1266,7 @@
       return cut;
     }
 
-    // From the working bank to the felt, then a short push before friction
+    // From the bank to the felt, then a short push before friction
     // takes over. On a skipped frame, finish the push at the release point.
     async function pay(stack, destination, active, ms, onPush) {
       if (!dealerRig || C.app.REDUCED) return moveStack(stack, destination, ms);
@@ -1320,12 +1348,12 @@
     const up = new THREE.Vector3(0, 1, 0);
     const edge = C.chips.CHIP_RADIUS + 0.0125;
     const cloth = FELT_Y + 0.02;
-    const parked = new THREE.Vector3(0.05, 0.645, -0.86);
+    const parked = new THREE.Vector3(0.05, 0.645, -0.887);
     const handleAt = x => new THREE.Vector3(x, parked.y + jointHeight + (parked.x - x) * 0.048, parked.z);
     for (const x of [-1.10, -0.17]) {
-      const clip = block([0.036, 0.021, 0.091], [x, handleAt(x).y - 0.019, -0.834], brass);
+      const clip = block([0.036, 0.021, 0.118], [x, handleAt(x).y - 0.019, -0.848], brass);
       clip.name = 'roulette-rake-clip';
-      block([0.036, 0.015, 0.011], [x, handleAt(x).y - 0.004, -0.874], brass);
+      block([0.036, 0.015, 0.011], [x, handleAt(x).y - 0.004, parked.z - 0.014], brass);
     }
     function pointShaft(grip) {
       const axis = grip.clone().sub(rake.position).applyAxisAngle(up, -rake.rotation.y).sub(head.position).normalize();
@@ -1377,10 +1405,8 @@
         };
         C.app.onFrame(frame);
       });
-      const pose = (grip, blade, yaw, fold = 0, pressure = 1, bend = 0) => {
+      const pose = (grip, blade, yaw, roll, fold = 0, pressure = 1, bend = 0) => {
         const axis = blade.clone().addScaledVector(up, jointHeight).sub(grip).normalize();
-        const turn = smooth(Math.atan2(axis.z, axis.x) / 1.55);
-        const roll = side === 'L' ? -1.85 + 0.52 * turn : 1.18 * turn + 0.42 * bend;
         const contact = dealerRig.gripRake(side, g.localToWorld(grip.clone()),
           axis.applyQuaternion(g.getWorldQuaternion(new THREE.Quaternion())), roll, pressure, bend);
         rake.visible = pressure === 1;
@@ -1391,25 +1417,45 @@
         head.rotation.z = fold * Math.PI / 2;
         pointShaft(g.worldToLocal(contact));
       };
-      // A comfortable diagonal carry, clear of the marker and the other
-      // arm. Slide the handle through the fist as the blade reaches out.
+      // Carry the rake diagonally across the forearm. Keep the same
+      // point on the shaft in the fist through the turn and each step.
+      const handleLength = parked.clone().addScaledVector(up, jointHeight).distanceTo(handle);
+      const carryAngle = -sign * 0.79;
+      const carryRoll = -sign * 0.36;
+      let strideStart = station[0], strideEnd = station[0];
+      function travellingPose(foot) {
+        const advance = Math.abs(foot.x - strideStart);
+        const weight = smooth(advance / 0.24) * smooth(Math.abs(strideEnd - foot.x) / 0.24);
+        const phase = advance * 2 * Math.PI / 0.98;
+        const sway = Math.sin(phase) * weight;
+        const rise = Math.cos(2 * phase) * weight;
+        const grip = new THREE.Vector3(foot.x + sign * (0.36 + 0.013 * sway),
+          1.095 + 0.009 * rise, foot.z + 0.32 + 0.024 * sway);
+        // The heavier end of the tool lags the wrist slightly.
+        const angle = carryAngle + 0.025 * weight * Math.sin(phase - 0.6);
+        const pitch = 0.039 + 0.012 * weight * Math.sin(2 * phase - 0.4);
+        const tip = grip.clone().addScaledVector(new THREE.Vector3(
+          Math.sin(angle) * Math.cos(pitch), Math.sin(pitch), Math.cos(angle) * Math.cos(pitch)), handleLength);
+        tip.y -= jointHeight;
+        return { grip, tip, angle };
+      }
       const carry = (blade, yaw = 0, weight = 0) => {
         const foot = dealerFoot();
-        const grip = new THREE.Vector3(foot.x + sign * 0.25, 1.115, foot.z + 0.31);
-        const tip = new THREE.Vector3(foot.x + 0.19, 1.079, -0.075);
+        const { grip, tip, angle } = travellingPose(foot);
+        let roll = carryRoll;
         if (blade) {
-          const reach = smooth((blade.z + 0.64) / 1.15);
-          grip.x += Math.max(-0.10, Math.min(0.10, blade.x - foot.x)) * weight;
-          grip.z += (0.18 * reach - 0.092) * weight;
-          grip.y -= (0.055 - 0.036 * reach) * weight;
+          const extension = smooth((blade.z + 0.64) / 1.15);
+          grip.lerp(new THREE.Vector3(foot.x + sign * 0.39 + Math.max(-0.04, Math.min(0.04, blade.x - foot.x)),
+            1.035 + 0.035 * extension, foot.z + 0.22 + 0.16 * extension), weight);
           tip.lerp(blade, weight);
+          roll -= sign * 0.26 * weight;
         }
-        pose(grip, tip, yaw);
+        pose(grip, tip, angle * (1 - weight) + yaw * weight, roll);
       };
       let rest;
       const dock = returning => {
         if (!returning) rest = palm(side);
-        const duration = side === 'L' ? 1170 : 1020;
+        const duration = side === 'L' ? 1300 : 1080;
         return animate(returning ? duration - 95 : duration, progress => {
           const t = returning ? 1 - progress : progress;
           const reach = smooth(t / 0.29), pressure = smooth((t - 0.25) / 0.11);
@@ -1418,23 +1464,22 @@
           const grip = rest.clone().lerp(handle, reach);
           // Clear the lip on the aisle side, then lift and rotate inward.
           grip.z -= 0.078 * (pull - turn) + 0.072 * Math.sin(Math.PI * reach);
-          grip.y += (1.115 - handle.y) * lift;
-          grip.z += (station[2] + 0.31 - handle.z) * turn;
-          const blade = parked.clone();
-          blade.z -= 0.078 * pull;
-          blade.y += (1.079 - parked.y) * lift;
-          blade.lerp(new THREE.Vector3(station[0] + 0.19, 1.079, -0.075), turn);
-          // Swing the long end in an arc so the butt passes outside
-          // the hip. A straight interpolation cuts across the jacket.
-          const arc = Math.sin(Math.PI * turn);
-          grip.x += (side === 'L' ? 0.06 + 0.20 * turn : -0.075) * arc;
-          grip.z += 0.074 * arc;
-          blade.x += (side === 'L' ? 0.32 : 0.09) * arc;
-          blade.z += (side === 'L' ? 0.73 : 0.21) * arc;
-          pose(grip, blade, 0, 1 - turn, pressure, reach * (1 - lift));
+          grip.y += (1.095 - handle.y) * lift;
+          grip.z += (station[2] + 0.32 - handle.z) * turn + 0.048 * Math.sin(Math.PI * turn);
+          grip.x += sign * (0.11 * turn + 0.125 * Math.sin(Math.PI * turn));
+          const angle = Math.PI / 2 + (carryAngle - Math.PI / 2) * turn;
+          const pitch = -0.048 * (1 - lift) + 0.039 * lift;
+          const blade = grip.clone().addScaledVector(new THREE.Vector3(
+            Math.sin(angle), pitch, Math.cos(angle)), handleLength / Math.sqrt(1 + pitch * pitch));
+          blade.y -= jointHeight;
+          const liftedRoll = side === 'L' ? -1.85 - 0.71 * lift : 0.42 * (1 - lift);
+          pose(grip, blade, angle * turn, liftedRoll + (carryRoll - liftedRoll) * turn,
+            1 - turn, pressure, reach * (1 - lift));
         });
       };
       const walk = (to, ms, guide = () => carry()) => {
+        strideStart = dealerFoot().x;
+        strideEnd = to[0];
         C.app.offFrame(frame);
         const trip = walkDealer(to, ms, side, 'rake');
         draw = guide;
@@ -1629,12 +1674,12 @@
       await tool.walk(tool.station, Math.max(490, (from - tool.station[0]) * 920, length * 465), guide);
       if (!active()) return;
       guide();
-      await tool.animate(330, t => {
-        turn(path.at(-1), 1 - C.ik.smooth((t - 0.35) / 0.65));
+      await tool.animate(500, t => {
+        turn(path.at(-1), 1 - C.ik.smooth((t - 0.22) / 0.78));
         for (const stack of stacks) {
           if (!stack.visible) continue;
-          stack.position.y = CHIP_Y - 0.066 - 0.037 * C.ik.smooth(t / 0.35);
-          if (t >= 0.35) stack.visible = false;
+          stack.position.y = CHIP_Y - 0.066 - 0.037 * C.ik.smooth(t / 0.22);
+          if (t >= 0.22) stack.visible = false;
         }
       });
       if (!active()) return;
@@ -1667,59 +1712,54 @@
       } finally { tool.stop(); }
     }
 
-    // Separate the actual chips by colour and physical size. Keep the
-    // printed value too, as counted plaques can share the same finish.
-    function sortedCuts() {
+    // Keep the original chips and group them by denomination, but
+    // present only a single chip per sleeve for the dealer to pick up.
+    function sortByColour() {
       const bins = new Map();
       for (const stack of contents.children.slice()) {
         for (const chip of stack.children.slice()) {
           const value = chip.userData.value;
-          const { radiusTop, width } = chip.geometry.parameters;
-          const colour = C.chips.CHIP_COLORS[value] || 'plaque';
-          const size = (width || 2 * radiusTop) * chip.scale.x;
-          const key = [colour, size, value].join('/');
-          let cut = bins.get(key);
-          if (!cut || cut.children.length === 12) {
-            cut = new THREE.Group();
-            cut.userData = { value, colour, size };
-            cut.visible = false;
-            contents.add(cut);
-            bins.set(key, cut);
-          }
-          chip.position.set(0, cut.children.length * C.chips.CHIP_H, 0);
+          const cut = new THREE.Group();
+          cut.userData = { value, pile: bankTops.has(value) ? value : plaqueValue };
+          cut.visible = false;
+          chip.position.set(0, 0, 0);
           cut.add(chip);
+          contents.add(cut);
+          if (!bins.has(value)) bins.set(value, []);
+          bins.get(value).push(cut);
         }
         contents.remove(stack);
       }
-      return contents.children.slice();
+      return Array.from(bins.values()).flat();
     }
 
     // Eject each sorted cut between its guides, slide it down the ramp,
     // and level it on the pickup shelf. Wide plaques bypass the guides.
-    function presentCut(cut, index) {
+    function presentChip(cut, index, delay) {
       const [x, z] = sleeves[index];
       const y = outletY + C.chips.CHIP_H / 2;
-      const height = cut.children.length * C.chips.CHIP_H;
-      cut.visible = true;
-      if (cut.userData.size > lanePitch - 0.008 || C.app.REDUCED) {
-        cut.position.set(x, y - height, z);
-        return moveStack(cut, [x, y, z], 380 + cut.children.length * 45);
-      }
       const top = rearZ + 0.043;
-      const riseMs = 175 + 28 * cut.children.length;
-      const start = performance.now() + index * 55;
+      const start = performance.now() + delay + index * 65;
       const room = C.app.roomGen;
       return new Promise(resolve => {
         const frame = () => {
           if (room !== C.app.roomGen) return frame.cancel();
           const elapsed = performance.now() - start;
-          const lift = C.ik.smooth(elapsed / riseMs);
-          const slide = C.ik.smooth((elapsed - riseMs) / 360);
+          if (elapsed < 0) return;
+          cut.visible = true;
+          if (cut.userData.pile === plaqueValue) {
+            const rise = C.ik.smooth(elapsed / 450);
+            cut.position.set(x, y - 0.021 * (1 - rise), z);
+            if (rise === 1) frame.cancel();
+            return;
+          }
+          const lift = C.ik.smooth(elapsed / 185);
+          const slide = C.ik.smooth((elapsed - 185) / 350);
           const position = top + (z - top) * slide;
           const level = C.ik.smooth((position - frontZ + 0.062) / 0.055);
           const surfaceY = shelfY + 0.007 + (frontZ - position) * rise / run;
           cut.rotation.x = slope * (1 - level);
-          cut.position.set(x, surfaceY + (y - surfaceY) * level - (height + 0.009) * (1 - lift), position);
+          cut.position.set(x, surfaceY + (y - surfaceY) * level - 0.014 * (1 - lift), position);
           if (slide === 1) frame.cancel();
         };
         frame.cancel = () => {
@@ -1733,40 +1773,52 @@
       });
     }
 
-    let sorting = false;
+    let sorting = null;
     const emptySeparator = () => {
-      sorting = false;
+      sorting = null;
       contents.children.slice().forEach(disposeStack);
       receipts.children.slice().forEach(disposeStack);
     };
 
     // Independent of actionGeneration: placing, undoing or clearing a
     // player bet must never take chips out of the machine or the hand.
-    g.userData.sortChips = async () => {
-      if (sorting || !contents.children.length) return;
+    async function returnChips() {
       const spin = spinGeneration, room = C.app.roomGen;
       const active = () => spinGeneration === spin && room === C.app.roomGen;
-      sorting = true;
-      try {
-        const cuts = sortedCuts();
-        await walkDealer(BANK);
-        for (let i = 0; i < cuts.length && active(); i += sleeves.length) {
-          const batch = cuts.slice(i, i + sleeves.length);
-          await Promise.all(batch.map(presentCut));
-          for (const [j, cut] of batch.entries()) {
-            if (!active()) return;
-            const to = [-1.498 + j * PITCH, CUT_LOCAL[1], -0.505];
-            await transfer(cut, to, active, 950);
-            if (!active()) return;
-            // The working bank only displays the latest three cuts.
-            const previous = receipts.children.find(s => s.position.x === to[0]);
-            if (previous) disposeStack(previous);
-            receipts.add(cut);
+      const chips = sortByColour();
+      const paced = dealerRig && !C.app.REDUCED;
+      if (paced) await walkDealer([-1.66, 0, -0.92]);
+      for (let i = 0; i < chips.length && active(); i += sleeves.length) {
+        const batch = chips.slice(i, i + sleeves.length);
+        if (paced) await Promise.all(batch.map((chip, j) => presentChip(chip, j, i ? 0 : 450)));
+        for (const [j, chip] of batch.entries()) {
+          if (!active()) return;
+          const { value, pile } = chip.userData;
+          const stack = receipts.children.filter(other => other.userData.pile === pile);
+          // Keep a bounded visible cap on each pile across rounds. As
+          // it fills, retire the bottom chip under the matching stock.
+          if (stack.length >= 12) {
+            disposeStack(stack.shift());
+            for (const other of stack) other.position.y -= C.chips.CHIP_H;
           }
+          const to = bankDestination(value, stack.length);
+          if (paced) {
+            const path = j === batch.length - 1 ? 'rouletteReturn' : 'rouletteReturnNext';
+            await transfer(chip, to, active, C.handPaths.PATHS[path].dur, path);
+          }
+          if (!active()) return;
+          chip.position.set(...to);
+          chip.visible = true;
+          receipts.add(chip);
         }
-      } finally {
-        if (active()) sorting = false;
       }
+    }
+    g.userData.sortChips = () => {
+      if (sorting) return sorting;
+      if (!contents.children.length) return Promise.resolve();
+      const task = returnChips().finally(() => { if (sorting === task) sorting = null; });
+      sorting = task;
+      return task;
     };
 
     // A fixed offset can cover an adjacent winning split or corner.
@@ -1790,7 +1842,7 @@
       return [x, CHIP_Y, z - 0.069];
     }
 
-    g.userData.settleBets = async ({ losingSpots = [], winningSpots = [], onBank, onPush }) => {
+    g.userData.settleBets = async ({ losingSpots = [], winningSpots = [], onSort, onBank, onPush }) => {
       const roomGen = C.app.roomGen, generation = actionGeneration;
       const active = () => C.app.roomGen === roomGen && actionGeneration === generation;
       const paced = dealerRig && !C.app.REDUCED;
@@ -1804,14 +1856,24 @@
           if (stackNear(x, z)?.children.length > 12) protectedSpots.push({ x: x + PITCH, z });
         }
         if (losses.length) await collectLosses(losses, protectedSpots, active);
-        if (!active()) return;
-        if (winningSpots.length) await walkDealer(BANK);
-        if (!active()) return;
-        if (winningSpots.length) onBank?.();
       } else {
         await Promise.all(losses.map(s => moveStack(s, [inletX, CHIP_Y, inletZ], 560)));
         if (!active()) return;
-        losses.forEach(disposeStack);
+        for (const stack of losses) {
+          stack.visible = false;
+          contents.add(stack);
+        }
+      }
+      if (!active()) return;
+      if (contents.children.length) {
+        onSort?.();
+        await g.userData.sortChips();
+        if (!active()) return;
+      }
+      if (paced && winningSpots.length) {
+        await walkDealer(BANK);
+        if (!active()) return;
+        onBank?.();
       }
 
       // Pay net profit beside the original wager and the marker. Leave
@@ -1826,18 +1888,7 @@
       }
     };
 
-    g.userData.buyIn = async () => {
-      const generation = actionGeneration, room = C.app.roomGen, spin = spinGeneration;
-      const active = () => actionGeneration === generation && room === C.app.roomGen && spinGeneration === spin;
-      await walkDealer(BANK);
-      if (!active() || !dealerRig || C.app.REDUCED || betLayer.children.length) return;
-      const stack = C.chips.makeChipStack(100, 6);
-      // Count a cut inside the tray on arrival. No player wager exists yet.
-      stack.userData.buyIn = true;
-      stack.position.set(...CUT_LOCAL); receipts.add(stack);
-      await transfer(stack, [-1.44, CUT_LOCAL[1], -0.505], active, 820);
-      if (!active() && stack.parent) disposeStack(stack);
-    };
+    g.userData.buyIn = () => walkDealer(BANK);
 
     let spinGeneration = 0;
     g.userData.cancelSpin = () => {
@@ -1848,8 +1899,10 @@
       dolly.visible = false;
     };
     g.userData.spinTo = async (pocket, { onLaunch } = {}) => {
+      const prior = spinGeneration;
+      if (sorting) await sorting;
+      if (prior !== spinGeneration) return;
       const generation = ++spinGeneration, roomGen = C.app.roomGen;
-      emptySeparator();
       const active = () => generation === spinGeneration && roomGen === C.app.roomGen;
       markerGeneration++; dolly.visible = false;
       await walkDealer(DEALER_HOME);

@@ -7,8 +7,8 @@
 //   bets message  → chip stacks on the printed felt (roulette-map.js)
 //   spin message  → camera turns to the wheel, the real 3D wheel spins and
 //                   the ball lands on the game's pre-decided result
-//   ball landed   → result appended to the table's tote board, then the game
-//                   is told to reveal/settle and betting reopens.
+//   ball landed   → result appended to the board, then the dealer collects,
+//                   sorts and pays before the game reopens betting.
 import { bindFelt } from './felt-input.js';
 import { betSpots, boardStats, EU_WHEEL, rouletteHit, settlementSpots } from './roulette-map.js';
 import { bannerSub, resultSpeech } from './roulette-call.js';
@@ -57,11 +57,15 @@ export function openRouletteLive({ table }) {
   // poses inside the walkable floor rect.
   const floorRect = C.floorplan.WALK_RECTS.find((r) => r.id === 'floor');
   const clampWest = (p) => { p[0] = Math.max(p[0], floorRect.x0 + 0.3); return p; };
+  // Keep the sorter and the matching stacks beside the wheel in the
+  // same shot. Pull back on portrait screens to include the outer lanes.
+  const bankRange = Math.max(1, 0.74 / (C.app.camera?.aspect || 1));
   const poses = {
     // player side of the printed layout, looking across the whole felt
     betting: { pos: clampWest(toWorld(0.12, 0, 1.87)), look: toWorld(0.12, 0.7, 0.18), eyeY: 2.27 },
     launch: { pos: clampWest(toWorld(-1.58, 0, 1.50)), look: toWorld(-2.22, 1.02, -0.23), eyeY: 1.93 },
-    bank: { pos: clampWest(toWorld(-1.13, 0, 0.22)), look: toWorld(-1.34, 0.84, -0.46), eyeY: 1.54 },
+    bank: { pos: clampWest(toWorld(-1.52 + 0.24 * bankRange, 0, -0.47 + 0.60 * bankRange)),
+      look: toWorld(-1.52, 0.86, -0.47), eyeY: 0.86 + 0.69 * bankRange },
     settle: { pos: clampWest(toWorld(-0.1, 0, 2.1)), look: toWorld(-0.1, 0.94, 0.02), eyeY: 2.04 },
     // overhead wheel shot: the camera rises over the table edge beside the
     // bowl and looks steeply down at its centre, so the number ring and the
@@ -166,12 +170,27 @@ export function openRouletteLive({ table }) {
     await rig.userData.placeDolly(result);
     if (closed) return;
     if (lastBets) {
+      let atBank = false;
+      const showBank = message => {
+        if (closed) return;
+        status.textContent = message;
+        if (atBank) return;
+        atBank = true;
+        frame(poses.bank, 580);
+      };
+      const showFelt = () => {
+        if (closed || !atBank) return;
+        atBank = false;
+        frame(poses.settle, 740);
+      };
       await rig.userData.settleBets({
         ...settlementSpots(C.rouletteCover.splitByOutcome(lastBets, result), G),
-        onBank: () => { if (!closed) frame(poses.bank, 720); },
-        onPush: () => { if (!closed) frame(poses.settle, 740); },
+        onSort: () => showBank('Returning chips by colour…'),
+        onBank: () => showBank('Counting the payout…'),
+        onPush: showFelt,
       });
       if (closed) return;
+      showFelt(); // With no winning bets, there was no payout to follow.
     }
     await rig.userData.liftDolly();
     if (closed) return;
@@ -195,9 +214,6 @@ export function openRouletteLive({ table }) {
         wrap.classList.remove('rl-hidden');
         status.textContent = compact ? feltHint : '';
         spinning = false;
-        // The dealer can put away sorted chips while the player bets.
-        // The next spin or leaving the table interrupts this background job.
-        if (!closed) rig.userData.sortChips?.().catch(error => console.warn('[roulette] chip separator', error));
       }
     }
   }

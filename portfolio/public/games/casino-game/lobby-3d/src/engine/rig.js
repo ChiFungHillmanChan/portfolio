@@ -35,7 +35,7 @@
       yaw,
       // Give the trailing arm room on the outward carry. On the
       // return stroke the blade has to stay within reach of the felt.
-      back: grip === 'rake' ? Math.min(dx > 0 ? 0.31 : 0.105, Math.abs(dx) * 0.40)
+      back: grip === 'rake' ? Math.min(dx > 0 ? 0.31 : 0.105, Math.abs(dx) * 0.20)
         : Math.min(0.20, Math.abs(dx) * 0.21),
       railElbow: sign => grip === 'rake' && sign * yaw < 0,
       tuck(wrist, sign, weight, phase) {
@@ -43,7 +43,7 @@
         const swing = -sign * Math.cos(phase * Math.PI * 2);
         const tucked = this.railElbow(sign);
         wrist.x += (sign * (tucked ? 0.19 : 0.14) - wrist.x) * weight;
-        wrist.y += (0.033 + 0.011 * swing) * weight;
+        wrist.y += (0.046 + 0.011 * swing) * weight;
         const forward = tucked ? 0.16 + 0.025 * swing : 0.185 + 0.045 * swing;
         wrist.z += (forward - wrist.z) * weight;
         // The free arm follows the chest, not the feet. Otherwise the
@@ -293,7 +293,8 @@
     let activePathHook = null;
     let serviceLean = 0, serviceSide = 0, serviceYaw = 0;
     const gripOffset = { L: new THREE.Vector3(), R: new THREE.Vector3() };
-    const pinch = { ball: [0.024, -0.029, 0.021], chip: [0.021, -0.007, 0.022], rake: [0.005, -0.021, 0.022] };
+    const pinch = { ball: [0.024, -0.029, 0.021], chip: [0.021, -0.007, 0.022],
+      marker: [0.021, -0.007, 0.022], rake: [0.005, -0.021, 0.022] };
     const pressOffset = new THREE.Vector3(0.027, -0.010, 0.058);
     const edgeOffset = new THREE.Vector3(0.027, -0.014, 0.029);
     let neutralLook = null;
@@ -321,7 +322,7 @@
           const thumb = digit === 4 && i === 0;
           joint.rotation.x += (angle + (thumb ? 0.56 : 0) - joint.rotation.x) * ease;
           if (thumb) {
-            const pinching = ['rake', 'chip', 'service', 'ball'].includes(grip);
+            const pinching = ['rake', 'chip', 'marker', 'service', 'ball'].includes(grip);
             // The short fallback thumb has two joints. Advance its base
             // around the palm as the pads oppose one another at the edge.
             const oppose = deal?.pinch || 0;
@@ -520,7 +521,7 @@
             poseArm(free, freeStart.clone().lerp(rest, C.ik.smooth(t * duration / 310)), true);
           }
           for (const track of tracks) {
-            const pressure = C.ik.gripWeight(track.waypoints, t, duration);
+            const pressure = C.ik.gripWeight(track.waypoints, t, duration, track.grip);
             const offset = gripOffset[track.side].set(0, 0, 0);
             const deal = path.packet
               ? C.handPaths.packetPose(track.side, t, pressure, path === C.handPaths.PATHS.rifflePacket)
@@ -550,7 +551,10 @@
           if (t >= 1) {
             ended = true;
             resolve();
-            if (!hold || app.REDUCED) hook.cancel(path.cycle && !app.REDUCED);
+            if (!hold || app.REDUCED) {
+              const carrying = path === C.handPaths.PATHS.rouletteMarker;
+              hook.cancel((path.cycle || carrying) && !app.REDUCED);
+            }
           }
         };
         hook.cancel = (preserveLean = false) => {
@@ -624,13 +628,16 @@
               if (carry === side) {
                 const held = joints['wrist' + side].userData.basePalmPos.clone();
                 held.y += 0.08 * weight;
-                if (grip === 'rake') {
+                if (grip === 'marker') {
+                  gripOffset[side].set(...pinch.marker);
+                  gripOffset[side].x *= -sign;
+                } else if (grip === 'rake') {
                   held.x += 0.15 * weight;
                   held.z -= 0.085 * weight;
                   gripOffset[side].set(...pinch.rake).multiplyScalar(weight);
                 }
                 poseArm(side, group.localToWorld(held), true);
-                poseDigits(side, grip, weight);
+                poseDigits(side, grip, grip === 'marker' ? 1 : weight);
               } else if (rail) {
                 const wrist = joints['wrist' + side].userData.basePos.clone();
                 rail.tuck(wrist, sign, weight, phase);
@@ -638,19 +645,20 @@
               } else arm.rotation.x += (0.26 + sign * 0.19 * Math.cos(phase * Math.PI * 2)) * weight;
             }
           }
-          if (t >= 1) hook.cancel();
+          if (t >= 1) hook.cancel(grip === 'marker');
         };
-        hook.cancel = () => {
+        hook.cancel = (holdingMarker = false) => {
           app.offFrame(hook); group.quaternion.copy(facing);
-          if (grip === 'rake' && !activePathHook) {
+          if ((grip === 'rake' || grip === 'marker') && !activePathHook && !holdingMarker) {
             clearLean();
             if (carry) gripOffset[carry].set(0, 0, 0);
           }
           spine.position.y = HIP_Y;
           for (const side of ['L', 'R']) {
             joints['hip' + side].position.y = HIP_Y;
-            if (!activePathHook && side === carry) poseDigits(side);
-            for (const name of ['hip', 'knee', 'ankle', ...(activePathHook ? [] : ['shoulder', 'elbow', 'wrist'])]) {
+            const keepArm = activePathHook || (holdingMarker && side === carry);
+            if (!keepArm && side === carry) poseDigits(side);
+            for (const name of ['hip', 'knee', 'ankle', ...(keepArm ? [] : ['shoulder', 'elbow', 'wrist'])]) {
               const joint = joints[name + side];
               joint.quaternion.copy(joint.userData.restQ);
             }

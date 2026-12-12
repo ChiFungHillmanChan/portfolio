@@ -14,7 +14,7 @@
   // back up. Both trips use the same path, including at the rack.
   const markerReach = z => Math.max(0, Math.min(1, (z - 0.40) / 0.72)) ** 1.45;
   const markerPath = (ref, event) => ({
-    dur: 840, continuous: true, grip: 'chip', anchor: 'palm', markerReach, hands: { L: [
+    dur: 840, continuous: true, grip: 'marker', anchor: 'palm', markerReach, hands: { L: [
       { at: 0.32, ref, offset: [0, 0.08, 0], arc: 0.045 },
       { at: 0.46, ref, event },
       { at: 0.54, ref },
@@ -149,6 +149,21 @@
       ],
     } };
   }
+  // Lift over adjacent piles. Between pickups the hand stays near
+  // the bank, and comes back to rest only at the end of the batch.
+  function returnChip(last) {
+    const at = last ? 0.73 : 0.86;
+    return { dur: last ? 1040 : 850, continuous: true, grip: 'chip', anchor: 'palm', hands: { L: [
+      { at: at * 0.23, ref: 'rack', offset: [0, 0.075, 0] },
+      { at: at * 0.36, ref: 'rack', event: 'grab' },
+      { at: at * 0.42, ref: 'rack' },
+      { at: at * 0.57, ref: 'rack', offset: [0, 0.123, 0] },
+      { at: at * 0.85, ref: 'target', offset: [0, 0.093, 0], arc: 0.025 },
+      { at, ref: 'target', event: 'release' },
+      { at: last ? 0.84 : 1, ref: 'target', offset: [0, 0.095, 0] },
+      ...(last ? [{ at: 1, rest: true }] : []),
+    ] } };
+  }
   const PATHS = {
     baccaratDeal: cardDeal(2000),
     baccaratRest: { dur: 650, continuous: true, anchor: 'palm', hands: {
@@ -190,6 +205,8 @@
     ] } },
     rouletteLaunch: wheelLaunch(1),
     rouletteLaunchReverse: wheelLaunch(-1),
+    rouletteReturn: returnChip(true),
+    rouletteReturnNext: returnChip(false),
     // Cut a stack between the opposed thumb and fingers. Lift vertically
     // before moving over the brass rim, then set the stack down squarely.
     rouletteBank: { dur: 820, continuous: true, grip: 'chip', anchor: 'palm', hands: { L: [

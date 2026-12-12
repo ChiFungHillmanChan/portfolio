@@ -496,6 +496,7 @@
         // further from the wrist than a flat card under the palm.
         pinch: Object.fromEntries(Object.entries({
           chip: [0.082, 0.046, 0.015], ball: [0.060, 0.068, 0.012], rake: [0.016, 0.014, 0],
+          marker: [0.067, 0.044, 0.016],
           press: [0.133, 0.029, 0.022], pinch: [0.065, 0.044, 0.026], curl: [0, 0.013, 0],
         }).map(([name, [reach, depth, inset]]) => [name,
           bindFingers.clone().multiplyScalar(reach).addScaledVector(bindPalm, depth)
@@ -524,7 +525,7 @@
         const pose = bone.quaternion.clone();
         if (digit === 4 && joint === 0) {
           // Oppose the thumb to the working finger for each grip.
-          const opposition = { ball: 0.50, chip: 0.34, rake: 0.16, service: 0.32, card: 0.47, open: 0.39,
+          const opposition = { ball: 0.50, chip: 0.34, marker: 0.43, rake: 0.23, service: 0.32, card: 0.47, open: 0.39,
             pinch: 0.47, press: 0.38 };
           pose.multiply(_q1.setFromAxisAngle(oppose, opposition[name] || 0.08));
         }
@@ -539,7 +540,8 @@
         const hand = activePath?.hands.find(h => h.side === side);
         const grip = hand && !hand.resting ? hand.grip : carrySide === side ? carryGrip : 'relaxed';
         for (const { bone, poses, current } of fingers[side]) {
-          _q1.copy(poses.open).slerp(poses[grip] || poses.open, grip === 'relaxed' ? 1 : hand?.pressure ?? walkWeight);
+          const weight = grip === 'relaxed' ? 1 : hand?.pressure ?? (grip === 'marker' ? 1 : walkWeight);
+          _q1.copy(poses.open).slerp(poses[grip] || poses.open, weight);
           const deal = hand?.chain.deal;
           if (deal) _q1.copy(poses.open).slerp(poses.press, deal.press).slerp(poses.pinch, deal.pinch);
           const snap = grip === 'ball' && activePath?.wheelPose?.snap;
@@ -547,7 +549,7 @@
           // A service prop may stay attached through several paths or be
           // cancelled instantly. Its pressure curve already supplies the
           // blend and must be exact at the attach and release boundaries.
-          if (deal || snap || grip === 'service' || grip === 'relaxed' || hand?.pressure === 1) current.copy(_q1);
+          if (deal || snap || grip === 'service' || grip === 'marker' || grip === 'relaxed' || hand?.pressure === 1) current.copy(_q1);
           else current.slerp(_q1, ease);
           bone.quaternion.copy(current);
         }
@@ -619,7 +621,11 @@
       if (horizontal > 1e-4) {
         fingers.set(fingers.x / horizontal, 0, fingers.z / horizontal);
       }
-      if (ch.wheelPitch) {
+      const freeStride = rail && side !== carrySide ? walkWeight : 0;
+      if (freeStride) {
+        fingers.y = -0.17 * freeStride;
+        fingers.normalize();
+      } else if (ch.wheelPitch) {
         fingers.multiplyScalar(Math.cos(ch.wheelPitch));
         fingers.y = -Math.sin(ch.wheelPitch);
       } else if (ch.deal) {
@@ -641,6 +647,9 @@
         palm.set(0, 0, 1).applyQuaternion(_q1);
       }
       palm.addScaledVector(fingers, -fingers.dot(palm)).normalize();
+      // The idle dealing pose holds both palms parallel to the felt.
+      // Turn the unoccupied hand inward and relax the wrist in stride.
+      if (freeStride) palm.applyAxisAngle(fingers, (side === 'L' ? -0.74 : 0.74) * freeStride);
       if (ch.deal) palm.applyAxisAngle(fingers, ch.deal.roll);
       _m1.makeBasis(fingers, palm, _v2.crossVectors(fingers, palm));
       const targetWorldQ = _q1.setFromRotationMatrix(_m1);
@@ -753,6 +762,14 @@
         const moving = swingWeight > 0 && carrySide !== side ? [ch.upper, ch.fore, ch.hand].map(b => [b, b.quaternion.clone()]) : null;
         applyArmIK(side, target, 1);
         applyHandOrient(side, 1);
+        if (carrySide === side && carryGrip === 'marker') {
+          const knob = handContactWorld(side);
+          const swing = Math.cos(walkPhase * Math.PI * 2);
+          knob.lerp(group.localToWorld(new THREE.Vector3(0.135, 1.19 / group.scale.y + 0.008 * swing,
+            0.31 - 0.022 * swing)), walkWeight);
+          ch.gripOffset.copy(ch.pinch.marker);
+          applyPalmIK(side, knob, 1);
+        }
         if (moving) for (const [b, q] of moving) b.quaternion.slerp(q, swingWeight);
       }
     }
@@ -1022,8 +1039,8 @@
         if (ap.pitchVelocity && h.side === 'R') pos.addScaledVector(ap.pitchVelocity, C.handPaths.flick(t));
         if (!h._pathPos) h._pathPos = new THREE.Vector3();
         h._pathPos.copy(pos);
-        h.pressure = C.ik.gripWeight(h.wps, t, ap.dur);
-        h.resting = t === 1 && cur.rest;
+        h.pressure = C.ik.gripWeight(h.wps, t, ap.dur, h.grip);
+        h.resting = t === 1 && cur.rest && !(h.grip === 'marker' && h.pressure);
       }
       let freeTarget;
       if (ap.freeArm) {
@@ -1033,6 +1050,15 @@
       }
       appliedPathLean = leanAt(ap.leanKeys, t);
       applyLean(appliedPathLean);
+      if (ap.path.markerReach) {
+        // Protract the reaching shoulder for the far row. Keep this
+        // horizontal even as the chest bends down over the layout.
+        const shift = 0.034 * C.ik.smooth((appliedPathLean.fwd - 0.50) / 0.52);
+        const shoulder = bones.shoulderL;
+        _v1.set(0, 0, shift).applyQuaternion(group.getWorldQuaternion(_q1))
+          .applyQuaternion(shoulder.parent.getWorldQuaternion(_q2).invert());
+        shoulder.position.add(_v1);
+      }
       if (ap.freeArm) applyPalmIK(ap.freeArm.side, freeTarget, 1);
       // pass 2: IK solve + events against the leaned torso
       const proximity = ap.hands.length === 2 && ap.path.grip === 'card'
@@ -1133,6 +1159,7 @@
       }
       applyNeutralArms();
       applyArmPath(dt);
+      if (!walking) carrySide = null;
       applyLook(dt);
       applyHeadGesture();
     }
@@ -1285,7 +1312,7 @@
           walking = false;
           rail = null;
           walkWeight = 0;
-          carrySide = null;
+          if (carryGrip !== 'marker') carrySide = null;
           advanceWalk = null;
           travelFinish = null;
           app.offFrame(watch);

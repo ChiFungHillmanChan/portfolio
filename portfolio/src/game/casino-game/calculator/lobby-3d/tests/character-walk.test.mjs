@@ -69,6 +69,10 @@ before(async () => {
 
   await CTX_CASINO.character.preload('./assets/');
   assert.equal(CTX_CASINO.character.ready, 'ready', 'preload must succeed against the real committed GLBs');
+  for (const file of ['engine/chips3d', 'logic/layouts', 'logic/roulette-physics', 'logic/roulette-cover',
+    'floor/tables/roulette-table']) load('src/' + file + '.js');
+  CTX_CASINO.assets.canvasTexture = () => new CTX_THREE.Texture();
+  CTX_CASINO.assets.woodMaterial = () => new CTX_THREE.MeshStandardMaterial();
 });
 
 function makeTickApp() {
@@ -323,14 +327,42 @@ test('roulette entrance, turns and carries keep the fingers clear of the rail on
   dealer.dispose();
 });
 
+test('the marker stays pinched through the walk and reaches the far row before release', async () => {
+  const C = CTX_CASINO, T = CTX_THREE;
+  mockNow = 0;
+  const app = C.app = makeTickApp();
+  const table = C.floor.tables.roulette({ withDealer: true, dealerSeed: 'audit-size-1' });
+  const rig = table.userData.dealerRig;
+  const marker = table.getObjectByName('roulette-dolly');
+  const finger = rig.handBone('L').getObjectByName('index_03_l');
+  const [x, z] = C.floor.ROULETTE_FELT.numberCenter(1);
+  table.userData.setBets([{ x, z, amount: 100 }]);
+  for (const placing of [true, false]) {
+    const started = mockNow;
+    let done = false, held = 0, touched = false;
+    const move = placing ? table.userData.placeDolly(1) : table.userData.liftDolly();
+    move.then(() => { done = true; });
+    while (!done && mockNow - started < 7500) {
+      mockNow += 10;
+      app.tick(0.01);
+      const knob = marker.position.clone();
+      knob.y += 0.096;
+      if (marker.visible && marker.position.y > 1.012) {
+        assert.ok(rig.handContactWorld('L').distanceTo(knob) < 0.001);
+        assert.ok(finger.getWorldPosition(new T.Vector3()).distanceTo(knob) < 0.026, 'fingers closed on the knob');
+        held++;
+      }
+      if (marker.visible && marker.position.distanceTo(new T.Vector3(x, 0.865, z)) < 0.001
+        && rig.handContactWorld('L').distanceTo(knob) < 0.001) touched = true;
+      await Promise.resolve();
+    }
+    assert.ok(done && held > 20 && touched);
+    await move;
+  }
+});
+
 test('roulette retrieves the rake below the lip, keeps its grip through each turn and returns it to the clips', async () => {
   const C = CTX_CASINO, T = CTX_THREE;
-  for (const file of ['engine/chips3d', 'logic/layouts', 'logic/roulette-physics', 'logic/roulette-cover',
-    'floor/tables/roulette-table']) {
-    vm.runInContext(read('src/' + file + '.js'), sandbox);
-  }
-  C.assets.canvasTexture = () => new T.Texture();
-  C.assets.woodMaterial = () => new T.MeshStandardMaterial();
   for (const [side, numbers] of [['L', [0, 16, 36]], ['R', [1, 2, 3]]]) {
     mockNow = 0;
     const app = C.app = makeTickApp();
@@ -351,8 +383,14 @@ test('roulette retrieves the rake below the lip, keeps its grip through each tur
     table.userData.setBets(losses);
     assert.ok(parked.visible && parked.position.y < 0.75);
     let lifted = false, collected = false, returned = false, done = false;
-    const settlement = table.userData.settleBets({ losingSpots: losses }).then(() => { done = true; });
-    while (!done && mockNow < 13000) {
+    let collectionTime, initialGrip, movingFrames = 0;
+    const wrist = rig.handBone(side);
+    const knuckle = wrist.getObjectByName('middle_01_' + side.toLowerCase());
+    const world = bone => bone.getWorldPosition(new T.Vector3());
+    const settlement = table.userData.settleBets({
+      losingSpots: losses, onSort: () => { collectionTime = mockNow; },
+    }).then(() => { done = true; });
+    while (!done && mockNow < 18000) {
       mockNow += 20;
       app.tick(0.02);
       assert.equal(parked.visible, !rake.visible);
@@ -365,7 +403,15 @@ test('roulette retrieves the rake below the lip, keeps its grip through each tur
         assert.ok(rest.angleTo(finger.quaternion) > 1, 'middle finger stays wrapped');
         if (!lifted) {
           assert.ok(local.y < 0.75 && local.z < -0.83, 'pick up under the rail');
+          initialGrip = handle.y;
           lifted = true;
+        }
+        if (!collected && side === 'L' && local.x > -0.75 && local.x < 0.95) {
+          assert.ok(Math.abs(handle.y - initialGrip) < 0.001, 'no shaft slip while walking');
+          const arm = world(wrist).sub(world(wrist.parent));
+          const hand = world(knuckle).sub(world(wrist));
+          assert.ok(arm.angleTo(hand) < Math.PI / 4, 'wrist follows the forearm during travel');
+          movingFrames++;
         }
         if (rake.position.y < 0.87 && rake.position.z > -0.72) collected = true;
         if (collected && local.y < 0.75) returned = true;
@@ -373,6 +419,8 @@ test('roulette retrieves the rake below the lip, keeps its grip through each tur
       await Promise.resolve();
     }
     assert.ok(done && lifted && collected && returned);
+    assert.ok(collectionTime < 13000, 'finish the rake action before individual chip returns');
+    if (side === 'L') assert.ok(movingFrames > 30);
     await settlement;
     assert.ok(parked.visible && !rake.visible);
     assert.equal(app.hookCount(), baseline);
