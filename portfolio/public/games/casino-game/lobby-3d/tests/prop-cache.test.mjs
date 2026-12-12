@@ -50,6 +50,27 @@ for (const mobile of [false, true]) {
   });
 }
 
+test('retiring an animated table frees its dealer bone textures once, preserving the next table', () => {
+  const { C, THREE } = setup();
+  const dealer = () => {
+    const group = new THREE.Group(), skeleton = new THREE.Skeleton();
+    skeleton.boneTexture = new THREE.Texture();
+    for (let i = 0; i < 2; i++) {
+      const mesh = new THREE.SkinnedMesh();
+      mesh.skeleton = skeleton;
+      group.add(mesh);
+    }
+    return { group, skeleton };
+  };
+  const old = dealer(), next = dealer();
+  let releases = 0;
+  old.skeleton.boneTexture.addEventListener('dispose', () => releases++);
+  C.cards.disposeProp(old.group);
+  assert.equal(releases, 1);
+  assert.equal(old.skeleton.boneTexture, null);
+  assert.ok(next.skeleton.boneTexture);
+});
+
 test('all stock shares the red back and two draw groups while retaining independent counts', () => {
   const { C, THREE, textures } = setup();
   const shoe = C.cards.makeShoe(6), tray = C.cards.makeDiscardTray(6);

@@ -8190,6 +8190,8 @@ THREE.SkeletonUtils = { clone };
       const face = liveFaces.get(part);
       if (face) { liveFaces.delete(part); face.users--; }
       if (part.isInstancedMesh) resources.add(part);
+      // Dealer clones own joint textures outside the material maps.
+      if (part.isSkinnedMesh && part.skeleton) resources.add(part.skeleton);
       if (part.geometry) resources.add(part.geometry);
       for (const mat of Array.isArray(part.material) ? part.material : [part.material]) {
         if (mat) {
