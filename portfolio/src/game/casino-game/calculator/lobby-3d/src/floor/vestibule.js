@@ -289,7 +289,11 @@
     key.position.set(-21.0, 4.9, -0.4);
     key.target.position.set(-19.3, 1.0, -1.5);
     key.castShadow = !C.app.IS_MOBILE;
-    if (key.castShadow) key.shadow.mapSize.set(1024, 1024);
+    if (key.castShadow) {
+      key.shadow.mapSize.set(1024, 1024);
+      // Reuse the desk shadow while its entire pool is out of range.
+      C.app.onFrame(() => { key.shadow.autoUpdate = C.app.camera.position.x < -11; });
+    }
     s.add(key, key.target);
 
     // anchors + obstacles

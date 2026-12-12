@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { betSpots, boardStats } from '../roulette-map.js';
+import { betSpots, boardStats, onRacetrack, rouletteHit } from '../roulette-map.js';
 
 // Fixture mirrors the FELT constants printed by
 // src/floor/tables/roulette-table.js (C.floor.ROULETTE_FELT).
@@ -17,6 +17,15 @@ const one = (b) => {
   assert.equal(s.length, 1);
   return s[0];
 };
+
+test('the racetrack opens grouped bets without betting on the nearby grid or chip apron', () => {
+  for (const [px, py, opens] of [[160, 96, true], [1220, 110, true], [650, 32, true],
+    [150, 19, false], [640, 182, false], [78, 96, false], [512, 200, false]]) {
+    const x = (px / G.W - 0.5) * G.FW, z = (py / G.H - 0.5) * G.FD;
+    assert.equal(onRacetrack(x, z, G), opens);
+    if (opens) assert.equal(rouletteHit(x, z, G), null);
+  }
+});
 
 test('empty bet state maps to no spots', () => {
   assert.deepEqual(betSpots(bets({}), G), []);
@@ -117,6 +126,86 @@ test('US tokens fold onto the European layout', () => {
   const tl = one(bets({ topLine: 100 }));
   const ff = one(bets({ firstFour: 100 }));
   assert.deepEqual(tl, ff);
+});
+
+// Hit testing accepts the same table-local metres as the rendered chips.
+const hitPx = (x, y) => rouletteHit((x / G.W - 0.5) * G.FW, (y / G.H - 0.5) * G.FD, G);
+function roundTrip(type, key) {
+  const amount = key == null ? 10 : { [key]: 10 };
+  const { x, z } = one({ [type]: amount });
+  const hit = rouletteHit(x, z, G);
+  assert.equal(hit?.type, type, type + ' ' + key);
+  assert.equal(hit.value, String(key ?? type), type + ' ' + key);
+  assert.ok(hit.label.length > 0);
+}
+
+test('all 37 numbers, splits, corners, streets and six-lines select their own printed chip centres', () => {
+  for (let n = 0; n <= 36; n++) roundTrip('straight', n);
+  for (let n = 1; n <= 36; n++) {
+    if (n % 3 !== 0) roundTrip('split', [n, n + 1].join('-'));
+    if (n <= 33) roundTrip('split', [n, n + 3].join('-'));
+    if (n % 3 !== 0 && n <= 33) roundTrip('corner', [n, n + 1, n + 3, n + 4].join('-'));
+    if (n % 3 !== 1) continue;
+    roundTrip('street', [n, n + 1, n + 2].join('-'));
+    if (n <= 33) roundTrip('line', [n, n + 1, n + 2, n + 3, n + 4, n + 5].join('-'));
+  }
+});
+
+test('zero splits, trios and the first four use the shared border on both sides of its junctions', () => {
+  const left = G.LX + G.ZERO_W;
+  for (const [type, value, row] of [
+    ['split', '0-3', 0.5], ['trio', '0-2-3', 1], ['split', '0-2', 1.5],
+    ['trio', '0-1-2', 2], ['split', '0-1', 2.5], ['firstFour', undefined, 3],
+  ]) {
+    roundTrip(type, value);
+    for (const dx of [-4, 0, 4]) {
+      for (const dy of [-3, 0, 3]) {
+        const hit = hitPx(left + dx, G.GY + row * G.ROW_H + dy);
+        assert.equal(hit?.type, type, 'row ' + row + ' at offset ' + dx + ', ' + dy);
+        assert.equal(hit.value, value ?? type);
+      }
+    }
+  }
+  for (const row of [0.25, 1, 2, 2.75]) {
+    const hit = hitPx(left - 30, G.GY + row * G.ROW_H);
+    assert.deepEqual(hit, { type: 'straight', value: '0', label: '0' });
+  }
+});
+
+test('outside bets round trip and do not bleed into the row gap or adjoining chip apron', () => {
+  for (let i = 1; i <= 3; i++) {
+    roundTrip('column', i);
+    roundTrip('dozen', i);
+  }
+  for (const type of ['low', 'even', 'red', 'black', 'odd', 'high']) roundTrip(type);
+  const left = G.LX + G.ZERO_W, right = G.RX - G.COL_W;
+  const dy = G.GY + G.ROW_H * 3 + G.ROW_GAP;
+  const oy = dy + G.DOZEN_H + G.ROW_GAP;
+  for (const x of [left + 1, right - 1]) {
+    assert.equal(hitPx(x, dy + 1)?.type, 'dozen');
+    assert.equal(hitPx(x, oy - 2), null);
+    assert.equal(hitPx(x, oy + G.EVEN_H + 1), null);
+  }
+  for (const x of [left - 1, right + 1]) {
+    assert.equal(hitPx(x, dy + 1), null);
+    assert.equal(hitPx(x, oy + 1), null);
+  }
+  assert.equal(hitPx(left + 1, oy + 1)?.type, 'low');
+  assert.equal(hitPx(right - 1, oy + 1)?.type, 'high');
+  assert.equal(hitPx(right + 1, G.GY + 2)?.type, 'column');
+  assert.equal(hitPx(right - 1, G.GY + 2)?.value, '36');
+});
+
+test('empty cloth, the two chamfered zero corners and invalid coordinates never create a bet', () => {
+  const bottom = G.GY + 3 * G.ROW_H;
+  for (const [x, y] of [
+    [G.LX + 1, G.GY + 1], [G.LX + 1, bottom - 1],
+    [G.LX - 1, G.GY + G.ROW_H], [G.RX + 1, G.GY + G.ROW_H],
+    [G.W / 2, G.TRACK_Y + G.TRACK_H / 2], [G.W / 2, G.GY - 1],
+    [0, 0], [G.W, G.H], [NaN, G.GY + 1], [G.W / 2, NaN], [Infinity, 0],
+  ]) assert.equal(hitPx(x, y), null, 'empty or invalid at ' + x + ', ' + y);
+  assert.equal(hitPx(G.LX + 24, G.GY + 2)?.value, '0');
+  assert.equal(hitPx(G.LX + 2, bottom - 36)?.value, '0');
 });
 
 // ---------- boardStats (tote-board statistics, 2D stats-state semantics) ----------

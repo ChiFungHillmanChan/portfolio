@@ -97,17 +97,13 @@
     g.add(deckTrim);
 
     // stools + ghost chips
-    SEAT_ANGLES_DEG.forEach((deg, i) => {
-      const a = (deg * Math.PI) / 180;
-      const stool = A.makeStool();
-      stool.position.set(Math.cos(a) * SEAT_RX, 0, Math.sin(a) * SEAT_RZ);
-      g.add(stool);
-      if (GHOST_SEATS.includes(i)) {
-        const chips = C.chips.makeChipStack(500, 4);
-        chips.position.set(Math.cos(a) * CHIP_RX, FELT_Y + 0.02, Math.sin(a) * CHIP_RZ);
-        g.add(chips);
-      }
-    });
+    const angles = SEAT_ANGLES_DEG.map(deg => deg * Math.PI / 180);
+    g.add(A.makeStools(angles.map(a => [Math.cos(a) * SEAT_RX, Math.sin(a) * SEAT_RZ])));
+    for (const i of GHOST_SEATS) {
+      const chips = C.chips.makeChipStack(500, 4);
+      chips.position.set(Math.cos(angles[i]) * CHIP_RX, FELT_Y + 0.02, Math.sin(angles[i]) * CHIP_RZ);
+      g.add(chips);
+    }
 
     let dealerRig = null;
     if (opts.withDealer) {

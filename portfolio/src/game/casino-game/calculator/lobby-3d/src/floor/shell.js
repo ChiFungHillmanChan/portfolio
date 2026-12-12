@@ -13,6 +13,76 @@
 
   const H = 5.5; // ceiling height
 
+  // One bay of the rear wall. Bake the opal sconces' light spill, brass
+  // trim and walnut into a single tile for both long walls. The repeated
+  // pilasters and the lamps have real relief when viewed down the aisle.
+  function galleryWall() {
+    const texture = C.assets.canvasTexture(1024, 1024, ctx => {
+      const rect = (x, y, w, h, color) => {
+        ctx.fillStyle = color; ctx.fillRect(x, y, w, h);
+      };
+      const wash = (x, y, w, h, colors, horizontal = false) => {
+        const g = ctx.createLinearGradient(x, y, horizontal ? x + w : x, horizontal ? y : y + h);
+        colors.forEach((color, i) => g.addColorStop(i / (colors.length - 1), color));
+        rect(x, y, w, h, g);
+      };
+      const brass = ['#402b20', '#dea463', '#795338', '#503424', '#c58d52', '#432b1f'];
+      wash(0, 0, 1024, 1024, ['#0b0e12', '#13171f', '#1e1c23', '#14232a', '#0b1017']);
+      // Recessed velvet panels and stepped fan inlay. Keep the upper wall
+      // darker behind the illuminated game signs.
+      for (const x of [72, 618]) {
+        wash(x, 431, 334, 426, ['#0d1118', '#16242a', '#1c282c', '#151d25', '#0d1117'], true);
+        ctx.lineWidth = 2; ctx.strokeStyle = '#614635'; ctx.strokeRect(x, 431, 334, 425);
+        ctx.strokeStyle = '#3f3830'; ctx.strokeRect(x + 8, 438, 318, 412);
+        ctx.strokeStyle = 'rgba(187,138,77,.20)';
+        for (let i = 0; i < 5; i++) {
+          const r = 144 - i * 21;
+          ctx.beginPath(); ctx.moveTo(x + 167 - r, 843);
+          ctx.lineTo(x + 167 - r, 570); ctx.ellipse(x + 167, 570, r, r * 0.77, 0, Math.PI, Math.PI * 2);
+          ctx.lineTo(x + 167 + r, 843); ctx.stroke();
+        }
+      }
+      for (const x of [0, 974]) {
+        wash(x, 0, 50, 1024, ['#382319', '#190f0c', '#422b1f'], true);
+        for (let i = 0; i < 5; i++) wash(x + 10 * i, 0, 9, 1024, ['#170f10', '#473126', '#1e1310'], true);
+        wash(x === 0 ? 48 : 970, 0, 6, 1024, brass, true);
+      }
+      // Dado and skirting.
+      wash(0, 856, 1024, 168, ['#140e0e', '#39251f', '#261815', '#100d0e']);
+      for (let i = 0; i < 128; i++) {
+        rect(i * 8, 856, 2, 168, 'rgba(10,7,6,.33)');
+        rect(i * 8 + 3, 856, 1, 168, 'rgba(204,114,77,.14)');
+      }
+      wash(0, 849, 1024, 12, brass); wash(0, 996, 1024, 6, brass);
+      wash(0, 390, 1024, 18, ['#37241d', '#ab7143', '#4c3020', '#120e0f']);
+      wash(0, 408, 1024, 84, ['#aa63202f', '#c37a2300']);
+      // Ribbed brass backing, warm spill and twin glass diffusers.
+      wash(419, 410, 186, 438, ['#241b19', '#473227', '#211818', '#453025', '#241b19'], true);
+      for (let x = 429; x < 600; x += 12) rect(x, 410, 3, 438, '#170f10');
+      const glow = ctx.createRadialGradient(512, 617, 12, 512, 617, 270);
+      glow.addColorStop(0, '#ffc16da6'); glow.addColorStop(0.36, '#ffb45b54');
+      glow.addColorStop(1, '#ffad4800'); rect(235, 360, 554, 535, glow);
+      wash(478, 511, 68, 212, brass, true);
+      wash(485, 527, 54, 180, ['#dfa966', '#fff1b3', '#fff4ca', '#ffe6a3', '#d29d54'], true);
+      for (let x = 489; x < 538; x += 6) rect(x, 527, 2, 180, '#a273393f');
+      wash(472, 601, 80, 32, brass, true);
+      wash(500, 550, 24, 134, brass, true);
+    });
+    const bays = 9;
+    texture.wrapS = THREE.RepeatWrapping;
+    texture.repeat.x = bays;
+    const geometry = new THREE.PlaneGeometry(34.2, H, bays * 32, 32);
+    const { uv, position } = geometry.attributes;
+    for (let i = 0; i < uv.count; i++) {
+      const x = Math.round(uv.getX(i) * bays * 32) % 32;
+      const y = Math.round((1 - uv.getY(i)) * 32);
+      // The crown reveal at y = 3.35 m projects 6 cm from the wall.
+      const lamp = x === 16 && y >= 16 && y <= 22;
+      position.setZ(i, lamp ? 0.07 : x <= 1 || x >= 31 ? 0.018 : 0);
+    }
+    return new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ map: texture }));
+  }
+
   function buildShell() {
     const s = C.app.scene, A = C.assets;
     s.background = new THREE.Color(0x05060a);
@@ -39,7 +109,7 @@
     mkSlab(34.2, 6.4, 0.9, 0, marble);                  // central aisle
     mkSlab(11.8, 12, -22.1, 0, A.marbleMaterial('#bfc3ca')); // vestibule
 
-    // ---- walls: graphite, matte ----
+    // Two continuous panelled walls, with graphite returns at the ends.
     const wallMat = new THREE.MeshStandardMaterial({ color: '#111318', roughness: 0.92 });
     const mkWall = (w, x, z, ry) => {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(w, H), wallMat);
@@ -48,8 +118,10 @@
       m.receiveShadow = true;
       s.add(m);
     };
-    mkWall(34.2, 0.9, -10.5, 0);              // hall north
-    mkWall(34.2, 0.9, 10.5, Math.PI);         // hall south
+    const north = galleryWall(), south = north.clone();
+    north.position.set(0.9, H / 2, -10.5);
+    south.position.set(0.9, H / 2, 10.5); south.rotation.y = Math.PI;
+    s.add(north, south);
     mkWall(21, 18, 0, -Math.PI / 2);          // hall east
     mkWall(4.5, -16.2, -8.25, Math.PI / 2);   // hall west, north of the vestibule opening
     mkWall(4.5, -16.2, 8.25, Math.PI / 2);    // hall west, south of the opening

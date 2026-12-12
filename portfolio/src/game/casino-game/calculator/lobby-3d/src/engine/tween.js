@@ -2,6 +2,9 @@
   const C = (globalThis.CASINO ??= {});
   const easings = {
     linear: (t) => t,
+    // Integral of a smooth acceleration pulse. Finish at full speed so a
+    // handing-off gesture can continue into a separate follow-through.
+    accelerate: (t) => t * t * t * (2 - t),
     inOutCubic: (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2),
     outCubic: (t) => 1 - Math.pow(1 - t, 3),
     outQuart: (t) => 1 - Math.pow(1 - t, 4),

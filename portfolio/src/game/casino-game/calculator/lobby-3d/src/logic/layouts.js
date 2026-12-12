@@ -33,7 +33,7 @@
   // shoe, chip endpoints) sits fully on the felt, i.e. footprint z >= 0.
   const blackjack = {
     feltY: 0.83, cardY: 0.833,
-    shoePos: [0.72, 0.83, 0.145], shoeYaw: -Math.PI / 2 + 0.10,
+    decks: 6, shoePos: [0.686, 0.83, 0.23], shoeYaw: -Math.PI / 2 + 0.32,
     rackPos: [0, 0.83, 0.12],
     discardPos: [-0.72, 0.83, 0.145],
     chipSource: [1.0, 0.85, 1.05],          // near table edge at the player's right
@@ -53,6 +53,7 @@
     seat: {
       count: 6, angleStart: 160, angleStep: 28, stoolR: 1.95,
       mainR: 1.40, sideR: 1.19, sideDx: 0.07,
+      mainRadius: 0.095, sideRadius: 0.056,  // printed betting circles
       cardsR: 1.02, stackDr: 0.062, splitDx: 0.14,
     },
   };
@@ -70,17 +71,17 @@
     feltY: 0.82, cardY: 0.823,
     feltRx: 1.692, feltRz: 0.799,
     rackPos: [0, 0.82, -0.52],
-    shoePos: [0.70, 0.82, -0.49], shoeYaw: -Math.PI / 2 + 0.18,
+    decks: 4, shoePos: [0.666, 0.82, -0.447], shoeYaw: -Math.PI / 2 + 0.32,
     discardPos: [-0.78, 0.82, -0.49],
     chipSource: [1.05, 0.84, 0.35],
     dealerChipPos: [0, 0.84, -0.32],
     // two upright slots + the third card laid SIDEWAYS outboard of them
     // (slot index 2), as dealt in real baccarat.
-    playerSlots: [[-0.45, 0.823, -0.14], [-0.28, 0.823, -0.14], [-0.66, 0.823, -0.14]],
-    bankerSlots: [[0.28, 0.823, -0.14], [0.45, 0.823, -0.14], [0.66, 0.823, -0.14]],
+    playerSlots: [[-0.45, 0.823, -0.076], [-0.28, 0.823, -0.076], [-0.66, 0.823, -0.076]],
+    bankerSlots: [[0.28, 0.823, -0.076], [0.45, 0.823, -0.076], [0.66, 0.823, -0.076]],
     cardAreas: {
-      player: { x0: -0.79, x1: -0.17, z0: -0.34, z1: 0.02, titleZ: -0.285 },
-      banker: { x0: 0.17, x1: 0.79, z0: -0.34, z1: 0.02, titleZ: -0.285 },
+      player: { x0: -0.79, x1: -0.17, z0: -0.272, z1: 0.052, titleZ: -0.229 },
+      banker: { x0: 0.17, x1: 0.79, z0: -0.272, z1: 0.052, titleZ: -0.229 },
     },
     dealSequence(round) {
       const step = (hand, index) => ({
@@ -93,6 +94,9 @@
     spots: {},   // per-seat boxes are printed on the felt instead
     seatAngles: [27.5, 52.5, 77.5, 102.5, 127.5, 152.5],   // seat 1..6
     betFracs: { tie: 0.46, banker: 0.66, player: 0.81 },
+    // Radial fractions and per-seat half angle used by both ink and pointer hits.
+    betBands: { tie: [0.38, 0.54], banker: [0.55, 0.727], player: [0.737, 0.90] },
+    betHalfAngle: 12,
     seatSpot(seat, kind) {
       const a = (this.seatAngles[seat] * Math.PI) / 180;
       const f = this.betFracs[kind];
@@ -101,14 +105,21 @@
     poseDeal: { pos: [0, 1.32, 0.82], look: [0, 0.85, -0.15] },
   };
 
-  // Shoe model opens along its local +Z. The mouth, the visible leading
-  // card and dealer grab all derive from this same transform.
+  // Front card sits on a 45° ramp. Its centre is inside the hood. The
+  // finger touches lower down the same face, through the U-shaped port.
+  const shoe = {
+    pitch: Math.PI / 4, contact: [0, 0.047, 0.181], center: [0, 0.092, 0.136],
+    step: 0.00079, rise: 0.00005,
+  };
   for (const table of [blackjack, baccarat]) {
-    table.shoeMouth = [
-      table.shoePos[0] + Math.sin(table.shoeYaw) * 0.215,
-      table.feltY + 0.028,
-      table.shoePos[2] + Math.cos(table.shoeYaw) * 0.215,
+    const at = ([, y, z]) => [
+      table.shoePos[0] + Math.sin(table.shoeYaw) * z,
+      table.feltY + y,
+      table.shoePos[2] + Math.cos(table.shoeYaw) * z,
     ];
+    table.shoeMouth = at(shoe.contact);
+    table.shoeCardCenter = at(shoe.center);
+    table.shoePitch = shoe.pitch;
   }
 
   // ---------- uth (ellipse felt rx 1.504 / rz 0.846, FELT_Y 0.82)
@@ -168,5 +179,5 @@
     return [(px / R_TEX.W - 0.5) * R_FELT.w, Z_SIGN * (py / R_TEX.H - 0.5) * R_FELT.d];
   }
 
-  C.layouts = { CARD_W, CARD_H, chipBreakdown, blackjack, baccarat, uth, rouletteSpotPos };
+  C.layouts = { CARD_W, CARD_H, chipBreakdown, shoe, blackjack, baccarat, uth, rouletteSpotPos };
 })();

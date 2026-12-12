@@ -73,6 +73,7 @@
   C.floor.buildSections = (model) => {
     const s = C.app.scene, A = C.assets;
     const TINTS = C.floor.SECTION_TINTS;
+    const lamps = [];
     const TIER_TINTS = { micro: '#3aa0ff', mini: '#2ecc71', std: '#ffb040', high: '#ff4060' };
 
     for (const section of model.sections) {
@@ -110,12 +111,19 @@
         group.position.set(x, 0, row.z);
         group.rotation.y = row.yaw ?? (row.dir === -1 ? Math.PI : 0);
         s.add(group);
+        // Include outboard scoreboards and stools. Bounds are registered
+        // once, after each table has its final position and rotation.
+        C.app.registerStation?.(group, rotated ? 3.6 : 3.1, rotated ? 2.05 : 2.6);
+        group.userData.setSeated = active => { group.userData.seated = active; };
         highlights.set(table.id, group.userData.highlight);
         // live-play rigs: roulette tables expose spinTo/setBoardStats/setBets
         // on their group userData for the in-place session (roulette-live.js)
         if (section.id === 'roulette') (C.floor.rouletteRigs ??= new Map()).set(table.id, group);
         if (section.id === 'blackjack') (C.floor.blackjackRigs ??= new Map()).set(table.id, group);
-        if (section.id === 'baccarat') C.floor.attachBaccaratShow?.(group);
+        if (section.id === 'baccarat') {
+          (C.floor.baccaratRigs ??= new Map()).set(table.id, group);
+          C.floor.attachBaccaratShow?.(group);
+        }
 
         // dedicated warm pool over every table (desktop; mobile uses the
         // shell's four wide washes instead — light count budget)
@@ -125,6 +133,15 @@
           sp.position.set(x, 4.2, tz + row.dir * 0.9);
           sp.target.position.set(x, 1.05, tz);
           sp.castShadow = false;
+          // Only the occupied table needs a live hand and prop shadow.
+          sp.shadow.mapSize.set(1024, 1024);
+          sp.shadow.bias = -0.00035;
+          sp.shadow.normalBias = 0.003;
+          lamps.push({ sp, group, distance: 0 });
+          group.userData.setSeated = active => {
+            group.userData.seated = active;
+            sp.castShadow = active;
+          };
           s.add(sp, sp.target);
         }
 
@@ -188,6 +205,27 @@
       (row.reserved || []).forEach((x) => buildReservedPad(s, A, x, row.z));
     }
 
+    // Keep the shader's light count constant as the camera travels.
+    // Fade the outer lamp before it leaves the nearest five. A seated
+    // table always owns a slot, including the overhead roulette camera.
+    if (lamps.length > 5) {
+      let lastX = Infinity, lastZ = Infinity;
+      C.app.onFrame(() => {
+        const { x, z } = C.app.camera.position;
+        if (Math.abs(x - lastX) + Math.abs(z - lastZ) < 0.08) return;
+        lastX = x; lastZ = z;
+        for (const lamp of lamps) {
+          const p = lamp.sp.target.position;
+          lamp.distance = lamp.group.userData.seated ? 0 : Math.hypot(x - p.x, z - p.z);
+        }
+        lamps.sort((a, b) => a.distance - b.distance);
+        const cutoff = lamps[5].distance;
+        lamps.forEach(({ sp, distance }, i) => {
+          sp.visible = i < 5;
+          sp.intensity = 1.5 * Math.min(1, Math.max(0, cutoff - distance));
+        });
+      });
+    }
     C.stage.setHighlight = (id) => {
       for (const [tid, fn] of highlights) fn(tid === id);
     };

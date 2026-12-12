@@ -208,3 +208,44 @@ test('walkTo crosses a rotated parent in world coordinates and returns to the or
     assert.equal(app.hookCount(), baseline, 'walk releases its driver and watch hook');
   }
 });
+
+test('distance drives the formal walk so the planted foot holds while the other swings through', async () => {
+  for (const ms of [2000, 3000]) {
+    const app = makeTickApp();
+    let dealer;
+    CTX_CASINO.character.attach(app, new CTX_THREE.Group(), { seed: 'dealer-reach' }, value => { dealer = value; });
+    mockNow = 0;
+    dealer.setIdle(app);
+    const travel = dealer.walkTo(app, [0, 0, 2.4], { ms });
+    const toe = side => dealer.group.getObjectByName('ball_' + side).getWorldPosition(new CTX_THREE.Vector3());
+    const plants = [];
+    for (let frame = 1; frame <= 100; frame++) {
+      mockNow = ms * frame / 100;
+      app.tick(ms / 100000);
+      if (frame >= 18 && frame <= 27) plants.push({ planted: toe('l'), swinging: toe('r') });
+    }
+    await travel;
+    for (const { planted } of plants) {
+      assert.ok(planted.distanceTo(plants[0].planted) < 0.006, 'planted ball of the foot slides during stance');
+      assert.ok(planted.y > 0 && planted.y < 0.024);
+    }
+    assert.ok(plants.at(-1).swinging.z - plants[0].swinging.z > 0.5, 'opposite leg advances through the step');
+    dealer.dispose();
+  }
+});
+
+test('the carrying arm stays above rail height throughout the marker walk', async () => {
+  const app = makeTickApp();
+  let dealer;
+  CTX_CASINO.character.attach(app, new CTX_THREE.Group(), { seed: 'audit-size-5' }, value => { dealer = value; });
+  mockNow = 0;
+  dealer.setIdle(app);
+  const travel = dealer.walkTo(app, [1.8, 0, 0], { ms: 1600, carry: 'L' });
+  for (let i = 1; i <= 100; i++) {
+    mockNow = i * 16;
+    app.tick(0.016);
+    assert.ok(dealer.handContactWorld('L').y > 0.985, 'the marker must not sink through the padded rail');
+  }
+  await travel;
+  dealer.dispose();
+});

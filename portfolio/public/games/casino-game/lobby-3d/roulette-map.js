@@ -67,8 +67,15 @@ export function betSpots(bets, G) {
 
   // inside bets — chips sit where a dealer would place them
   each(bets.straight, (k, amt) => push(...numCenter(k === '00' ? 0 : Number(k)), amt));
-  each(bets.split, (k, amt) => push(...centroid(parseNums(k)), amt));
-  each(bets.trio, (k, amt) => push(...centroid(parseNums(k)), amt));
+  // Zero spans three rows. Its shared border, not its centre, determines
+  // the correct split/trio intersection for 0–1, 0–3 and both trios.
+  const inside = (k, amt) => {
+    const nums = parseNums(k);
+    if (nums.includes(0)) push(gx, centroid(nums.filter(n => n !== 0))[1], amt);
+    else push(...centroid(nums), amt);
+  };
+  each(bets.split, inside);
+  each(bets.trio, inside);
   each(bets.corner, (k, amt) => push(...centroid(parseNums(k)), amt));
   each(bets.street, (k, amt) => {
     const col = Math.floor((parseNums(k)[0] - 1) / 3);
@@ -95,4 +102,68 @@ export function betSpots(bets, G) {
   });
 
   return spots;
+}
+
+// Racetrack taps open the grouped-bet picker. A single tap should never
+// silently commit a multi-chip neighbour or call bet.
+export function onRacetrack(x, z, G) {
+  const px = (x / G.FW + 0.5) * G.W, py = (z / G.FD + 0.5) * G.H;
+  const r = G.TRACK_H / 2;
+  const cx = Math.max(G.LX + r, Math.min(G.RX - r, px));
+  return Math.hypot(px - cx, py - G.TRACK_Y - r) <= r;
+}
+
+// Inverse of the felt print. A narrow border accepts split, corner, street
+// and six-line bets. Gaps outside the print must never place a wager.
+export function rouletteHit(x, z, G) {
+  if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
+  const px = (x / G.FW + 0.5) * G.W, py = (z / G.FD + 0.5) * G.H;
+  if (px < G.LX || px >= G.RX || py < G.GY) return null;
+  const left = G.LX + G.ZERO_W, right = G.RX - G.COL_W;
+  const col = (px - left) * 12 / (right - left), row = (py - G.GY) / G.ROW_H;
+  const make = (type, value, label) => ({ type, value: String(value), label: label || String(value) });
+  const cornerDistance = Math.min(py - G.GY, G.GY + 3 * G.ROW_H - py);
+  if (px < G.LX + 22 && (px - G.LX) / 22 + cornerDistance / 35 < 1) return null;
+  const edgeX = Math.round(col), edgeY = Math.round(row);
+  const vertical = Math.abs(col - edgeX) < 0.135 && edgeX >= 0 && edgeX < 12;
+  const horizontal = Math.abs(row - edgeY) < 0.125 && edgeY > 0 && edgeY <= 3;
+  if (row >= 3 && !(horizontal && (col >= 0 || vertical) && col < 12 && py < G.GY + 3 * G.ROW_H + G.ROW_GAP)) {
+    if (col < 0 || col >= 12) return null;
+    const dy = py - G.GY - 3 * G.ROW_H - G.ROW_GAP;
+    if (dy >= 0 && dy < G.DOZEN_H) {
+      const n = Math.floor(col / 4) + 1;
+      return make('dozen', n, 'Dozen ' + n);
+    }
+    const oy = dy - G.DOZEN_H - G.ROW_GAP;
+    if (oy < 0 || oy >= G.EVEN_H) return null;
+    const i = Math.floor(col / 2);
+    const key = ['low', 'even', 'red', 'black', 'odd', 'high'][i];
+    return make(key, key, ['1 – 18', 'Even', 'Red', 'Black', 'Odd', '19 – 36'][i]);
+  }
+  const r = Math.min(2, Math.floor(row)), c = Math.floor(col);
+  if (col >= 12) return make('column', 3 - r, 'Column ' + (3 - r));
+  if (col < 0 && !vertical) return make('straight', 0);
+  if (horizontal && edgeY === 3) {
+    if (vertical && edgeX === 0) return make('firstFour', 'firstFour', '0 – 3');
+    const start = 3 * (vertical ? edgeX - 1 : c) + 1;
+    const key = Array.from({ length: vertical ? 6 : 3 }, (_, i) => start + i).join('-');
+    return make(vertical ? 'line' : 'street', key);
+  }
+  if (vertical && !edgeX) {
+    if (horizontal) return make('trio', [0, 3 - edgeY, 4 - edgeY].join('-'));
+    return make('split', '0-' + (3 - r));
+  }
+  if (vertical && horizontal) {
+    const a = 3 * edgeX - edgeY;
+    return make('corner', [a, a + 1, a + 3, a + 4].join('-'));
+  }
+  if (horizontal) {
+    const a = c * 3 + 3 - edgeY;
+    return make('split', a + '-' + (a + 1));
+  }
+  if (vertical) {
+    const a = edgeX * 3 - r;
+    return make('split', a + '-' + (a + 3));
+  }
+  return make('straight', 3 * c + 3 - r);
 }

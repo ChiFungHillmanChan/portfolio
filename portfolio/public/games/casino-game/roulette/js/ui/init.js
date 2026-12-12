@@ -5,6 +5,7 @@
 /**
  * Initialize the roulette application
  */
+let panelsReady = false, waitingForPanels = false;
 async function init() {
     try {
         // Load HTML components
@@ -20,6 +21,8 @@ async function init() {
         // (mounted on document.body by roulette-wallet.js) until the player is
         // signed in and their chip balance is known. See the 'wallet:ready'
         // listener below for the auto-start that replaces the old setup form.
+        panelsReady = true;
+        if (waitingForPanels && window.rouletteWallet) startWalletGame();
         console.log('Roulette initialized successfully');
     } catch (error) {
         console.error('Failed to initialize roulette:', error);
@@ -32,6 +35,14 @@ async function init() {
 // (window.rouletteTable, set from ?stake= by roulette-wallet.js) — the
 // server caps (table-config.js) are authoritative; these are UX mirrors.
 document.addEventListener('wallet:ready', () => {
+    // Authentication can finish while the game and statistics panels are
+    // still loading. Rendering into a partial board loses the chip controls.
+    if (!panelsReady) { waitingForPanels = true; return; }
+    startWalletGame();
+});
+
+function startWalletGame() {
+    waitingForPanels = false;
     startGame({
         rouletteType: DEFAULT_CONFIG.rouletteType,
         initialStack: window.rouletteWallet.getBalance(),
@@ -40,7 +51,8 @@ document.addEventListener('wallet:ready', () => {
     });
     defaultChipToTableMin();
     showGameScreen();
-});
+    document.dispatchEvent(new CustomEvent('roulette:ready'));
+}
 
 // Default the chip rack to the table minimum ONCE per session: the smallest
 // affordable denomination that meets the tier min (largest affordable chip on

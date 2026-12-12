@@ -10,7 +10,18 @@
     bar.position.set(-11.9, 0, -9.65); scene.add(bar);
     const cashier = C.floor.buildCashierStation({ app });
     cashier.position.set(16.75, 0, 0); cashier.rotation.y = -Math.PI / 2; scene.add(cashier);
+    // Detach static lights from culled stations so waving the camera
+    // across the edge of a station never recompiles every lit shader.
+    for (const station of [bar, cashier]) {
+      for (const child of [...station.children]) {
+        if (!child.isLight) continue;
+        if (child.target) scene.attach(child.target);
+        scene.attach(child);
+      }
+      app.registerStation?.(station, 3.25, 1.9, 3.7);
+    }
     const bs = bar.userData.service, cs = cashier.userData.service;
+    app.serviceBusy = () => bs.busy || cs.busy;
     C.stage.barOrder = drink => bs.demo(drink);
     C.stage.cashierExchange = (kind, amount) => cs.demo(kind, amount);
     C.stage.barSay = text => {

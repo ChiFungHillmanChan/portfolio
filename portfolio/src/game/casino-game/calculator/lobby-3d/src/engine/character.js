@@ -283,12 +283,18 @@
       cuff.position.copy(position).addScaledVector(direction, -0.022);
       cuff.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction);
       cuff.castShadow = true;
-      group.add(cuff); hand.attach(cuff);
+      // A shirt cuff stays coaxial with the sleeve when the wrist bends.
+      // The mount follows the animated forearm length as well as its roll.
+      const mount = new THREE.Group();
+      mount.name = 'CuffMount' + side;
+      mount.position.copy(hand.position);
+      fore.add(mount);
+      group.add(cuff); mount.attach(cuff);
       const link = new THREE.Mesh(new THREE.SphereGeometry(0.006, 8, 6), gold);
       link.name = 'Cufflink' + side;
       link.scale.set(1, 0.5, 1);
       link.position.copy(position).addScaledVector(direction, -0.024).add(new THREE.Vector3(0, -0.036, 0));
-      group.add(link); hand.attach(link);
+      group.add(link); mount.attach(link);
     }
     // A welt pocket and small pin give the dark jacket readable tailoring
     // at the normal table camera distance.
@@ -457,6 +463,7 @@
     const _v4 = new THREE.Vector3();
     const _q1 = new THREE.Quaternion(), _q2 = new THREE.Quaternion();
     const _m1 = new THREE.Matrix4();
+    const _identityQ = new THREE.Quaternion();
     const armChains = {};
     group.updateMatrixWorld(true);   // bind-pose world matrices for the wrist capture below
     for (const side of ['L', 'R']) {
@@ -476,64 +483,71 @@
         .addScaledVector(bindFingers, -bindFingers.dot(_v2.set(0, -1, 0))).normalize();
       _m1.makeBasis(bindFingers, bindPalm, _v1.crossVectors(bindFingers, bindPalm));
       armChains[side] = {
-        upper, fore, hand, upperLen, foreLen,
+        upper, fore, hand, upperLen, foreLen, cuff: fore.getObjectByName('CuffMount' + side),
         upperRestQ: upper.quaternion.clone(), foreRestQ: fore.quaternion.clone(),
         restDirUpper: fore.position.clone().normalize(),   // child dir in upper's local space
         restDirFore: hand.position.clone().normalize(),
+        handRestInvQ: hand.quaternion.clone().invert(),
         handBindWorldQ: hand.getWorldQuaternion(new THREE.Quaternion()),
         handBindBasisInvQ: new THREE.Quaternion().setFromRotationMatrix(_m1).invert(),
+        gripOffset: new THREE.Vector3(),
+        // Small objects sit between the thumb and opposing fingertips,
+        // further from the wrist than a flat card under the palm.
+        pinch: Object.fromEntries(Object.entries({
+          chip: [0.082, 0.046, 0.015], ball: [0.065, 0.066, 0.022], rake: [0.042, 0.067, 0],
+          press: [0.133, 0.029, 0.022], pinch: [0.065, 0.044, 0.026], curl: [0, 0.013, 0],
+        }).map(([name, [reach, depth, inset]]) => [name,
+          bindFingers.clone().multiplyScalar(reach).addScaledVector(bindPalm, depth)
+            .add(_v1.set(0, 0, inset)).applyQuaternion(hand.getWorldQuaternion(_q1).invert()),
+        ])),
         contactLocal: bindFingers.clone().multiplyScalar(0.086)
-          .addScaledVector(bindPalm, 0.012)
+          .addScaledVector(bindPalm, 0.022)
           .applyQuaternion(hand.getWorldQuaternion(new THREE.Quaternion()).invert()),
       };
     }
-    // bind-pose spine rotation — the torso-lean layer restores this before
-    // adding its offset whenever no mixer action rewrote the spine this
-    // frame (idle not yet started), so the additive lean can't accumulate
-    const spineRestQ = bones.spine ? bones.spine.quaternion.clone() : null;
+    // Imported clips animate every finger, including a closed fist during
+    // idle. Build absolute joint orientations once, then blend between
+    // them independently for the hand drawing and the hand receiving.
+    const fingers = { L: [], R: [] };
+    const names = ['index', 'middle', 'ring', 'pinky', 'thumb'];
+    group.traverse(bone => {
+      const match = bone.isBone && bone.name.match(/^(index|middle|ring|pinky|thumb)_0([123])_([lr])$/);
+      if (!match || !bone.children[0]) return;
+      const side = match[3].toUpperCase(), digit = names.indexOf(match[1]), joint = Number(match[2]) - 1;
+      const invQ = bone.getWorldQuaternion(new THREE.Quaternion()).invert();
+      const dir = bone.children[0].getWorldPosition(new THREE.Vector3()).sub(bone.getWorldPosition(_v1));
+      const axis = dir.cross(_v1.set(0, -1, 0)).applyQuaternion(invQ).normalize();
+      const oppose = _v1.set(0, side === 'L' ? 1 : -1, 0).applyQuaternion(invQ);
+      const poses = {};
+      for (const [name, angles] of Object.entries(C.ik.grips)) {
+        const pose = bone.quaternion.clone();
+        if (digit === 4 && joint === 0) {
+          // Swing the thumb across the palm to meet the bent index.
+          const opposition = { ball: 0.50, chip: 0.34, rake: 0.46, service: 0.32, card: 0.47, open: 0.39,
+            pinch: 0.47, press: 0.38 };
+          pose.multiply(_q1.setFromAxisAngle(oppose, opposition[name] || 0.08));
+        }
+        poses[name] = pose.multiply(_q1.setFromAxisAngle(axis, angles[digit][joint])).normalize();
+      }
+      fingers[side].push({ bone, poses, current: poses.relaxed.clone() });
+    });
 
-    // ---- relaxed-hand layer ----
-    // The pack's clips leave the fingers in a clenched mocap fist (and some
-    // clips don't drive them at all, so additive math would accumulate).
-    // Every frame the finger bones are SET to a precomputed bind-pose ×
-    // fixed-relaxed-curl local quaternion — absolute, so it can never
-    // drift, and uniform across clips. Curl axis derived from the bind
-    // geometry itself: at T-pose the fingers point along the arm with palms
-    // down, so the curl axis is fingerDir × worldDown converted into each
-    // bone's local frame (handles left/right automatically via the cross
-    // product's sign).
-    const fingerCurl = [];
-    {
-      const CURL = { index: [0.12, 0.18, 0.10], middle: [0.14, 0.19, 0.12], ring: [0.16, 0.22, 0.14], pinky: [0.18, 0.24, 0.16], thumb: [0.14, 0.16, 0.10] };
-      const CARD = { index: [0.025, 0.055, 0.025], middle: [0.03, 0.06, 0.025], ring: [0.13, 0.22, 0.12], pinky: [0.17, 0.26, 0.15], thumb: [0.18, 0.13, 0.08] };
-      const SERVICE = { index: [0.24, 0.45, 0.25], middle: [0.30, 0.50, 0.28], ring: [0.34, 0.58, 0.30], pinky: [0.38, 0.62, 0.32], thumb: [0.40, 0.34, 0.16] };
-      const DOWN = new THREE.Vector3(0, -1, 0);
-      group.updateMatrixWorld(true);
-      group.traverse((b) => {
-        if (!b.isBone) return;
-        const m = b.name.match(/^(index|middle|ring|pinky|thumb)_(01|02|03)_[lr]$/);
-        if (!m || !b.children[0]) return;
-        const dirW = b.children[0].getWorldPosition(new THREE.Vector3())
-          .sub(b.getWorldPosition(new THREE.Vector3())).normalize();
-        const axisW = dirW.clone().cross(DOWN);
-        if (axisW.lengthSq() < 0.25) return;   // degenerate: finger ~vertical at bind
-        axisW.normalize();
-        const invQ = b.getWorldQuaternion(new THREE.Quaternion()).invert();
-        // rotation expressed in the bone's own frame, applied after its
-        // bind-local orientation: qL' = qLbind ⊗ (qWbind⁻¹ ΔW qWbind)
-        const axisL = axisW.applyQuaternion(invQ).normalize();
-        const joint = Number(m[2]) - 1;
-        const pose = angle => b.quaternion.clone().multiply(new THREE.Quaternion().setFromAxisAngle(axisL, angle));
-        fingerCurl.push({ bone: b, side: b.name.endsWith('_l') ? 'L' : 'R',
-          relaxed: pose(CURL[m[1]][joint]), card: pose(CARD[m[1]][joint]), service: pose(SERVICE[m[1]][joint]),
-          open: pose(m[1] === 'thumb' ? 0.10 : 0.025) });
-      });
-    }
-    function applyFingerCurl() {
-      for (const f of fingerCurl) {
-        const working = activePath?.hands.some(h => h.side === f.side);
-        const pose = working ? activePath.path.grip || 'open' : 'relaxed';
-        f.bone.quaternion.copy(f[pose] || f.relaxed);
+    function applyFingerCurl(dt) {
+      const ease = 1 - Math.exp(-Math.max(0, dt) * 32);
+      for (const side of ['L', 'R']) {
+        const hand = activePath?.hands.find(h => h.side === side);
+        const grip = hand && !hand.resting ? hand.grip : carrySide === side ? 'chip' : 'relaxed';
+        for (const { bone, poses, current } of fingers[side]) {
+          _q1.copy(poses.open).slerp(poses[grip] || poses.open, grip === 'relaxed' ? 1 : hand?.pressure ?? walkWeight);
+          const deal = hand?.chain.deal;
+          if (deal) _q1.copy(poses.open).slerp(poses.press, deal.press).slerp(poses.pinch, deal.pinch);
+          // A service prop may stay attached through several paths or be
+          // cancelled instantly. Its pressure curve already supplies the
+          // blend and must be exact at the attach and release boundaries.
+          if (deal || grip === 'service' || grip === 'relaxed' || hand?.pressure === 1) current.copy(_q1);
+          else current.slerp(_q1, ease);
+          bone.quaternion.copy(current);
+        }
       }
     }
 
@@ -546,11 +560,7 @@
       else bone.quaternion.slerp(_q2, weight);
     }
 
-    // Solve + apply one arm toward a world-space hand target. Pole = down-
-    // and-out from the shoulder in the character's own facing frame — the
-    // ±0.6/-1/0.15 values are the brief's starting point, verified in the
-    // browser (task-7-report.md) to keep the elbow bending naturally
-    // downward-out at every routed path with no torso clipping / turret-arm.
+    // Keep each elbow on its own side, bringing them in on two-hand work.
     function applyArmIK(side, targetW, weight) {
       const ch = armChains[side];
       if (!ch || weight <= 0) return;
@@ -564,7 +574,8 @@
       group.getWorldQuaternion(_q1);
       // This GLB's anatomical left is +X. Reversing the signs bends both
       // elbows inward through the ribcage when the hands reach forward.
-      _v2.set(side === 'L' ? 0.48 : -0.48, -1, -0.10).applyQuaternion(_q1);
+      const flare = 0.48 - 0.31 * (ch.twinned || 0);
+      _v2.set(side === 'L' ? flare : -flare, -1, -0.10).applyQuaternion(_q1);
       const r = C.ik.solveTwoBone({
         shoulder: s, target: [targetW.x, targetW.y, targetW.z],
         upperLen: ch.upperLen, foreLen: ch.foreLen, pole: [_v2.x, _v2.y, _v2.z],
@@ -601,6 +612,17 @@
       if (horizontal > 1e-4) {
         fingers.set(fingers.x / horizontal, 0, fingers.z / horizontal);
       }
+      if (ch.deal) {
+        const { pitch, weight } = ch.deal;
+        const ahead = _v2.set(0, -Math.sin(pitch), Math.cos(pitch)).applyQuaternion(group.getWorldQuaternion(_q1));
+        fingers.lerp(ahead, weight).normalize();
+      } else if (ch.twinned) {
+        // As the hands meet at the middle of a packet, straighten both
+        // wrists toward the players. Following the converging forearms
+        // here would cross the fingers through each other.
+        const ahead = _v2.set(side === 'L' ? 0.04 : -0.04, 0, 1).applyQuaternion(group.getWorldQuaternion(_q1));
+        fingers.lerp(ahead, ch.twinned).normalize();
+      }
       const palm = _v1.set(0, -1, 0);
       if (Math.abs(fingers.dot(palm)) > 0.96) {
         // forearm near-vertical: "down" is degenerate — face the palm the
@@ -609,10 +631,20 @@
         palm.set(0, 0, 1).applyQuaternion(_q1);
       }
       palm.addScaledVector(fingers, -fingers.dot(palm)).normalize();
+      if (ch.deal) palm.applyAxisAngle(fingers, ch.deal.roll);
       _m1.makeBasis(fingers, palm, _v2.crossVectors(fingers, palm));
       const targetWorldQ = _q1.setFromRotationMatrix(_m1)
         .multiply(ch.handBindBasisInvQ).multiply(ch.handBindWorldQ);
       const localQ = ch.fore.getWorldQuaternion(_q2).invert().multiply(targetWorldQ);
+      // Pronation happens in the forearm. Separate axial twist from
+      // wrist flexion so the skin and cuff follow the turning radius.
+      const delta = _q1.copy(localQ).multiply(ch.handRestInvQ);
+      const axis = ch.restDirFore;
+      const projection = delta.x * axis.x + delta.y * axis.y + delta.z * axis.z;
+      const twist = delta.set(axis.x * projection, axis.y * projection, axis.z * projection, delta.w).normalize();
+      if (weight < 1) twist.slerp(_identityQ, 1 - weight);
+      ch.fore.quaternion.multiply(twist);
+      localQ.premultiply(twist.invert());
       if (weight >= 1) ch.hand.quaternion.copy(localQ);
       else ch.hand.quaternion.slerp(localQ, weight);
     }
@@ -621,7 +653,7 @@
       const ch = armChains[side];
       if (!ch) return null;
       ch.hand.updateWorldMatrix(true, false);
-      return ch.hand.localToWorld(ch.contactLocal.clone());
+      return ch.hand.localToWorld(ch.contactLocal.clone().add(ch.gripOffset));
     }
 
     function applyPalmIK(side, contact, weight) {
@@ -629,34 +661,41 @@
       const wristTarget = contact.clone();
       // Invert the grip transform instead of placing the wrist at the
       // card. Re-solving also updates the forearm-dependent hand yaw.
-      for (let i = 0; i < 3; i++) {
+      const passes = ch.gripOffset.lengthSq() ? 6 : 3;
+      for (let i = 0; i < passes; i++) {
         applyArmIK(side, clampToReach(side, wristTarget, 0.985), weight);
         applyHandOrient(side, weight);
         const delta = contact.clone().sub(handContactWorld(side));
-        wristTarget.copy(ch.hand.getWorldPosition(new THREE.Vector3())).add(delta);
+        if (delta.lengthSq() < 1e-8) break;
+        // Long fingertip offsets can oscillate about a tucked wrist.
+        // Damp corrections after the first estimate to converge cleanly.
+        const next = ch.hand.getWorldPosition(_v1).add(delta);
+        wristTarget.lerp(next, i && passes > 3 ? 0.67 : 1);
       }
     }
 
     function applyNeutralArms() {
-      if (!idleAction || mocapArmsToken !== null || walking) return;
+      if (!idleAction || mocapArmsToken !== null || (walkWeight === 1 && !carrySide)) return;
+      // Relax the wrists inward. Slightly stagger the two hands and let
+      // the resting forearms breathe with the torso instead of pinning
+      // them to a symmetrical pair of world points.
       for (const side of ['L', 'R']) {
-        const target = group.localToWorld(new THREE.Vector3(side === 'L' ? 0.21 : -0.21, 1.075, 0.245));
+        if (walkWeight === 1 && carrySide !== side) continue;
+        const sign = side === 'L' ? 1 : -1;
+        const sway = Math.sin(mixer.time * 1.65 + built.hash % 17 + sign * 0.35);
+        const target = group.localToWorld(new THREE.Vector3(
+          sign * (0.18 + sway * 0.007), 1.055 + 0.006 * (sway + sign), 0.225 - 0.02 * sign + 0.008 * sway));
+        const ch = armChains[side];
+        if (carrySide === side) target.y += 0.10 * walkWeight;
+        const moving = walkWeight > 0 && carrySide !== side ? [ch.upper, ch.fore, ch.hand].map(b => [b, b.quaternion.clone()]) : null;
         applyArmIK(side, target, 1);
         applyHandOrient(side, 1);
+        if (moving) for (const [b, q] of moving) b.quaternion.slerp(q, walkWeight);
       }
     }
 
-    // ---- IK path runner (single-hand for Task 7; Task 8 extends to
-    // two-hand cycles — the per-hand data model already supports it) ----
-    // rotQ: the character root group's WORLD quaternion, resolved ONCE per
-    // playPath() call (see the call site below) and threaded through here —
-    // never re-queried per waypoint. wp.offset is authored in the dealer's
-    // own facing frame (hand-paths.js — e.g. washCards' counter-phase
-    // circles), so it must be rotated into world space before being added.
-    // wp.pos and refs[wp.ref] are already world-space (resolved by the
-    // caller — table setup code converts local table coords via
-    // toW()/group.localToWorld() before ever reaching playPath's refs), so
-    // they must NOT be rotated again — only the offset rotates.
+    // Refs and absolute positions are already world-space. Only offsets
+    // authored in the dealer's local frame rotate with the station.
     function resolveWaypointPos(wp, refs, side, rotQ) {
       if (wp.rest) {
         return group.localToWorld(new THREE.Vector3(side === 'L' ? 0.21 : -0.21, 1.075, 0.245));
@@ -682,16 +721,7 @@
       return posV.fromArray(C.ik.clampTableReach(_v3.toArray(), posV.toArray(), maxD));
     }
 
-    // Table setups sometimes omit a ref that was already supplied by an
-    // immediately-preceding call on the same arm (e.g. roulette-table.js
-    // fires spinReach with a `rim` ref, then spinFollow with `{}` — that call
-    // site is unchanged from the OLD procedural rig, whose spinFollow clip
-    // needs no aim ref at all). `lastRefs` is a per-dealer cache of the last
-    // WORLD position seen for each ref key; playPath resolves against
-    // `{...lastRefs, ...callRefs}` (explicit refs from THIS call always win)
-    // so a hand-path can still resolve without touching the frozen table
-    // files. A ref that has NEVER been supplied (by this or any prior call)
-    // still hits the missing-ref guard below.
+    // A follow-through may reuse an earlier ref on this dealer.
     const lastRefs = {};
     const warnedMissingRefs = new Set();
 
@@ -700,16 +730,11 @@
                               //   resolved, released, resolveOnce, finish } | null
     let appliedPathLean = { yaw: 0, fwd: 0, side: 0 };
 
-    function playPath(name, { refs: callRefs = {}, ms, on = {} } = {}) {
+    function playPath(name, { refs: callRefs = {}, ms, on = {}, onProgress } = {}) {
       const path = C.handPaths.PATHS[name];
       if (!path) return Promise.resolve();
       const refs = Object.assign({}, lastRefs, callRefs);
-      // Missing-ref guard (Task 8 originally; pulled forward since this task
-      // owns playPath): resolve every waypoint's ref BEFORE touching
-      // tokens.arms — a call that can't resolve must not cancel whatever arm
-      // action is already running, and must never hand a NaN target to the IK
-      // solver. Warn once per path name (not per call) so a repeatedly-wrong
-      // caller can't spam the console.
+      // Validate before superseding an action or feeding targets to IK.
       for (const wps of Object.values(path.hands)) {
         for (const w of wps) {
           if (w.ref && !refs[w.ref]) {
@@ -747,10 +772,11 @@
       const hands = Object.entries(handsDef).map(([side, wps]) => ({
         side,
         chain: armChains[side],
-        // Baccarat service actions continue from the actual preceding
-        // pose, before the next frame's neutral layer rewrites the arms.
-        start: path.continuous ? (path.anchor === 'palm' ? handContactWorld(side)
-          : armChains[side]?.hand.getWorldPosition(new THREE.Vector3())) : null,
+        // The wheel-driving palm stays open while the other holds the ball.
+        grip: path.grip === 'ball' && !wps.some(w => w.event === 'grab') ? 'open' : path.grip || 'open',
+        // Continue from the last displayed pose, including held contacts.
+        start: path.anchor === 'palm' ? handContactWorld(side)
+          : armChains[side]?.hand.getWorldPosition(new THREE.Vector3()),
         wps: wps.map((w) => ({
           at: w.at, ease: C.tween.easings[w.ease || 'inOutCubic'],
           arc: w.arc || 0, event: w.event || null, fired: false,
@@ -760,42 +786,22 @@
       })).filter((h) => h.chain);
       if (!hands.length) return Promise.resolve();
       const release = acquireDrive();   // keep driveFrame ticking even without setIdle()
-      // Some paths deliberately END extended (no final `rest` waypoint) so a
-      // FOLLOW-ON path can pick up from there — e.g. spinReach ends "hand on
-      // the rim" by design (hand-paths.js: "hold there (spinFollow completes
-      // it)"), never returning to neutral itself. The non-cycle ramp-OUT
-      // below exists to blend an arm smoothly back toward mocap as it
-      // reaches a rest pose; applying it to a hold-style path would decay
-      // the IK weight to ~0 at the exact moment it "completes", sagging the
-      // hand off the target right when the next path needs to continue from
-      // it (confirmed in the browser — see task-7-report.md). Ramp-out only
-      // applies when the path both isn't a cycle AND actually ends at rest.
+      // Keep extended hands on the target while the next action starts.
       const holdAtEnd = !path.cycle && !Object.values(path.hands).every((wps) => wps[wps.length - 1].rest);
       return new Promise((resolve) => {
-        // Finding 1 (task-7 review): a second playPath while one is still
-        // running — or parked in a holdAtEnd 'holding' state, see Finding 3
-        // below — must not silently clobber `activePath`. Doing so skips the
-        // outgoing entry's own finish() entirely: its promise never
-        // resolves (caller hangs forever) AND its acquireDrive() release is
-        // never called (the drive hook leaks). This fires constantly in
-        // production (e.g. blackjack deals cards every ~420ms while a
-        // dealCard IK path takes 520ms). Fix: finish() the outgoing entry
-        // SYNCHRONOUSLY, right here, before installing the new one.
-        // This is a DIFFERENT trigger than the per-frame token/roomGen check
-        // in applyArmPath below — that check is UNCHANGED and remains the
-        // mechanism for armsRest / a mocap one-shot / a roomGen change
-        // finishing a path that isn't being directly superseded by another
-        // playPath() call.
+        // Release the outgoing drive after acquiring its replacement so
+        // a chained gesture neither leaks nor loses the frame hook.
         if (activePath) activePath.finish();
         const entry = {
-          token, gen, path, hands, on, dur, holdAtEnd, t0: performance.now(),
-          startLean: { ...appliedPathLean },
+          token, gen, path, hands, on, dur, onProgress, holdAtEnd, t0: performance.now(),
+          pitchVelocity: callRefs.pitchVelocity,
+          leanKeys: makeLeanKeys(hands),
+          freeArm: hands.length === 1 && idleAction ? {
+            side: hands[0].side === 'L' ? 'R' : 'L',
+            from: handContactWorld(hands[0].side === 'L' ? 'R' : 'L'),
+          } : null,
           holding: false, resolved: false, released: false,
-          // Resolves the caller's promise exactly once. Split out from
-          // finish() so a holdAtEnd entry can resolve its await at logical
-          // completion (Finding 3) while staying `activePath` — finish()
-          // itself (which also releases the drive + nulls activePath) only
-          // runs later, when something actually ends the hold.
+          // A held pose resolves now and releases its drive later.
           resolveOnce() {
             if (entry.resolved) return;
             entry.resolved = true;
@@ -811,21 +817,97 @@
       });
     }
 
-    // Advances the current IK path (if any) one frame. Called from
-    // driveFrame, AFTER mixer.update() — see driveFrame's ordering comment.
-    // Dropping `activePath` (natural completion OR a token/room-gen bump
-    // from armsRest / a competing playPath / a mocap one-shot) is the entire
-    // "release": the `w` ramp handles blend-in and non-cycle blend-out, and
-    // once this stops running, mixer.update() simply keeps overwriting the
-    // arm bones every frame — there is no separate rampOut step (see
-    // task-7-report.md for why the brief's rampOut sketch was dropped).
-    function applyArmPath() {
+    // The trunk carries more inertia than the fingers. Build a separate
+    // smooth curve between contact poses, ignoring the little hand arcs
+    // that would otherwise pitch the entire torso back and forth.
+    function makeLeanKeys(hands) {
+      const keys = [{ at: 0, ...appliedPathLean }];
+      const times = [...new Set(hands.flatMap(h => h.wps.map(w => w.at)))].sort((a, b) => a - b);
+      for (const at of times) {
+        if (at === 1 && hands.every(h => h.wps[h.wps.length - 1].rest)) {
+          keys.push({ at, yaw: 0, fwd: 0, side: 0 });
+          break;
+        }
+        const local = new THREE.Vector3();
+        for (const h of hands) {
+          const i = h.wps.findIndex(wp => wp.at >= at);
+          const wp = h.wps[i], prev = h.wps[i - 1];
+          const start = prev?.at || 0;
+          local.add(_v1.copy(prev?.pos || h.start).lerp(wp.pos, (at - start) / (wp.at - start)));
+        }
+        group.worldToLocal(local.divideScalar(hands.length));
+        // Idle mocap puts the right shoulder 11 cm behind its partner.
+        // Square the shoulder girdle as the dealer bends over the layout.
+        const low = C.ik.smooth((1.11 - local.y) / 0.24);
+        const reach = C.ik.smooth((local.z - 0.20) / 0.30);
+        const square = idleAction ? low * reach : 0;
+        keys.push({
+          at,
+          yaw: 0.29 * square + Math.max(-0.20, Math.min(0.20, Math.atan2(local.x, Math.abs(local.z) + 0.10) * 0.26)),
+          fwd: Math.max(0, Math.min(0.34, (local.z - 0.10) * 0.90)) + 0.19 * square,
+          side: Math.max(-0.14, Math.min(0.14, local.x * 0.32)),
+        });
+      }
+      return keys;
+    }
+
+    function leanAt(keys, t) {
+      const i = Math.max(1, keys.findIndex(k => k.at >= t));
+      const a = keys[i - 1], b = keys[i];
+      const u = C.ik.smooth((t - a.at) / (b.at - a.at));
+      const lerp = k => a[k] + (b[k] - a[k]) * u;
+      return { yaw: lerp('yaw'), fwd: lerp('fwd'), side: lerp('side') };
+    }
+
+    // Distribute a reach between lower back, thorax and collarbones.
+    // Move the shoulders before the IK pass so palm contact remains exact.
+    function applyLean({ yaw, fwd, side }) {
+      // Rotate the base of the spine around the hip joint as well as
+      // flexing the vertebrae. Hips and feet remain in the mocap stance.
+      bones.spine.position.applyQuaternion(_q1.setFromAxisAngle(_v1.set(1, 0, 0), fwd));
+      bones.spine.rotation.x += fwd * 0.85;
+      bones.spine.rotation.y += yaw * 0.46;
+      bones.spine.rotation.z -= side * 0.75;
+      bones.chest.rotation.x += fwd * 0.15;
+      bones.chest.rotation.y += yaw * 0.54;
+      bones.chest.rotation.z -= side * 0.25;
+      for (const key of ['L', 'R']) {
+        const sign = key === 'L' ? 1 : -1;
+        // Bring the reaching shoulder over the felt, letting the other
+        // shoulder follow the torso instead of translating the feet.
+        const reach = Math.max(0, fwd + side * sign);
+        const shoulder = bones['shoulder' + key];
+        shoulder.position.z += reach * 0.050;
+        shoulder.position.y -= reach * 0.032;
+      }
+    }
+
+    let recovery = null;
+    function beginRecovery() {
+      if (!idleHook || !activePath || walking) return;
+      const arms = activePath.hands.flatMap(({ chain }) => [chain.upper, chain.fore, chain.hand]);
+      recovery = { t0: performance.now(), lean: appliedPathLean,
+        arms: arms.map(bone => ({ bone, from: bone.quaternion.clone() })) };
+    }
+
+    function applyArmPath(dt) {
       const ap = activePath;
-      if (!ap) { appliedPathLean = { yaw: 0, fwd: 0, side: 0 }; return; }
-      if (tokens.arms !== ap.token || app.roomGen !== ap.gen) { ap.finish(); return; }
+      if (ap && (tokens.arms !== ap.token || app.roomGen !== ap.gen)) ap.finish();
+      if (!activePath) {
+        applyFingerCurl(dt);
+        appliedPathLean = { yaw: 0, fwd: 0, side: 0 };
+        if (!recovery) return;
+        const t = C.ik.smooth((performance.now() - recovery.t0) / 285);
+        for (const key of ['yaw', 'fwd', 'side']) appliedPathLean[key] = recovery.lean[key] * (1 - t);
+        applyLean(appliedPathLean);
+        for (const { bone, from } of recovery.arms) bone.quaternion.slerp(from, 1 - t);
+        if (t >= 1) recovery = null;
+        return;
+      }
+      recovery = null;
       const now = performance.now();
       const t = Math.min(1, (now - ap.t0) / ap.dur);
-      const w = ap.path.continuous ? 1 : Math.min(1, (now - ap.t0) / RAMP)
+      const w = ap.path.continuous || idleAction ? 1 : Math.min(1, (now - ap.t0) / RAMP)
         * (ap.path.cycle || ap.holdAtEnd ? 1 : Math.min(1, ((1 - t) * ap.dur) / RAMP + 0.001));
       // pass 1: resolve each hand's current path position. Split from the
       // IK pass because the torso lean below moves the SHOULDERS — it must
@@ -836,7 +918,7 @@
         // The neutral pose was solved immediately before this layer. Use
         // its true palm contact as a rest endpoint, rather than treating a
         // wrist target as a palm target (which adds an 8cm terminal snap).
-        if (ap.path.continuous) {
+        if (ap.path.continuous || idleAction) {
           const neutral = ap.path.anchor === 'palm' ? handContactWorld(h.side)
             : h.chain.hand.getWorldPosition(new THREE.Vector3());
           for (const wp of h.wps) if (wp.rest) wp.pos.copy(neutral);
@@ -851,65 +933,55 @@
         }
         const span = Math.max(1e-4, cur.at - prevAt);
         const st = Math.min(1, (t - prevAt) / span);
-        const e = cur.ease(st);
+        const e = ap.path.deal ? C.ik.smooth(st) : cur.ease(st);
         const pos = _v1.copy(prevPos).lerp(cur.pos, e);
         pos.y += cur.arc * 4 * st * (1 - st);
+        if (ap.path.deal && h.side === 'L') pos.y -= C.handPaths.drawDrop(t);
+        if (ap.pitchVelocity && h.side === 'R') pos.addScaledVector(ap.pitchVelocity, C.handPaths.flick(t));
         if (!h._pathPos) h._pathPos = new THREE.Vector3();
         h._pathPos.copy(pos);
+        h.pressure = C.ik.gripWeight(h.wps, t, ap.dur);
+        h.resting = t === 1 && cur.rest;
       }
-      // Additive torso lean toward the working hand's current target —
-      // post-mixer like every other layer, ramped by the same IK weight so
-      // it fades in/out with the arm. Small on purpose: it sells the pitch
-      // without moving the hips or fighting the idle sway.
-      if (ap.hands.length && bones.spine) {
-        // no running idle action -> nothing rewrote the spine this frame, so
-        // restore rest first or the += below compounds frame over frame
-        if (spineRestQ && (!idleAction || !idleAction.isRunning())) bones.spine.quaternion.copy(spineRestQ);
-        _v2.copy(ap.hands[0]._pathPos);
-        if (ap.path.continuous && ap.hands.length > 1) {
-          for (let i = 1; i < ap.hands.length; i++) _v2.add(ap.hands[i]._pathPos);
-          _v2.divideScalar(ap.hands.length);
-        }
-        const local = group.worldToLocal(_v2);
-        const yaw = Math.max(-0.16, Math.min(0.16, Math.atan2(local.x, Math.abs(local.z) + 1e-3) * 0.22));
-        const fwd = Math.max(0, Math.min(0.32, (local.z - 0.10) * 0.9));
-        const sideLean = Math.max(-0.13, Math.min(0.13, local.x * 0.32));
-        // Returning baccarat hands end in the same neutral torso pose as
-        // the next action. Other games keep their established lean profile.
-        const returning = ap.path.continuous && ap.hands.every(h => h.wps[h.wps.length - 1].rest);
-        const leanWeight = w * (returning ? Math.min(1, (1 - t) * 3) : 1);
-        const blend = ap.path.continuous ? Math.min(1, (now - ap.t0) / 200) : 1;
-        const lerpLean = (key, value) => ap.startLean[key] + (value * leanWeight - ap.startLean[key]) * blend;
-        appliedPathLean = { yaw: lerpLean('yaw', yaw), fwd: lerpLean('fwd', fwd), side: lerpLean('side', sideLean) };
-        bones.spine.rotation.y += appliedPathLean.yaw;
-        bones.spine.rotation.x += appliedPathLean.fwd;
-        bones.spine.rotation.z -= appliedPathLean.side;
-        bones.spine.updateWorldMatrix(true, false);
+      let freeTarget;
+      if (ap.freeArm) {
+        const { side, from } = ap.freeArm;
+        const neutral = handContactWorld(side);
+        freeTarget = from.clone().lerp(neutral, C.ik.smooth((now - ap.t0) / 310));
       }
+      appliedPathLean = leanAt(ap.leanKeys, t);
+      applyLean(appliedPathLean);
+      if (ap.freeArm) applyPalmIK(ap.freeArm.side, freeTarget, 1);
       // pass 2: IK solve + events against the leaned torso
+      const proximity = ap.hands.length === 2 && ap.path.grip === 'card'
+        ? C.ik.smooth((0.29 - ap.hands[0]._pathPos.distanceTo(ap.hands[1]._pathPos)) / 0.15) : 0;
       for (const h of ap.hands) {
+        // Raise the wrist as the fingertips curl around a small object.
+        // Keep the object contact itself on the authored trajectory.
+        const offset = h.chain.pinch[h.grip];
+        if (ap.path.deal) {
+          const deal = h.chain.deal = C.handPaths.cardPose(h.side, t);
+          h.chain.gripOffset.copy(h.chain.pinch.press).multiplyScalar(deal.press)
+            .lerp(h.chain.pinch.pinch, deal.pinch);
+          // The fingertip sweeps an arc as the two distal joints close.
+          // Raise the wrist by the sag of that arc to keep the pad on top.
+          h.chain.gripOffset.addScaledVector(h.chain.pinch.curl, 4 * deal.press * deal.pinch * (1 - deal.pinch));
+        } else if (ap.path.packet) {
+          const pose = C.handPaths.packetPose(h.side, t, h.pressure, ap.path === C.handPaths.PATHS.rifflePacket);
+          h.chain.deal = pose;
+          h.chain.gripOffset.copy(h.chain.pinch.pinch).multiplyScalar(pose.pinch);
+        } else if (offset) h.chain.gripOffset.copy(offset).multiplyScalar(h.pressure);
+        h.chain.twinned = proximity;
         if (ap.path.anchor === 'palm') applyPalmIK(h.side, h._pathPos, w);
         else {
           applyArmIK(h.side, clampToReach(h.side, h._pathPos.clone()), w);
           applyHandOrient(h.side, w);
         }
-        // Finding 2 (task-7 review): firing used to be tied to the CURRENT
-        // segment's eased tail (`cur.event && st>=0.995`) — for a fast
-        // segment (e.g. tapRack's first waypoint) that's a sub-millisecond
-        // window; one jank frame skips it permanently, and Task 9 builds
-        // card-release/wheel-kick timing on these events. Fix: decoupled,
-        // catch-up semantics. Every frame, walk ALL of this hand's
-        // waypoints in array order and fire every not-yet-fired event
-        // waypoint whose `wp.at <= t` — so a big dt that jumps straight past
-        // several waypoints in one tick still fires each of their events,
-        // in waypoint order, using the hand bone's CURRENT world position
-        // (wherever this frame's IK actually placed it — not the waypoint's
-        // own historical target; there's no going back in time for that).
-        // A path that gets superseded/cancelled — via the token/roomGen
-        // check above or via playPath's supersession pre-emption — simply
-        // stops ticking this loop from that point on: its remaining unfired
-        // events stay unfired, by design. Task 9's callers own their
-        // fallbacks for that case.
+      }
+      applyFingerCurl(dt);
+      // Solve both hands before notifying listeners. A skipped frame can
+      // cross multiple events, including a two-hand transfer.
+      for (const h of ap.hands) {
         for (const wp of h.wps) {
           if (wp.event && !wp.fired && wp.at <= t) {
             wp.fired = true;
@@ -918,27 +990,10 @@
           }
         }
       }
+      if (!ap.holding && activePath === ap) ap.onProgress?.(t);
       if (t >= 1) {
         if (ap.holdAtEnd) {
-          // Finding 3 (task-7 review): a real hold. At t>=1, ap.finish()
-          // used to run unconditionally — nulling activePath so the very
-          // next mixer.update() would sag the arm back toward the mocap
-          // pose; a caller only ever *saw* a hold because it happened to
-          // chain a follow-on path in the await microtask (e.g. spinReach ->
-          // spinFollow). Fix: resolve the caller's await now (the contract
-          // is "logically complete", callers must not hang) but keep this
-          // entry installed as `activePath`, in a 'holding' state — the
-          // per-hand loop above keeps running every frame at full weight
-          // (the `w` ternary already treats holdAtEnd like a cycle), always
-          // re-resolving to the SAME final waypoint (t stays clamped to 1,
-          // so `cur`/`pos` are constant), so the arm keeps being aimed at
-          // the resolved target instead of sagging. Ends the same way any
-          // other active path ends: the token/roomGen check at the top of
-          // this function (armsRest / a mocap one-shot / a roomGen change)
-          // or playPath's supersession pre-emption — both funnel through
-          // finish(), which is idempotent (resolveOnce + a `released` guard)
-          // so there is no double-resolve/double-release no matter which
-          // fires first or how many times this branch re-runs.
+          // A held pose keeps solving against the moving torso.
           if (!ap.holding) { ap.holding = true; ap.resolveOnce(); }
         } else {
           ap.finish();
@@ -946,66 +1001,55 @@
       }
     }
 
-    // ---- Task 10: distance LOD (mixer throttle + shadow band) ----
-    // lodAcc: dt accumulated while the mixer is being throttled — flushed
-    // into the next mixer.update() call (whether that's another throttled
-    // tick or a full-rate one) so animation TIME never skips or duplicates,
-    // only the number of mixer.update() calls drops. wasFar: last known
-    // distance band, so the castShadow traverse below only runs on the
-    // frame the band actually changes, never every frame.
+    // Mix visible background idles less often. A stable phase spreads
+    // dealers across frames, and the accumulator preserves the idle clock.
+    const idlePhase = (built.hash % 997) / 997;
     let lodAcc = 0, wasFar = false;
 
-    // Every per-frame "extra" layer (look-at, head gestures, IK arm paths) is
-    // additive on TOP of whatever mixer.update() just wrote to the bones —
-    // it must run in the SAME tick, right after mixer.update(), every single
-    // frame, because AnimationMixer overwrites the bone transforms it drives
-    // on every update() call (so anything applied on an earlier tick, or
-    // before update(), gets silently stomped the very next frame). This is
-    // the one function that is allowed to call mixer.update() — setIdle's own
-    // hook and the temporary driver below both funnel through it so the
-    // mixer is never advanced twice in the same frame.
-    //
-    // Task 10 LOD: a dealer whose root is beyond 10m from app.camera.position
-    // AND is doing nothing but idle mocap has its mixer.update() batched down
-    // to ~15Hz instead of every frame — dt accumulates in lodAcc and is
-    // flushed as one lump update once it crosses 1/15s (still exactly one
-    // mixer.update() call this function, same as before this task — just not
-    // every call advances the mixer). The instant ANY transient action goes
-    // active, this falls back to full-rate unconditionally (checked fresh
-    // every frame, so a path starting/ending while far immediately reflects in
-    // the very next tick) — chopping a dealing arm, a nod/shake, or a wave
-    // down to 15Hz reads as visibly broken, per task-10-brief.md's caveat.
-    // "Purely idle" = tempDriveRefs === 0: every one-shot that needs full-rate
-    // mixer updates (an IK arm path, a procedural head gesture, OR a mocap
-    // one-shot like wave/welcomeSweep) holds an acquireDrive() ref for its
-    // whole duration, so that single count is the complete test. Checking
-    // activePath/headGesture alone would MISS mocap one-shots (they set
-    // neither) and drop a far wave to 15Hz. Any leftover lodAcc is folded into
-    // that frame's dt so no animation time is lost on the throttled ->
-    // full-rate transition. castShadow toggling is independent of the throttle
-    // (a far dealer's shadow is imperceptible whether or not it happens to be
-    // mid-gesture that frame) and only costs a traverse on the actual
-    // band-change frame.
-    function driveFrame(dt) {
-      group.getWorldPosition(_v1);   // root position only — never bone-animated, safe pre-mixer
-      const far = !!(app.camera && _v1.distanceTo(app.camera.position) > 10);
-      if (far && tempDriveRefs === 0) {
-        lodAcc += dt;
-        if (lodAcc >= 1 / 15) { mixer.update(lodAcc); lodAcc = 0; }
-      } else {
-        mixer.update(lodAcc > 0 ? dt + lodAcc : dt);
-        lodAcc = 0;
-      }
+    // A constant track (or a throttled mixer) may skip a property write.
+    // Restore the unmodified pose first, so additive head and shoulder
+    // motion can never accumulate from the preceding frame.
+    const layers = [bones.spine, bones.chest, bones.neck, bones.head,
+      bones.shoulderL, bones.shoulderR].map(bone => ({
+      bone, rotation: bone.quaternion.clone(), position: bone.position.clone(),
+    }));
+    function driveFrame(dt, force = false) {
+      const idle = !force && !tempDriveRefs && !recovery;
+      lodAcc += dt;
+      if (idle && !C.rig.isVisible(group)) return;
+      const distance = app.camera ? group.getWorldPosition(_v1).distanceTo(app.camera.position) : 0;
+      const far = distance > 10;
       if (far !== wasFar) {
         wasFar = far;
         group.traverse((o) => { if (o.isMesh || o.isSkinnedMesh) o.castShadow = !far; });
       }
+      if (idle && distance > 4.5) {
+        const rate = far ? (app.IS_MOBILE ? 8 : 10) : (app.IS_MOBILE ? 15 : 20);
+        const slot = mixer.time * rate + idlePhase;
+        if (Math.floor(slot + lodAcc * rate) === Math.floor(slot)) return;
+      }
+      dt = lodAcc;
+      lodAcc = 0;
+      for (const { bone, rotation, position } of layers) {
+        bone.quaternion.copy(rotation); bone.position.copy(position);
+      }
+      advanceWalk?.();
+      mixer.update(dt);
+      for (const { bone, rotation, position } of layers) {
+        rotation.copy(bone.quaternion); position.copy(bone.position);
+      }
       for (const { bone, scale } of proportionScales) bone.scale.copy(scale);
-      applyLook();          // look-at layer, below
-      applyHeadGesture();    // procedural nod/headShake layer, below
-      applyNeutralArms();    // service posture; working arms layer over it
-      applyArmPath();        // IK arm layer, above — also must run post-mixer
-      applyFingerCurl();     // relaxed-hand layer, above — absolute SET, post-mixer
+      for (const side of ['L', 'R']) {
+        const chain = armChains[side];
+        chain.cuff.position.copy(chain.hand.position);
+        chain.gripOffset.set(0, 0, 0);
+        chain.twinned = 0;
+        chain.deal = null;
+      }
+      applyNeutralArms();
+      applyArmPath(dt);
+      applyLook(dt);
+      applyHeadGesture();
     }
 
     function setIdle() {
@@ -1013,6 +1057,8 @@
       const gen = app.roomGen;
       idleAction = mixer.clipAction(findClip(IDLE_CLIP));
       idleAction.play();
+      idleAction.time = (built.hash % 100) * findClip(IDLE_CLIP).duration / 100;
+      driveFrame(0, true);
       const hook = (dt) => {
         if (app.roomGen !== gen) { idleAction?.stop(); return app.offFrame(hook); }
         driveFrame(dt);
@@ -1025,17 +1071,26 @@
 
     // ---- head look-at (same clamping/feel as rig.js) ----
     const look = { yaw: 0, pitch: 0, tYaw: 0, tPitch: 0 };
-    function applyLook() {
-      look.yaw += (look.tYaw - look.yaw) * 0.12;
-      look.pitch += (look.tPitch - look.pitch) * 0.12;
-      if (bones.neck) {
-        bones.neck.rotation.y += look.yaw * 0.4;
-        bones.neck.rotation.x += look.pitch * 0.4;
+    function applyLook(dt) {
+      let yaw = look.tYaw, pitch = look.tPitch;
+      if (activePath && !walking) {
+        // Follow the live point of contact while working. At a two-handed
+        // transfer, look between the hands. The back has already pitched
+        // toward the table, so subtract that rotation from the neck's aim.
+        _v2.set(0, 0, 0);
+        for (const h of activePath.hands) _v2.add(h._pathPos || h.start);
+        const p = group.worldToLocal(_v2.divideScalar(activePath.hands.length));
+        yaw = Math.max(-0.49, Math.min(0.49, Math.atan2(p.x, Math.max(0.25, p.z)) * 0.61 - appliedPathLean.yaw));
+        pitch = Math.max(-0.12, Math.min(0.44,
+          Math.atan2(1.40 - p.y, Math.hypot(p.x, p.z)) * 0.63 - appliedPathLean.fwd * 0.67));
       }
-      if (bones.head) {
-        bones.head.rotation.y += look.yaw * 0.6;
-        bones.head.rotation.x += look.pitch * 0.6;
-      }
+      const ease = 1 - Math.exp(-dt * (activePath ? 10 : 6));
+      look.yaw += (yaw - look.yaw) * ease;
+      look.pitch += (pitch - look.pitch) * ease;
+      bones.neck.rotation.y += look.yaw * 0.4;
+      bones.neck.rotation.x += look.pitch * 0.4;
+      bones.head.rotation.y += look.yaw * 0.6;
+      bones.head.rotation.x += look.pitch * 0.6;
     }
     function lookAt(_app, worldTarget) {
       const local = group.worldToLocal(new THREE.Vector3(...worldTarget));
@@ -1081,142 +1136,90 @@
       };
     }
 
-    // ---- shift-change walk (v2 spec) ----
-    // The dealer walks in and takes position. The entry point is a WORLD-
-    // space offset from the post ([dx, dz], chosen by each table builder so
-    // the path stays in open floor — the old hardcoded local -x path sent
-    // the perpendicular roulette dealers THROUGH their own tote board and
-    // wheel end, which read as "a person standing inside the table").
-    // The offset is converted into the parent's local space at call time so
-    // any table rotation is handled uniformly. Facing is derived from the
-    // travel direction itself (absolute, in parent space) — the old
-    // baseYaw ± π/2 guess walked sideways whenever the dealer's rest yaw
-    // wasn't 0. Uses the 'body' track token so a roomGen change or a repeat
-    // call cancels it; holds a drive ref for full-rate mixer updates while
-    // walking (same contract as every other one-shot).
+    // Walking in and travelling along the betting rail use the same
+    // distance clock. In Walk_Formal_Loop the planted ball of either foot
+    // moves back 0.049 local metres per 50 ms. Match that measured speed
+    // even when table scripts override the duration or the frame rate dips.
+    const WALK_SPEED = 0.98;
+    let travelFinish = null, advanceWalk = null, walkWeight = 0, carrySide = null;
     function walkIn(enterWorld) {
-      if (app.REDUCED) return Promise.resolve();
-      const walkClip = findClip('Walk_Formal_Loop');
-      if (!walkClip || !idleAction) return Promise.resolve();
+      if (app.REDUCED || !idleAction) return Promise.resolve();
       travelFinish?.();
-      group.updateWorldMatrix(true, true);
-      const token = ++tokens.body;
-      walking = true;
-      const gen = app.roomGen;
-      const SPEED = 1.25;             // m/s — matches the formal stride's cadence
-      const [wdx, wdz] = Array.isArray(enterWorld) ? enterWorld : [-2.4, 0];
-      const release = acquireDrive();
-      const targetX = group.position.x, targetZ = group.position.z;
-      const baseYaw = group.rotation.y;
-      // world offset -> parent-local offset (handles rotated table roots)
-      const qi = new THREE.Quaternion();
-      (group.parent || group).getWorldQuaternion(qi).invert();
-      const enter = new THREE.Vector3(wdx, 0, wdz).applyQuaternion(qi);
-      // face where you walk: travel dir is (-enter), absolute in parent space
-      const walkYaw = Math.atan2(-enter.x, -enter.z);
-      group.position.x = targetX + enter.x;
-      group.position.z = targetZ + enter.z;
-      group.rotation.y = walkYaw;
-      group.updateMatrixWorld(true);
-      const walkAction = mixer.clipAction(walkClip);
-      walkAction.reset();
-      walkAction.setLoop(THREE.LoopRepeat, Infinity);
-      walkAction.play();
-      idleAction.crossFadeTo(walkAction, 0.2, false);
-      return new Promise((resolve) => {
-        let last = performance.now();
-        let arrived = false, finished = false;
-        const finish = () => {
-          if (finished) return;
-          finished = true;
-          walking = false;
-          app.offFrame(hook);
-          group.position.x = targetX;
-          group.position.z = targetZ;
-          group.rotation.y = baseYaw;
-          idleAction.enabled = true;
-          idleAction.reset(); idleAction.play();
-          walkAction.crossFadeTo(idleAction, 0.25, false);
-          release();
-          if (travelFinish === finish) travelFinish = null;
-          resolve();
-        };
-        const hook = () => {
-          if (tokens.body !== token || app.roomGen !== gen) { finish(); return; }
-          const now = performance.now();
-          const dt = Math.min(0.1, (now - last) / 1000);
-          last = now;
-          const rx = targetX - group.position.x, rz = targetZ - group.position.z;
-          const rlen = Math.hypot(rx, rz);
-          if (!arrived) {
-            const step = Math.min(rlen, SPEED * dt);
-            if (rlen > 1e-4) {
-              group.position.x += (rx / rlen) * step;
-              group.position.z += (rz / rlen) * step;
-            }
-            if (Math.hypot(targetX - group.position.x, targetZ - group.position.z) < 0.02) {
-              arrived = true;
-              idleAction.enabled = true;
-              idleAction.reset(); idleAction.play();
-              walkAction.crossFadeTo(idleAction, 0.25, false);
-            }
-          } else {
-            // settle the yaw back toward the table
-            let d = baseYaw - group.rotation.y;
-            while (d > Math.PI) d -= 2 * Math.PI;
-            while (d < -Math.PI) d += 2 * Math.PI;
-            group.rotation.y += d * 0.14;
-            if (Math.abs(d) < 0.03) { finish(); }
-          }
-        };
-        hook.cancel = finish;
-        travelFinish = finish;
-        app.onFrame(hook);
-      });
+      const [dx, dz] = Array.isArray(enterWorld) ? enterWorld : [-2.4, 0];
+      const post = group.position.clone();
+      const entry = group.getWorldPosition(new THREE.Vector3()).add(_v1.set(dx, 0, dz));
+      if (group.parent) group.parent.worldToLocal(entry);
+      group.position.copy(entry);
+      return travel(post, Math.hypot(dx, dz) / 1.12 * 1000, true);
     }
 
-    let travelFinish = null;
-    function walkTo(_app, worldTarget, { ms } = {}) {
+    function walkTo(_app, worldTarget, { ms, carry } = {}) {
       travelFinish?.();
-      activePath?.finish();
-      group.updateWorldMatrix(true, true);
       const destination = new THREE.Vector3(...worldTarget);
       if (group.parent) group.parent.worldToLocal(destination);
+      const distance = group.position.distanceTo(destination);
+      return travel(destination, ms || Math.max(350, distance / 0.9 * 1000), false, carry);
+    }
+
+    function travel(destination, duration, entering, carry = null) {
+      activePath?.finish();
+      recovery = null;
       const start = group.position.clone(), facing = group.quaternion.clone();
       const distance = start.distanceTo(destination);
-      if (app.REDUCED || distance < 0.005) { group.position.copy(destination); return Promise.resolve(); }
+      const clip = findClip('Walk_Formal_Loop');
+      if (!clip || app.REDUCED || distance < 0.005) {
+        group.position.copy(destination);
+        return Promise.resolve();
+      }
       const token = ++tokens.body, gen = app.roomGen;
-      const duration = ms || Math.max(350, distance / 0.9 * 1000);
-      const action = mixer.clipAction(findClip('Walk_Formal_Loop'));
-      walking = true;
+      const yaw = Math.atan2(destination.x - start.x, destination.z - start.z);
+      const forward = new THREE.Quaternion().setFromAxisAngle(_v1.set(0, 1, 0), yaw);
+      if (entering) group.quaternion.copy(forward);
+      const action = mixer.clipAction(clip);
       action.reset().setLoop(THREE.LoopRepeat, Infinity).play();
-      idleAction?.crossFadeTo(action, 0.16, false);
+      action.paused = true;
       const release = acquireDrive();
-      const travelYaw = Math.atan2(destination.x - start.x, destination.z - start.z);
-      const travelQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), travelYaw);
+      walking = true;
+      carrySide = carry;
       const t0 = performance.now();
       return new Promise(resolve => {
         let done = false;
         const finish = () => {
           if (done) return;
-          done = true; walking = false;
-          app.offFrame(hook);
+          done = true;
+          walking = false;
+          walkWeight = 0;
+          carrySide = null;
+          advanceWalk = null;
+          travelFinish = null;
+          app.offFrame(watch);
+          if (entering) group.position.copy(destination);
           group.quaternion.copy(facing);
-          if (idleAction) { idleAction.reset().play(); action.crossFadeTo(idleAction, 0.16, false); }
-          else action.stop();
-          if (travelFinish === finish) travelFinish = null;
-          release(); resolve();
+          action.stop();
+          idleAction?.setEffectiveWeight(1);
+          release();
+          resolve();
         };
-        const hook = () => {
-          if (app.roomGen !== gen || tokens.body !== token) { finish(); return; }
+        const watch = () => {
+          if (app.roomGen !== gen || tokens.body !== token) finish();
+        };
+        watch.cancel = finish;
+        travelFinish = finish;
+        app.onFrame(watch);
+        advanceWalk = () => {
+          if (app.roomGen !== gen || tokens.body !== token) return finish();
           const t = Math.min(1, (performance.now() - t0) / duration);
-          group.position.lerpVectors(start, destination, t);
-          if (t < 0.16) group.quaternion.slerpQuaternions(facing, travelQ, t / 0.16);
-          else if (t > 0.82) group.quaternion.slerpQuaternions(travelQ, facing, (t - 0.82) / 0.18);
-          else group.quaternion.copy(travelQ);
-          if (t >= 1) finish();
+          const d = distance * C.ik.strideProgress(t);
+          const turnIn = entering ? 1 : C.ik.smooth(t / 0.19);
+          const turnOut = C.ik.smooth((1 - t) / 0.20);
+          group.position.lerpVectors(start, destination, d / distance);
+          group.quaternion.slerpQuaternions(facing, forward, turnIn * turnOut);
+          action.time = (d / (WALK_SPEED * group.scale.x)) % clip.duration;
+          walkWeight = C.ik.smooth(Math.min(t, 1 - t) / 0.17);
+          action.setEffectiveWeight(walkWeight);
+          idleAction?.setEffectiveWeight(1 - walkWeight);
+          if (t === 1) finish();
         };
-        hook.cancel = finish; travelFinish = finish; app.onFrame(hook);
       });
     }
 
@@ -1248,6 +1251,9 @@
       const entry = MOCAP_MAP[name];
       const clip = findClip(entry.clip);
       if (!clip) return Promise.resolve();
+      // Accumulated idle time predates this clip. Apply it before the
+      // new action joins the mixer so even a long absence costs one pose.
+      if (lodAcc) driveFrame(0, true);
       const token = ++tokens[entry.track];
       mocapArmsToken = token;
       const gen = app.roomGen;
@@ -1279,16 +1285,12 @@
       });
     }
 
-    // play(): Task 6 adds mocap gestures (wave/welcomeSweep) + procedural
-    // head one-shots (nod/headShake). Task 7 adds the IK action layer:
-    // armsRest bumps tokens.arms alone (cancels a running mocap one-shot on
-    // 'arms' AND any active IK path — see applyArmPath's token check; bones
-    // fall back to the mixer's pose the very next frame, no separate ramp
-    // needed), and every C.handPaths.PATHS name routes through playPath().
+    // armsRest resolves immediately. The idle loop eases the extended
+    // pose back into the service stance unless another action takes over.
     function play(_a, name, opts = {}) {
       if (MOCAP_MAP[name]) return playMocap(name, opts.ms);
       if (HEAD_GESTURES[name]) return playHeadGesture(name, opts.ms);
-      if (name === 'armsRest') { tokens.arms += 1; return Promise.resolve(); }
+      if (name === 'armsRest') { beginRecovery(); tokens.arms += 1; return Promise.resolve(); }
       if (C.handPaths.PATHS[name]) return playPath(name, opts);
       return Promise.resolve();
     }

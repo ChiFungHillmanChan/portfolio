@@ -2,20 +2,25 @@
 (async () => {
   const C = globalThis.CASINO;
   const { betSpots } = await import('../roulette-map.js');
-  const { planPlayerCard } = await import('../blackjack-live.js');
+  const { planPlayerCard, planDealerCard, planInitialDeal } = await import('../blackjack-live.js');
   const canvas = document.querySelector('#stage');
   const status = document.querySelector('#status');
   const run = document.querySelector('#run');
   const result = document.querySelector('#result');
   const collect = document.querySelector('#collect');
-  document.querySelectorAll('[data-game], #run').forEach((button) => { button.disabled = true; });
+  const shuffle = document.querySelector('#shuffle');
+  const pay = document.querySelector('#pay');
+  const speed = document.querySelector('#speed');
+  const error = document.querySelector('#error');
+  const views = [...document.querySelectorAll('.views button')];
+  const controls = document.querySelectorAll('[data-game], .controls button, .controls select');
   for (let n = 0; n <= 36; n++) result.add(new Option(String(n), String(n)));
   result.value = '17';
   THREE.ColorManagement.legacyMode = false;
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  const budget = C.renderBudget.device(), tick = C.renderBudget.clock();
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !budget.mobile });
   renderer.outputEncoding = THREE.sRGBEncoding;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.enabled = !budget.mobile;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene(); scene.background = new THREE.Color('#101619');
   scene.fog = new THREE.Fog('#101619', 12, 26);
@@ -23,139 +28,282 @@
   const hooks = new Set();
   C.app = {
     scene, renderer, camera, roomGen: 1, REDUCED: matchMedia('(prefers-reduced-motion: reduce)').matches,
-    IS_MOBILE: false, player: { x: 100, z: 100 },
+    IS_MOBILE: budget.mobile, IS_PHONE: budget.phone, player: { x: 100, z: 100 },
     onFrame: (fn) => hooks.add(fn), offFrame: (fn) => hooks.delete(fn), addPickable() {},
   };
-  scene.add(new THREE.HemisphereLight(0xdbe9ef, 0x554334, 0.8));
-  const key = new THREE.DirectionalLight(0xffedcf, 1.3); key.position.set(-3, 6, 5); key.castShadow = true;
-  key.shadow.mapSize.set(2048, 2048); key.shadow.camera.left = key.shadow.camera.bottom = -6;
+  scene.add(new THREE.HemisphereLight(0xdbe9ef, 0x554334, 0.55));
+  const key = new THREE.DirectionalLight(0xffedcf, 1.05); key.position.set(-3, 6, 5); key.castShadow = !budget.mobile;
+  key.shadow.mapSize.set(1024, 1024); key.shadow.camera.left = key.shadow.camera.bottom = -6;
   key.shadow.camera.right = key.shadow.camera.top = 6; key.shadow.bias = -0.00015;
   scene.add(key);
-  const rim = new THREE.DirectionalLight(0xd7e6ff, 0.6); rim.position.set(3, 3, -4); scene.add(rim);
+  const rim = new THREE.DirectionalLight(0xd7e6ff, 0.44); rim.position.set(3, 3, -4); scene.add(rim);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshStandardMaterial({ color: '#192923', roughness: .9 }));
   floor.rotation.x = -Math.PI / 2; floor.position.y = -0.015; floor.receiveShadow = true; scene.add(floor);
   let table, game = 'blackjack', busy = false;
   const cards = [];
-  const target = new THREE.Vector3(0, .9, .3);
-  let yaw = 0.15, elevation = .48, distance = 5;
-  function resize() { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); }
-  addEventListener('resize', resize); resize();
-  const clock = new THREE.Clock();
-  renderer.setAnimationLoop(() => {
-    const dt = Math.min(clock.getDelta(), .05);
-    for (const fn of [...hooks]) fn(dt, clock.elapsedTime);
+  const seatIndex = 2;
+  const target = new THREE.Vector3();
+  let yaw = 0, elevation = 0, distance = 5, view = 'overview', transition;
+  function setView(kind, animate = false) {
+    const roulette = game === 'roulette', blackjack = game === 'blackjack';
+    // Each preset sets a minimum distance and a width to keep in frame
+    // on portrait screens. Focus on the active end of the roulette rail.
+    const presets = {
+      bank: [-1.35, 0.92, -0.45, 0.28, 0.62, 0.96, 0.78],
+      wheel: [-2.35, 0.95, 0, 0.09, 1.18, 2.45, 1.65],
+      shoe: [0.62, 0.91, blackjack ? 0.24 : -0.40, -0.58, 0.59, 0.67, 0.63],
+      hands: roulette ? [-2.23, 1.08, -0.30, 0.15, 0.54, 2.77, 1.83]
+        : [0.105, 0.96, blackjack ? 0.36 : -0.26, 0.04, 0.78, 1.68, 1.84],
+      dealer: [roulette ? -2.01 : 0, 1.21, roulette ? -0.77 : blackjack ? -0.08 : -0.65,
+        0.12, 0.13, 2.03, 1.1],
+      overhead: [roulette ? -0.92 : 0, 0.82, blackjack ? 0.65 : 0, 0, 1.49,
+        roulette ? 4.7 : 3.85, roulette ? 5.62 : 4.12],
+      overview: [roulette ? -0.81 : 0, 0.89, blackjack ? 0.59 : 0, 0.13, 0.49,
+        roulette ? 4.95 : 4.1, roulette ? 5.7 : 4.36],
+    };
+    view = kind;
+    views.forEach(button => button.setAttribute('aria-pressed', String(button.id === view)));
+    const [x, y, z, azimuth, pitch, minimum, width] = presets[kind];
+    const range = Math.max(minimum, width / (2 * camera.aspect * Math.tan(camera.fov * Math.PI / 360)));
+    const from = target.clone(), to = new THREE.Vector3(x, y, z);
+    const start = performance.now(), a = yaw, b = elevation, d = distance;
+    const delta = Math.atan2(Math.sin(azimuth - a), Math.cos(azimuth - a));
+    transition = t => {
+      const u = C.ik.smooth(t);
+      target.lerpVectors(from, to, u);
+      yaw = a + delta * u;
+      elevation = b + (pitch - b) * u;
+      distance = d + (range - d) * u;
+      if (t === 1) transition = null;
+    };
+    if (animate && !C.app.REDUCED) transition.start = start;
+    else transition(1);
+  }
+  function resize() {
+    const width = Math.max(1, canvas.clientWidth), height = Math.max(1, canvas.clientHeight);
+    renderer.setDrawingBufferSize(width, height, C.renderBudget.pixelRatio(budget, width, height, devicePixelRatio));
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+    if (view) setView(view);
+  }
+  addEventListener('resize', resize);
+  renderer.setAnimationLoop(now => {
+    if (document.hidden) return;
+    const dt = tick(now, busy || transition || touches.size, C.app.REDUCED);
+    if (dt === null) return;
+    for (const fn of [...hooks]) fn(dt, now / 1000);
+    if (transition) transition(Math.min(1, (performance.now() - transition.start) / 540));
     camera.position.set(target.x + Math.sin(yaw) * Math.cos(elevation) * distance,
       target.y + Math.sin(elevation) * distance, target.z + Math.cos(yaw) * Math.cos(elevation) * distance);
-    camera.lookAt(target); renderer.render(scene, camera);
+    camera.lookAt(target);
+    renderer.render(scene, camera);
   });
-  let drag = null;
-  canvas.addEventListener('pointerdown', (event) => { drag = [event.clientX, event.clientY]; canvas.setPointerCapture(event.pointerId); });
-  canvas.addEventListener('pointermove', (event) => {
-    if (!drag) return;
-    yaw -= (event.clientX - drag[0]) * .006;
-    elevation = THREE.MathUtils.clamp(elevation + (event.clientY - drag[1]) * .004, .05, 1.53);
-    drag = [event.clientX, event.clientY];
+  function manualView() {
+    transition = null;
+    view = null;
+    views.forEach(button => button.setAttribute('aria-pressed', 'false'));
+  }
+  const touches = new Map();
+  const span = () => {
+    const [a, b] = touches.values();
+    return Math.max(1, Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY));
+  };
+  canvas.addEventListener('pointerdown', event => {
+    touches.set(event.pointerId, event);
+    canvas.setPointerCapture(event.pointerId);
   });
-  canvas.addEventListener('pointerup', () => { drag = null; });
-  canvas.addEventListener('pointercancel', () => { drag = null; });
-  canvas.addEventListener('wheel', (event) => { event.preventDefault(); distance = THREE.MathUtils.clamp(distance + event.deltaY * .003, .7, 11); }, { passive: false });
-  function setView(kind) {
-    if (kind === 'wheel') { target.set(-2.35, .95, 0); yaw = .16; elevation = 1.1; distance = 2.9; }
-    else if (kind === 'hands') { target.set(0, 1.04, -.23); yaw = .12; elevation = .65; distance = 2.65; }
-    else if (kind === 'dealer') { target.set(game === 'roulette' ? -1.88 : 0, 1.25, game === 'baccarat' ? -1.08 : game === 'roulette' ? -1.1 : -.28); yaw = .12; elevation = .08; distance = 2; }
-    else if (kind === 'overhead') { target.set(game === 'roulette' ? -1.1 : 0, .82, .12); yaw = 0; elevation = 1.49; distance = game === 'roulette' ? 6.6 : 4.6; }
-    else { target.set(game === 'roulette' ? -.8 : 0, .9, .2); yaw = .16; elevation = .44; distance = game === 'roulette' ? 7.8 : 5.3; }
+  canvas.addEventListener('pointermove', event => {
+    const previous = touches.get(event.pointerId);
+    if (!previous) return;
+    manualView();
+    if (touches.size === 1) {
+      yaw -= (event.clientX - previous.clientX) * 0.006;
+      elevation = THREE.MathUtils.clamp(elevation + (event.clientY - previous.clientY) * 0.004, 0.05, 1.53);
+      touches.set(event.pointerId, event);
+    } else {
+      const before = span();
+      touches.set(event.pointerId, event);
+      distance = THREE.MathUtils.clamp(distance * before / span(), 0.7, 20);
+    }
+  });
+  canvas.addEventListener('lostpointercapture', event => touches.delete(event.pointerId));
+  canvas.addEventListener('wheel', event => {
+    event.preventDefault();
+    manualView();
+    distance = THREE.MathUtils.clamp(distance + event.deltaY * 0.003, 0.7, 20);
+  }, { passive: false });
+  views.forEach(button => { button.onclick = () => setView(button.id, true); });
+
+  function clearCards() { cards.splice(0).forEach(C.cards.disposeProp); }
+  function updateControls() {
+    controls.forEach(button => { button.disabled = busy || !table; });
+    collect.disabled = busy || !cards.length;
+    shuffle.disabled = busy || C.app.REDUCED;
+    speed.disabled = busy || C.app.REDUCED;
   }
-  function disposeObject(object) {
-    object.userData.cancelCardDeal?.(); object.userData.cancelCardSlide?.();
-    object.traverse((o) => {
-      o.geometry?.dispose();
-      const mats = Array.isArray(o.material) ? o.material : [o.material];
-      for (const mat of mats) { mat?.map?.dispose(); mat?.dispose(); }
-    });
-    object.removeFromParent();
-  }
-  function clearCards() { cards.splice(0).forEach(disposeObject); }
+
   function selectGame(next) {
     if (busy) return;
     C.app.roomGen++;
-    [...hooks].forEach((hook) => hook.cancel?.()); hooks.clear(); clearCards();
-    if (table) disposeObject(table);
+    [...hooks].forEach(hook => hook.cancel?.());
+    hooks.clear();
+    clearCards();
+    if (table) C.cards.disposeProp(table);
     game = next;
-    table = C.floor.tables[game]({ withDealer: true, dealerSeed: 'review-' + game, accent: '#cfb781' }); scene.add(table);
-    setView('table');
+    table = C.floor.tables[game]({ withDealer: true, dealerSeed: 'review-' + game, accent: '#cfb781' });
+    scene.add(table);
     document.querySelector('#title').textContent = game[0].toUpperCase() + game.slice(1);
-    document.querySelectorAll('[data-game]').forEach((button) => button.setAttribute('aria-pressed', String(button.dataset.game === game)));
-    result.hidden = game !== 'roulette';
-    document.querySelector('#speed').hidden = game !== 'baccarat';
-    document.querySelector('#hands').hidden = game !== 'baccarat';
-    collect.hidden = game !== 'baccarat'; collect.disabled = true;
-    document.querySelector('#wheel').hidden = game !== 'roulette';
-    run.textContent = game === 'roulette' ? 'Spin & settle' : 'Deal demonstration';
-    status.textContent = 'Ready · ' + (C.app.REDUCED ? 'reduced motion' : 'drag to inspect');
-    document.querySelectorAll('[data-game], #run').forEach((button) => { button.disabled = false; });
+    document.querySelectorAll('[data-game]').forEach(button =>
+      button.setAttribute('aria-pressed', String(button.dataset.game === game)));
+    for (const control of [speed, shuffle, collect, pay]) control.hidden = game === 'roulette';
+    result.hidden = document.querySelector('#wheel').hidden = document.querySelector('#bank').hidden = game !== 'roulette';
+    document.querySelector('#shoe').hidden = game === 'roulette';
+    run.textContent = game === 'roulette' ? 'Spin & settle' : 'Deal';
+    status.textContent = C.app.REDUCED ? 'Ready · Reduced motion' : 'Ready · Drag to orbit, scroll or pinch to zoom';
+    error.textContent = '';
+    view = 'overview';
+    resize();
+    updateControls();
   }
-  document.querySelectorAll('[data-game]').forEach((button) => { button.onclick = () => selectGame(button.dataset.game); });
-  for (const kind of ['overview', 'dealer', 'hands', 'overhead', 'wheel']) document.querySelector('#' + kind).onclick = () => setView(kind);
-  collect.onclick = async () => {
-    if (busy || !cards.length) return;
-    busy = true; document.querySelectorAll('[data-game], #run, #speed, #collect').forEach((button) => { button.disabled = true; });
+
+  // Keep camera controls live throughout playback. Game changes and
+  // further dealer actions wait until the current action has settled.
+  async function perform(action) {
+    if (!table || busy) return;
+    busy = true;
+    updateControls();
+    error.textContent = '';
     try {
-      status.textContent = 'Gathering the discard packet';
-      await C.baccaratMotion.collect(C.app, table, cards); clearCards();
-      status.textContent = 'Cards collected · ready for the next round';
-    } catch (error) { document.querySelector('#error').textContent = error.message; console.error(error); }
-    finally {
-      busy = false; document.querySelectorAll('[data-game], #run, #speed').forEach((button) => { button.disabled = false; });
-      collect.disabled = !cards.length;
+      await action();
+    } catch (err) {
+      status.textContent = 'Playback interrupted';
+      error.textContent = err.message;
+      console.error(err);
+    } finally {
+      busy = false;
+      updateControls();
     }
-  };
-  run.onclick = async () => {
-    if (busy) return;
-    busy = true; document.querySelectorAll('[data-game], #run, #result, #speed').forEach((b) => { b.disabled = true; });
-    collect.disabled = true;
+  }
+
+  async function gatherCards() {
+    if (!cards.length) return;
+    status.textContent = 'Gathering cards for the discard tray…';
+    await C.tableMotion.collect(C.app, table, cards, C.layouts[game]);
+    clearCards();
+    status.textContent = 'Cards collected';
+  }
+
+  async function shuffleCards() {
+    await gatherCards();
+    if (view === 'overview') setView('hands', true);
+    const board = table.userData.bac;
+    board?.setShuffling(true);
     try {
-      clearCards();
-      if (game === 'roulette') {
-        status.textContent = 'Counter-rotation → track → descent → pocket capture';
-        setView('wheel');
-        const n = Number(result.value);
-        const G = C.floor.ROULETTE_FELT;
-        const spot = betSpots({ straight: { [n]: 100 } }, G)[0];
-        const losing = betSpots({ straight: { [n === 0 ? 1 : 0]: 100 } }, G)[0];
-        table.userData.setBets([{ x: spot.x, z: spot.z, amount: 100 }, { x: losing.x, z: losing.z, amount: 100 }]);
-        await table.userData.spinTo(n);
-        setView('table'); await table.userData.placeDolly(n);
-        await table.userData.settleBets({ losingSpots: [{ x: losing.x, z: losing.z }], winningSpots: [{ x: spot.x, z: spot.z, amount: 100, factor: 35 }] });
-        status.textContent = 'Pocket ' + n + ' · losers collected, 35:1 profit placed beside stake';
-      } else {
-        const L = C.layouts[game], rig = table.userData.dealerRig;
-        const seat = game === 'blackjack' ? { ...L.seat, angle: table.userData.bj.seatAngle(2), feltY: L.feltY } : null;
-        const playerCard = (index) => planPlayerCard(seat, { card: index });
-        const demoShoe = [{ r: 4, s: 0 }, { r: 3, s: 1 }, { r: 14, s: 2 }, { r: 14, s: 3 }, { r: 2, s: 1 }, { r: 4, s: 2 }];
-        let drawIndex = 0;
-        const round = game === 'baccarat' ? C.baccaratRoads.playRound(() => demoShoe[drawIndex++]) : null;
-        const seq = game === 'baccarat'
-          ? L.dealSequence(round).map((step) => [step.pos, step.card, step.sideways, step.faceDown])
-          : [[playerCard(0).pos, { r: 9, s: 0 }, playerCard(0).spin], [L.dealerSlots[0], { r: 6, s: 1 }, 0], [playerCard(1).pos, { r: 7, s: 2 }, playerCard(1).spin]];
-        for (let i = 0; i < seq.length; i++) {
-          status.textContent = 'Dealing card ' + (i + 1) + ' of ' + seq.length;
-          const [to, value, orientation, faceDown] = seq[i];
-          const spin = game === 'baccarat' ? (orientation ? Math.PI / 2 : 0) : orientation || 0;
-          const mesh = C.cards.makeCard(value); mesh.rotation.set(-Math.PI / 2, faceDown ? Math.PI : 0, spin); scene.add(mesh); cards.push(mesh);
-          if (game === 'baccarat') await C.baccaratMotion.deal(C.app, table, mesh, L.dealSequence(round)[i], { durationScale: Number(document.querySelector('#speed').value) });
-          else await C.cards.dealCardWithDealer(C.app, rig, mesh, L.shoeMouth, to, {});
-        }
-        if (game === 'baccarat') await C.baccaratMotion.rest(C.app, rig);
-        else await rig.play(C.app, 'armsRest');
-        status.textContent = game === 'blackjack' ? 'European opening · player, dealer upcard, player' : `Player ${round.playerTotal} · Banker ${round.bankerTotal} · sideways third cards`;
-      }
-    } catch (error) { document.querySelector('#error').textContent = error.message; console.error(error); }
-    finally {
-      busy = false; document.querySelectorAll('[data-game], #run, #result, #speed').forEach((b) => { b.disabled = false; });
-      collect.disabled = game !== 'baccarat' || !cards.length;
+      await C.tableMotion.shuffle(C.app, table, C.layouts[game], { status: text => { status.textContent = text; } });
+      board?.resetBoard();
+      status.textContent = 'Shuffle complete · Shoe loaded';
+    } finally { board?.setShuffling(false); }
+  }
+
+  async function dealCards() {
+    await gatherCards();
+    if (table.userData.shoe.userData.remaining < 6) await shuffleCards();
+    const layout = C.layouts[game], rig = table.userData.dealerRig;
+    const options = { durationScale: Number(speed.value) };
+    let round, steps;
+    if (game === 'baccarat') {
+      const shoe = [{ r: 4, s: 0 }, { r: 3, s: 1 }, { r: 14, s: 2 }, { r: 14, s: 3 }, { r: 2, s: 1 }, { r: 4, s: 2 }];
+      round = C.baccaratRoads.playRound(() => shoe.shift());
+      steps = layout.dealSequence(round);
+    } else {
+      const seat = { ...layout.seat, angle: table.userData.bj.seatAngle(seatIndex), feltY: layout.feltY };
+      const shoe = [{ r: 9, s: 0 }, { r: 6, s: 1 }, { r: 7, s: 2 }];
+      steps = planInitialDeal([seatIndex]).map(({ seat: index, card }, i) => ({
+        card: shoe[i], ...(index === null ? planDealerCard(layout, card) : planPlayerCard(seat, { card })),
+      }));
     }
-  };
+    for (const [i, step] of steps.entries()) {
+      status.textContent = 'Dealing card ' + (i + 1) + ' of ' + steps.length;
+      const mesh = C.cards.makeCard(step.card, 'red');
+      cards.push(mesh);
+      if (round) await C.baccaratMotion.deal(C.app, table, mesh, step, options);
+      else await C.tableMotion.pitch(C.app, table, mesh, step.pos, { ...options, spin: step.spin });
+    }
+    if (round) {
+      await C.baccaratMotion.rest(C.app, rig);
+      table.userData.bac.pushRound(round);
+      status.textContent = 'Player ' + round.playerTotal + ' · Banker ' + round.bankerTotal;
+    } else {
+      await rig.play(C.app, 'baccaratRest', { ms: 340 });
+      status.textContent = 'European opening · Player 16 · Dealer shows 6';
+    }
+  }
+
+  async function payAndCollect() {
+    await gatherCards();
+    const layout = C.layouts[game], bj = table.userData.bj;
+    const world = point => table.localToWorld(new THREE.Vector3(...point)).toArray();
+    const spot = id => {
+      if (bj) return world(bj.spotLocal(seatIndex, id));
+      const [x, z] = layout.seatSpot(seatIndex, id);
+      return world([x, layout.feltY + 0.004, z]);
+    };
+    const stacks = C.chips.createBetStacks(C.app, {
+      table, layout, getSpotPos: spot, dealerPos: world(layout.rackPos),
+      source: world(bj ? [-0.4, 0.92, 1.69] : [0, 0.92, 0.94]),
+    });
+    const losing = bj ? 'perfectPair' : 'player', winning = bj ? 'main' : 'banker';
+    const profit = bj ? 200 : 190;
+    try {
+      setView('overhead', true);
+      status.textContent = 'Placing demonstration chips…';
+      for (const chip of [25, 25]) stacks.add(losing, chip);
+      for (const chip of [100, 50, 25, 25]) stacks.add(winning, chip);
+      // Let the 340 ms player-side slides settle before the dealer reaches.
+      if (!C.app.REDUCED) await new Promise(resolve => setTimeout(resolve, 650));
+      status.textContent = 'Collecting the losing stack…';
+      await stacks.settle(losing, 'lose');
+      status.textContent = 'Paying ' + profit + ' beside the winning stake…';
+      await stacks.settle(winning, 'win', profit);
+      status.textContent = 'Collected 50 · Returned the 200 stake plus ' + profit;
+    } finally { stacks.disposeAll(); }
+  }
+
+  async function spinWheel() {
+    const n = Number(result.value), wheel = table.userData;
+    const spot = number => betSpots({ straight: { [number]: 100 } }, C.floor.ROULETTE_FELT)[0];
+    const win = spot(n), loss = spot(n === 0 ? 1 : 0);
+    wheel.setBets([win, loss]);
+    setView('hands', true);
+    status.textContent = 'Retrieving the ball and turning the rotor…';
+    await wheel.spinTo(n, { onLaunch(direction) {
+      setView('wheel', true);
+      status.textContent = direction > 0 ? 'Ball clockwise · Rotor counterclockwise' : 'Ball counterclockwise · Rotor clockwise';
+    } });
+    setView('overview', true);
+    status.textContent = 'Pocket ' + n + ' · Marking the number and settling bets…';
+    await wheel.placeDolly(n);
+    await wheel.settleBets({
+      losingSpots: [loss], winningSpots: [{ ...win, amount: 100, factor: 35 }],
+      onBank() {
+        status.textContent = 'Banking the losing chips and counting the payout…';
+        if (view === 'overview') setView('bank', true);
+      },
+      onPush() {
+        status.textContent = 'Paying the winning number…';
+        if (view === 'bank') setView('overhead', true);
+      },
+    });
+    status.textContent = 'Pocket ' + n + ' · Paid 35 to 1 beside the stake';
+  }
+
+  document.querySelectorAll('[data-game]').forEach(button => {
+    button.onclick = () => selectGame(button.dataset.game);
+  });
+  run.onclick = () => perform(game === 'roulette' ? spinWheel : dealCards);
+  collect.onclick = () => perform(gatherCards);
+  shuffle.onclick = () => perform(shuffleCards);
+  pay.onclick = () => perform(payAndCollect);
   const params = new URLSearchParams(location.search);
   const initial = ['blackjack', 'baccarat', 'roulette'].includes(params.get('game')) ? params.get('game') : 'blackjack';
   if (params.has('fallback')) selectGame(initial);

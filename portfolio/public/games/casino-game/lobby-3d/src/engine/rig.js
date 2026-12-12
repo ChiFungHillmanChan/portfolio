@@ -17,6 +17,13 @@
     return Math.abs(h >>> 0);
   };
 
+  // The floor can hide an entire table without detaching its rig. Idle
+  // hooks still run in that case, including under the procedural fallback.
+  function isVisible(group) {
+    for (let node = group; node; node = node.parent) if (!node.visible) return false;
+    return true;
+  }
+
   function makeHumanRig({ suit = '#1a1a1a', shirt = '#f2f0e8', seed = '' } = {}) {
     const h = hashSeed(seed || Math.floor(performance.now()));
     // >>> keeps the shifted index unsigned — a signed >> on a hash above 2^31
@@ -97,7 +104,8 @@
       const knee = jointAt('knee' + side, hip, 0, -THIGH, 0);
       surface('TrouserShin' + side, knee, [[0, 0.048, 0.053], [-0.24, 0.045, 0.048],
         [-SHIN + 0.035, 0.043, 0.047]], suitMat);
-      ellipsoid('OxfordShoe' + side, knee, darkMat, [0, -SHIN + 0.018, 0.042], [0.052, 0.038, 0.117]);
+      const ankle = jointAt('ankle' + side, knee, 0, -SHIN, 0);
+      ellipsoid('OxfordShoe' + side, ankle, darkMat, [0, 0.018, 0.042], [0.052, 0.038, 0.117]);
     }
 
     const spine = jointAt('spine', group, 0, HIP_Y, 0);
@@ -157,7 +165,8 @@
 
     // Sleeves taper into shaped palms, four separate fingers and opposed
     // thumbs. The wrist frame is +Z fingers / -Y palm normal.
-    const UPPER = 0.27, FORE = 0.25;
+    const UPPER = 0.30, FORE = 0.28;
+    const digits = { L: [], R: [] };
     for (const [side, sign] of [['L', 1], ['R', -1]]) {
       const shoulder = jointAt('shoulder' + side, spine, sign * 0.185, 0.46, -0.008);
       surface('JacketSleeve' + side, shoulder, [[0, 0.060, 0.062], [-0.08, 0.056, 0.057],
@@ -171,18 +180,24 @@
       const cuff = shadow(new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.030, 0.034, 16), shirtMat));
       cuff.name = 'ShirtCuff' + side; cuff.position.y = 0.013; elbow.add(cuff); cuff.position.y = -FORE + 0.012;
       for (const [index, length] of [0.060, 0.070, 0.064, 0.048].entries()) {
-        const x = (index - 1.5) * 0.018;
-        const finger = new THREE.Group(); finger.name = 'Finger' + index + side;
-        finger.position.set(x, -0.001, 0.073); finger.rotation.x = 0.17 + index * 0.018;
-        wrist.add(finger);
-        ellipsoid('FingerProximal', finger, skinMat, [0, 0, length * 0.28], [0.008, 0.009, length * 0.34], 12);
-        ellipsoid('FingerTip', finger, skinMat, [0, -0.006, length * 0.73], [0.007, 0.008, length * 0.27], 12);
+        const base = new THREE.Group(); base.name = 'Finger' + index + side;
+        base.position.set(sign * (index - 1.5) * 0.018, -0.001, 0.073);
+        wrist.add(base);
+        const middle = new THREE.Group(), tip = new THREE.Group();
+        base.add(middle); middle.add(tip);
+        middle.position.z = length * 0.45; tip.position.z = length * 0.30;
+        ellipsoid('FingerProximal', base, skinMat, [0, 0, length * 0.22], [0.008, 0.009, length * 0.31], 10);
+        ellipsoid('FingerMiddle', middle, skinMat, [0, 0, length * 0.14], [0.0076, 0.008, length * 0.23], 10);
+        ellipsoid('FingerTip', tip, skinMat, [0, 0, length * 0.10], [0.007, 0.007, length * 0.19], 10);
+        digits[side].push([base, middle, tip]);
       }
       const thumb = new THREE.Group(); thumb.name = 'Thumb' + side;
-      thumb.position.set(-sign * 0.035, -0.006, 0.029); thumb.rotation.y = -sign * 0.70;
-      wrist.add(thumb);
+      thumb.position.set(-sign * 0.035, -0.006, 0.029);
+      const thumbTip = new THREE.Group(); thumbTip.position.z = 0.028;
+      wrist.add(thumb); thumb.add(thumbTip);
       ellipsoid('ThumbBase', thumb, skinMat, [0, 0, 0.014], [0.014, 0.013, 0.027], 12);
-      ellipsoid('ThumbTip', thumb, skinMat, [0, -0.006, 0.042], [0.010, 0.010, 0.017], 12);
+      ellipsoid('ThumbTip', thumbTip, skinMat, [0, 0, 0.014], [0.010, 0.010, 0.019], 12);
+      digits[side].push([thumb, thumbTip]);
 
       group.updateMatrixWorld(true);
       const shoulderPos = shoulder.getWorldPosition(new THREE.Vector3());
@@ -199,6 +214,21 @@
       } else { shoulder.rotation.x = -0.32; elbow.rotation.x = -1.05; }
       elbow.updateWorldMatrix(true, false);
       wrist.quaternion.copy(elbow.getWorldQuaternion(new THREE.Quaternion()).invert());
+    }
+
+    // Capture the rig's own resources before props can be attached to hands.
+    const bodyResources = new Set();
+    group.traverse(part => {
+      if (!part.isMesh) return;
+      bodyResources.add(part.geometry);
+      bodyResources.add(part.material);
+    });
+    function dispose() {
+      ['arms', 'head', 'body', 'mouth'].forEach(stop);
+      lookToken++;
+      group.removeFromParent();
+      bodyResources.forEach(resource => resource.dispose());
+      bodyResources.clear();
     }
 
     // ---- store rest pose + group-local base positions for aim solving
@@ -220,22 +250,64 @@
     const _e = new THREE.Euler();
     const _q = new THREE.Quaternion();
     let activePathHook = null;
-    let serviceLean = 0;
+    let serviceLean = 0, serviceSide = 0, serviceYaw = 0;
+    const gripOffset = { L: new THREE.Vector3(), R: new THREE.Vector3() };
+    const pinch = { ball: [0.024, -0.010, 0.019], chip: [0.021, -0.007, 0.022], rake: [0.005, -0.021, 0.022] };
+    const pressOffset = new THREE.Vector3(0.027, -0.010, 0.058);
+    const edgeOffset = new THREE.Vector3(0.027, -0.014, 0.029);
+    let neutralLook = null;
+    function clearLean() {
+      spine.rotation.x -= serviceLean;
+      spine.rotation.z += serviceSide;
+      spine.rotation.y -= serviceYaw;
+      serviceLean = serviceSide = serviceYaw = 0;
+      if (neutralLook) neck.rotation.copy(neutralLook);
+      neutralLook = null;
+    }
+    function poseDigits(side, grip = 'relaxed', pressure = 1, ease = 1, deal) {
+      const { grips } = C.ik;
+      const shape = grips[grip] || grips.open;
+      digits[side].forEach((joints, digit) => {
+        joints.forEach((joint, i) => {
+          const open = grips.open[digit][i];
+          let angle = open + (shape[digit][i] - open) * pressure;
+          if (deal) {
+            const draw = open + (grips.press[digit][i] - open) * deal.press;
+            const bend = grips.pinch[digit][i] + (digit < 2 && i === 0 ? 0.18 : 0);
+            angle = draw + (bend - draw) * deal.pinch;
+          }
+          const thumb = digit === 4 && i === 0;
+          joint.rotation.x += (angle + (thumb ? 0.56 : 0) - joint.rotation.x) * ease;
+          if (thumb) {
+            const pinching = ['rake', 'chip', 'service', 'ball'].includes(grip);
+            // The short fallback thumb has two joints. Advance its base
+            // around the palm as the pads oppose one another at the edge.
+            const oppose = deal?.pinch || 0;
+            joint.position.set(joint.position.x, -0.006 - 0.014 * oppose, 0.029 + 0.031 * oppose);
+            const target = (side === 'L' ? -1 : 1) * (0.50 - (pinching ? 0.78 * pressure : 0.69 * oppose));
+            joint.rotation.y += (target - joint.rotation.y) * ease;
+          }
+        });
+      });
+    }
+    if (C.ik) for (const side of ['L', 'R']) poseDigits(side);
     const lastRefs = {};
 
     function handContactWorld(side = 'R') {
       const wrist = joints['wrist' + side];
       wrist.updateWorldMatrix(true, false);
-      return wrist.localToWorld(new THREE.Vector3(0, -0.017, 0.068));
+      return wrist.localToWorld(new THREE.Vector3(0, -0.017, 0.068).add(gripOffset[side]));
     }
 
-    function poseArm(side, target, palmAnchor) {
+    function poseArm(side, target, palmAnchor, proximity = 0, deal) {
       const shoulder = joints['shoulder' + side], elbow = joints['elbow' + side], wrist = joints['wrist' + side];
       const rootQ = group.getWorldQuaternion(new THREE.Quaternion());
       const scale = group.getWorldScale(new THREE.Vector3()).x;
-      const pole = new THREE.Vector3(side === 'L' ? 0.48 : -0.48, -1, -0.1).applyQuaternion(rootQ);
+      const flare = 0.48 - 0.31 * proximity;
+      const pole = new THREE.Vector3(side === 'L' ? flare : -flare, -1, -0.1).applyQuaternion(rootQ);
       const wristTarget = target.clone();
-      for (let pass = 0; pass < (palmAnchor ? 3 : 1); pass++) {
+      const passes = palmAnchor ? (gripOffset[side].lengthSq() ? 5 : 3) : 1;
+      for (let pass = 0; pass < passes; pass++) {
         const s = shoulder.getWorldPosition(new THREE.Vector3());
         const limited = C.ik.clampTableReach(s.toArray(), wristTarget.toArray(), (UPPER + FORE) * scale * 0.97);
         const solved = C.ik.solveTwoBone({ shoulder: s.toArray(), target: limited,
@@ -252,7 +324,18 @@
         forward.y = 0;
         if (forward.lengthSq() < 1e-6) forward.set(0, 0, 1).applyQuaternion(rootQ);
         forward.normalize();
+        if (deal) {
+          const ahead = new THREE.Vector3(0, -Math.sin(deal.pitch), Math.cos(deal.pitch)).applyQuaternion(rootQ);
+          forward.lerp(ahead, deal.weight).normalize();
+        } else if (proximity) {
+          const ahead = new THREE.Vector3(side === 'L' ? 0.07 : -0.07, 0, 1).applyQuaternion(rootQ);
+          forward.lerp(ahead, proximity).normalize();
+        }
         const up = new THREE.Vector3(0, 1, 0), right = up.clone().cross(forward).normalize();
+        if (deal) {
+          right.applyAxisAngle(forward, deal.roll);
+          up.crossVectors(forward, right);
+        }
         const handQ = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, forward));
         wrist.quaternion.copy(elbow.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(handQ));
         if (palmAnchor) {
@@ -262,12 +345,15 @@
       }
     }
 
-    function playPath(app, path, { refs: incoming = {}, ms, on = {} }) {
+    function playPath(app, path, { refs: incoming = {}, ms, on = {}, onProgress }) {
       const refs = { ...lastRefs, ...incoming };
       if (Object.values(path.hands).some(wps => wps.some(w => w.ref && !refs[w.ref]))) return Promise.resolve();
       Object.assign(lastRefs, incoming);
       const service = path.grip === 'service';
-      activePathHook?.cancel(service);
+      activePathHook?.cancel(true);
+      const initialSide = serviceSide, initialYaw = serviceYaw;
+      const startLook = neck.rotation.clone();
+      neutralLook ??= startLook;
       const initialLean = serviceLean;
       const token = ++tokens.arms, gen = app.roomGen, t0 = performance.now(), duration = ms || path.dur;
       const rotation = group.getWorldQuaternion(new THREE.Quaternion());
@@ -277,31 +363,27 @@
         hands = { L: hands.R.map(w => w.offset ? { ...w, offset: [-w.offset[0], w.offset[1], w.offset[2]] } : w) };
       }
       const tracks = Object.entries(hands).map(([side, waypoints]) => ({
+        grip: path.grip === 'ball' && !waypoints.some(w => w.event === 'grab') ? 'open' : path.grip || 'open',
         side, start: path.anchor === 'palm' ? handContactWorld(side)
           : joints['wrist' + side].getWorldPosition(new THREE.Vector3()),
         waypoints: waypoints.map(w => {
-          const base = path.continuous && path.anchor === 'palm' ? 'basePalmPos' : 'basePos';
+          const base = path.anchor === 'palm' ? 'basePalmPos' : 'basePos';
           const pos = w.rest ? group.localToWorld(joints['wrist' + side].userData[base].clone())
             : new THREE.Vector3(...(w.pos || refs[w.ref]));
           if (w.offset) pos.add(new THREE.Vector3(...w.offset).applyQuaternion(rotation));
           return { ...w, pos, fired: false };
         }),
       }));
+      const free = tracks.length === 1 ? (tracks[0].side === 'R' ? 'L' : 'R') : null;
+      const freeStart = free && handContactWorld(free);
       const hold = !path.cycle && Object.values(hands).some(wps => !wps[wps.length - 1].rest);
+      let ended = false;
+      const gaze = new THREE.Vector3();
       return new Promise(resolve => {
-        const hook = () => {
+        const hook = (dt = 1 / 60) => {
           if (tokens.arms !== token || app.roomGen !== gen) { hook.cancel(); return; }
           const t = app.REDUCED ? 1 : Math.min(1, (performance.now() - t0) / duration);
-          if (service) {
-            // Lean from the hips to bring the real shoulders over the
-            // service well. Arm lengths and all casino paths stay intact.
-            const targetLean = hold ? 0.20 : 0;
-            const portion = Math.min(1, t / (hold ? 0.24 : 1));
-            const lean = initialLean + (targetLean - initialLean) * C.tween.easings.inOutCubic(portion);
-            spine.rotation.x += lean - serviceLean;
-            serviceLean = lean;
-            spine.updateWorldMatrix(true, true);
-          }
+          gaze.set(0, 0, 0);
           for (const track of tracks) {
             let previousAt = 0, previous = track.start;
             let current = track.waypoints[track.waypoints.length - 1];
@@ -310,10 +392,53 @@
               previousAt = waypoint.at; previous = waypoint.pos;
             }
             const portion = Math.min(1, Math.max(0, (t - previousAt) / (current.at - previousAt)));
-            const ease = C.tween.easings[current.ease || 'inOutCubic'];
+            const ease = path.deal ? C.ik.smooth : C.tween.easings[current.ease || 'inOutCubic'];
             const position = previous.clone().lerp(current.pos, ease(portion));
             position.y += (current.arc || 0) * 4 * portion * (1 - portion);
-            poseArm(track.side, position, path.anchor === 'palm');
+            if (path.deal && track.side === 'L') position.y -= C.handPaths.drawDrop(t);
+            if (incoming.pitchVelocity && track.side === 'R') {
+              position.addScaledVector(incoming.pitchVelocity, C.handPaths.flick(t));
+            }
+            track.position = position;
+            gaze.add(position);
+          }
+          group.worldToLocal(gaze.divideScalar(tracks.length));
+          const weight = hold || path.cycle ? 1 : C.ik.smooth((1 - t) * 3);
+          const blend = C.ik.smooth(t * duration / Math.min(185, duration * 0.28));
+          const approach = (start, value) => start + (value * weight - start) * blend;
+          const lean = approach(initialLean, service ? 0.20 : Math.max(0, Math.min(0.41, (gaze.z - 0.10) * 0.96)));
+          const side = approach(initialSide, Math.max(-0.14, Math.min(0.14, gaze.x * 0.32)));
+          const angle = Math.atan2(gaze.x, Math.max(0.25, gaze.z));
+          const yaw = approach(initialYaw, angle * 0.18);
+          spine.rotation.x += lean - serviceLean; spine.rotation.z -= side - serviceSide;
+          spine.rotation.y += yaw - serviceYaw;
+          serviceLean = lean; serviceSide = side; serviceYaw = yaw;
+          const pitch = Math.atan2(1.4 - gaze.y, Math.hypot(gaze.x, gaze.z)) * 0.55 - lean * 0.6;
+          neck.rotation.y = startLook.y + (angle * 0.50 - startLook.y) * blend * weight;
+          neck.rotation.x = startLook.x + (pitch - startLook.x) * blend * weight;
+          const proximity = tracks.length === 2 && path.grip === 'card'
+            ? C.ik.smooth((0.29 - tracks[0].position.distanceTo(tracks[1].position)) / 0.15) : 0;
+          if (free) {
+            gripOffset[free].set(0, 0, 0);
+            poseDigits(free, 'relaxed', 1, 1 - Math.exp(-32 * dt));
+            const rest = group.localToWorld(joints['wrist' + free].userData.basePalmPos.clone());
+            poseArm(free, freeStart.clone().lerp(rest, C.ik.smooth(t * duration / 310)), true);
+          }
+          for (const track of tracks) {
+            const pressure = C.ik.gripWeight(track.waypoints, t, duration);
+            const offset = gripOffset[track.side].set(0, 0, 0);
+            const deal = path.packet
+              ? C.handPaths.packetPose(track.side, t, pressure, path === C.handPaths.PATHS.rifflePacket)
+              : path.deal && C.handPaths.cardPose(track.side, t);
+            if (deal || pinch[track.grip]) {
+              if (deal) offset.copy(pressOffset).multiplyScalar(deal.press).lerp(edgeOffset, deal.pinch);
+              else offset.set(...pinch[track.grip]).multiplyScalar(pressure);
+              if (track.side === 'L') offset.x *= -1;
+            }
+            poseArm(track.side, track.position, path.anchor === 'palm', proximity, deal);
+            poseDigits(track.side, track.grip, pressure, deal || pressure === 1 ? 1 : 1 - Math.exp(-32 * dt), deal);
+          }
+          for (const track of tracks) {
             for (const wp of track.waypoints) {
               if (wp.event && !wp.fired && wp.at <= t) {
                 wp.fired = true;
@@ -322,12 +447,20 @@
               }
             }
           }
-          if (t >= 1) { resolve(); if (!hold || app.REDUCED) hook.cancel(); }
+          if (!ended && activePathHook === hook) onProgress?.(t);
+          if (t >= 1) {
+            ended = true;
+            resolve();
+            if (!hold || app.REDUCED) hook.cancel(path.cycle && !app.REDUCED);
+          }
         };
         hook.cancel = (preserveLean = false) => {
           app.offFrame(hook);
           if (activePathHook === hook) {
-            if (!preserveLean) { spine.rotation.x -= serviceLean; serviceLean = 0; }
+            if (!preserveLean) {
+              clearLean();
+              for (const { side } of tracks) { gripOffset[side].set(0, 0, 0); poseDigits(side); }
+            }
             activePathHook = null;
           }
           resolve();
@@ -339,13 +472,14 @@
     }
 
     let travelCancel = null;
-    function walkTo(app, worldTarget, { ms } = {}) {
-      travelCancel?.(); activePathHook?.cancel();
+    function walkTo(app, worldTarget, { ms, carry } = {}) {
+      travelCancel?.(); activePathHook?.cancel(); clearLean();
       group.updateWorldMatrix(true, true);
       const destination = new THREE.Vector3(...worldTarget);
       if (group.parent) group.parent.worldToLocal(destination);
       const start = group.position.clone(), facing = group.quaternion.clone();
-      const duration = ms || Math.max(350, start.distanceTo(destination) / 0.9 * 1000);
+      const distance = start.distanceTo(destination);
+      const duration = ms || Math.max(350, distance / 0.9 * 1000);
       if (app.REDUCED) { group.position.copy(destination); return Promise.resolve(); }
       const token = ++tokens.body, gen = app.roomGen, t0 = performance.now();
       const yaw = Math.atan2(destination.x - start.x, destination.z - start.z);
@@ -354,21 +488,53 @@
         const hook = () => {
           if (tokens.body !== token || app.roomGen !== gen) { hook.cancel(); return; }
           const t = Math.min(1, (performance.now() - t0) / duration);
-          group.position.lerpVectors(start, destination, t);
-          group.quaternion.slerpQuaternions(facing, travelQ, Math.min(1, t / 0.16, (1 - t) / 0.16));
-          const phase = (performance.now() - t0) * 0.008;
+          const progress = C.ik.strideProgress(t);
+          const weight = C.ik.smooth(Math.min(t, 1 - t) / 0.18);
+          group.position.lerpVectors(start, destination, progress);
+          group.quaternion.slerpQuaternions(facing, travelQ, weight);
+          // Alternate stance and swing on a distance clock. In stance the
+          // ankle travels backwards relative to the hips exactly as fast
+          // as the body advances. Solve both knees against the same pelvis.
+          const stride = 0.92, phase = distance * progress / stride;
+          const planted = (0.25 - phase % 0.5) * stride * weight;
+          const leg = THIGH + SHIN;
+          const height = Math.sqrt(leg * leg - planted * planted) - 0.009 * weight;
+          spine.position.y = HIP_Y + height - leg;
           for (const [side, sign] of [['L', 1], ['R', -1]]) {
-            const swing = Math.sin(phase) * sign;
-            joints['hip' + side].rotation.x = swing * 0.32;
-            joints['knee' + side].rotation.x = Math.max(0, -swing) * 0.46;
+            const step = (phase + (side === 'L' ? 0 : 0.5)) % 1;
+            const swing = Math.max(0, (step - 0.5) * 2);
+            const lift = Math.sin(Math.PI * swing) ** 2 * 0.085 * weight;
+            const z = step < 0.5 ? planted : (C.ik.smooth(swing) - 0.5) * stride * 0.5 * weight;
+            const reach = Math.min(leg, Math.hypot(height - lift, z));
+            const knee = Math.acos(Math.min(1, (reach ** 2 - THIGH ** 2 - SHIN ** 2) / (2 * THIGH * SHIN)));
+            const hip = -Math.atan2(z, height - lift) - Math.atan2(SHIN * Math.sin(knee), THIGH + SHIN * Math.cos(knee));
+            joints['hip' + side].position.y = spine.position.y;
+            joints['hip' + side].rotation.x = hip;
+            joints['knee' + side].rotation.x = knee;
+            joints['ankle' + side].rotation.x = -hip - knee + lift * 1.6;
+            if (!activePathHook) {
+              const arm = joints['shoulder' + side];
+              arm.quaternion.copy(arm.userData.restQ);
+              if (carry === side) {
+                const held = joints['wrist' + side].userData.basePalmPos.clone();
+                held.y += 0.08 * weight;
+                poseArm(side, group.localToWorld(held), true);
+                poseDigits(side, 'chip', weight);
+              } else arm.rotation.x += (0.26 + sign * 0.19 * Math.cos(phase * Math.PI * 2)) * weight;
+            }
           }
           if (t >= 1) hook.cancel();
         };
         hook.cancel = () => {
           app.offFrame(hook); group.quaternion.copy(facing);
+          spine.position.y = HIP_Y;
           for (const side of ['L', 'R']) {
-            joints['hip' + side].quaternion.copy(joints['hip' + side].userData.restQ);
-            joints['knee' + side].quaternion.copy(joints['knee' + side].userData.restQ);
+            joints['hip' + side].position.y = HIP_Y;
+            if (!activePathHook && side === carry) poseDigits(side);
+            for (const name of ['hip', 'knee', 'ankle', ...(activePathHook ? [] : ['shoulder', 'elbow', 'wrist'])]) {
+              const joint = joints[name + side];
+              joint.quaternion.copy(joint.userData.restQ);
+            }
           }
           if (travelCancel === hook.cancel) travelCancel = null;
           resolve();
@@ -390,8 +556,9 @@
       return new THREE.Quaternion().setFromUnitVectors(DOWN, _v);
     }
 
-    function play(app, clipName, { refs = {}, ms, on = {} } = {}) {
-      if (C.ik && C.handPaths?.PATHS[clipName]) return playPath(app, C.handPaths.PATHS[clipName], { refs, ms, on });
+    function play(app, clipName, { refs = {}, ms, on = {}, onProgress } = {}) {
+      if (C.ik && C.handPaths?.PATHS[clipName]) return playPath(app, C.handPaths.PATHS[clipName], { refs, ms, on, onProgress });
+      if (clipName === 'armsRest') clearLean();
       const clip = C.gestures.CLIPS[clipName];
       if (!clip) return Promise.resolve();
       const token = ++tokens[clip.track];
@@ -443,7 +610,7 @@
     // in this rig's tokens object — see stopBubble's comment).
     const stop = (track) => {
       tokens[track] += 1;
-      if (track === 'arms') activePathHook?.cancel();
+      if (track === 'arms') { activePathHook?.cancel(); clearLean(); }
       if (track === 'body') travelCancel?.();
       if (track === 'mouth') C.assets.stopBubble(group);
     };
@@ -490,11 +657,11 @@
       let shiftPhase = Math.random() * Math.PI * 2;
       const hook = (dt, elapsed) => {
         if (app.roomGen !== gen) return app.offFrame(hook);
-        spine.rotation.z = Math.sin(elapsed * 0.8 + shiftPhase) * 0.02;
+        if (!activePathHook && !travelCancel && !isVisible(group)) return;
+        spine.rotation.z = Math.sin(elapsed * 0.8 + shiftPhase) * 0.02 - serviceSide;
         spine.rotation.x = Math.sin(elapsed * 0.55 + shiftPhase) * 0.012 + serviceLean;
-        const shift = Math.sin(elapsed * 0.25 + shiftPhase) * 0.05;
-        joints.hipL.rotation.z = shift;
-        joints.hipR.rotation.z = shift;
+        // Weight shifts through the torso. Rotating the resting hips
+        // about their sockets would slide both shoes across the floor.
         if (elapsed > nextBlink) { blinkEnd = elapsed + 0.13; nextBlink = elapsed + 2 + Math.random() * 3.5; }
         const blinking = elapsed < blinkEnd;
         eyes.forEach((e) => { e.scale.y = blinking ? 0.08 : 1; });
@@ -504,9 +671,9 @@
       return hook;
     }
 
-    return { group, joints, play, stop, say, lookAt, setIdle, walkTo, handContactWorld };
+    return { group, joints, play, stop, say, lookAt, setIdle, walkTo, handContactWorld, dispose };
   }
 
-  C.rig = { makeHumanRig };
+  C.rig = { makeHumanRig, isVisible };
   C.rigPalettes = { SKINS, HAIRS, VESTS };
 })();

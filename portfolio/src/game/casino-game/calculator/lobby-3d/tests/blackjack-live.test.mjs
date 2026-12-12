@@ -3,6 +3,63 @@ import assert from 'node:assert/strict';
 import * as live from '../blackjack-live.js';
 const { planPlayerCard, planDealerCard, settleTitle } = live;
 
+test('recovery follows the signed-in user, table and confirmed round through a failed payout', async () => {
+  const saved = new Map();
+  const storage = () => ({
+    getItem: k => saved.get(k) || null,
+    setItem: (k, value) => saved.set(k, value),
+    removeItem: k => saved.delete(k),
+  });
+  let user = 'first', open = { roundId: 'round-a' }, online = false;
+  const calls = [];
+  const wallet = {
+    openRound: () => open,
+    payout: async (game, gross) => {
+      calls.push([game, gross]);
+      if (!online) throw new Error('offline');
+      open = null;
+    },
+  };
+  const connect = (id = 'baccarat-micro') => live.cardPayouts(wallet, id, () => user, storage);
+  const original = connect();
+  original.remember('round-a', 98);
+  await assert.rejects(original.pay('round-a', 98), /offline/);
+  assert.deepEqual(connect().pending(), { roundId: 'round-a', gross: 98 });
+  assert.equal(connect('baccarat').pending(), null);
+  user = 'second';
+  assert.equal(connect().pending(), null);
+  await assert.rejects(original.pay('round-a', 98), /round-changed/);
+  user = 'first';
+  open = { roundId: 'round-b' };
+  assert.equal(connect().pending(), null);
+  await assert.rejects(original.pay('round-a', 98), /round-changed/);
+  open = { roundId: 'round-a', pending: true };
+  assert.equal(connect().pending(), null);
+  open.pending = false;
+  online = true;
+  await connect().pay('round-a', 98);
+  assert.deepEqual(calls, [['baccarat-micro', 98], ['baccarat-micro', 98]]);
+  assert.equal(saved.size, 0);
+});
+
+test('late payout confirmation cannot remove a later round’s recovery record', async () => {
+  let saved, roundId = 'first', confirm;
+  const wallet = {
+    openRound: () => ({ roundId }),
+    payout: () => new Promise(resolve => { confirm = resolve; }),
+  };
+  const payments = live.cardPayouts(wallet, 'blackjack', () => 'owner', () => ({
+    getItem: () => saved, setItem: (_, value) => { saved = value; }, removeItem: () => { saved = null; },
+  }));
+  payments.remember(roundId, 1000);
+  const pending = payments.pay(roundId, 1000);
+  roundId = 'second';
+  payments.remember(roundId, 0);
+  confirm();
+  await pending;
+  assert.deepEqual(payments.pending(), { roundId, gross: 0 });
+});
+
 const seat = { angle: Math.PI / 2, cardsR: 1.02, stackDr: 0.062, splitDx: 0.14, feltY: 0.83 };
 
 test('European deal goes clockwise from dealer left, up-card, then the same seat order', () => {

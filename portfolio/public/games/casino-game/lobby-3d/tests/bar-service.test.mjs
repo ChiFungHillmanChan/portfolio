@@ -7,8 +7,10 @@ function harness({ cancelAt = Infinity, actualMotion = false } = {}) {
   const context = vm.createContext({ console, performance });
   const load = path => vm.runInContext(readFileSync(new URL('../' + path, import.meta.url), 'utf8'), context);
   load('vendor/three-0.149.0.min.js');
+  load('src/engine/assets.js');
   vm.runInContext(`
     globalThis.CASINO = { app: { roomGen: 1 }, assets: {
+      makeRow: CASINO.assets.makeRow,
       canvasTexture: () => new THREE.Texture(),
       woodMaterial: color => new THREE.MeshStandardMaterial({ color }),
       ledStrip: () => new THREE.Group(), makeStool: () => new THREE.Group(),
@@ -66,6 +68,39 @@ test('bar has actual spirit bottles, a clear staff workwell and a working barbac
   const front = new T.Box3().setFromObject(station.getObjectByName('bar-counter-front'));
   assert.ok(front.min.z - actor.position.z >= 0.63, 'counter does not intersect the stationary bartender');
   assert.ok(station.userData.dimensions.workY < station.userData.dimensions.counterY);
+});
+
+test('shelf bottles share labels and retain their original heights and counts', () => {
+  const { station, T } = harness();
+  const labels = new Set(), transform = new T.Matrix4();
+  let instances = 0, small = 0, batches = 0;
+  station.traverse(part => {
+    if (part.material?.map) labels.add(part.material.map);
+    if (part.name !== 'bottle-glass' || !part.isInstancedMesh) return;
+    batches++;
+    for (let i = 0; i < part.count; i++) {
+      part.getMatrixAt(i, transform);
+      const scale = transform.elements[0], y = transform.elements[13];
+      if (Math.abs(y - 0.834) < 1e-6) {
+        assert.ok(Math.abs(scale - 0.72) < 1e-6);
+        small++;
+      } else {
+        assert.ok(Math.min(Math.abs(y - 1.311), Math.abs(y - 1.861)) < 1e-6);
+        assert.equal(scale, 1);
+      }
+      instances++;
+    }
+  });
+  assert.equal(batches, 7);
+  assert.equal(instances, 24);
+  assert.equal(small, 5);
+  assert.equal(labels.size, 10, 'sign, eight spirits and one neck print');
+  assert.equal(station.getObjectByName('bar-mat-rib').count, 28);
+  assert.equal(station.getObjectByName('bar-front-flute').count, 25);
+  const stock = station.getObjectByName('spirit-whisky');
+  assert.equal(stock.getObjectByName('bottle-neck-label').userData.closeDetail, true);
+  assert.equal(stock.getObjectByName('bottle-glass').userData.closeDetail, undefined);
+  assert.equal(station.userData.models.bottle.userData.cap.userData.closeDetail, undefined);
 });
 
 for (const [drink, glass, garnish, tools] of [
@@ -153,7 +188,7 @@ test('replacing a drink disposes its nested GPU resources while retaining shared
   let mapsDisposed = 0;
   for (const map of oldBottleMaps) map.addEventListener('dispose', () => mapsDisposed++);
   assert.equal(await service.demo('old-fashioned'), true);
-  assert.equal(mapsDisposed, oldBottleMaps.length, 'replaced bottle label textures are released');
+  assert.equal(mapsDisposed, 0, 'the matching service bottle shares the shelf prints');
   const oldGlass = service.drink, geometries = new Set();
   oldGlass.traverse(part => { if (part.geometry) geometries.add(part.geometry); });
   let geometryDisposals = 0, liquidDisposals = 0, sharedDisposals = 0;
@@ -164,6 +199,12 @@ test('replacing a drink disposes its nested GPU resources while retaining shared
   assert.equal(geometryDisposals, geometries.size, 'includes garnish and ice geometry below the glass');
   assert.equal(liquidDisposals, 1);
   assert.equal(sharedDisposals, 0, 'other displayed glasses still use the shared glass material');
+  assert.equal(await service.demo('martini'), true);
+  assert.equal(mapsDisposed, 0, 'switching spirits preserves the labels on the shelves');
+  assert.equal(bottle.userData.kind, 'VODKA');
+  assert.equal(bottle.getObjectByName('spirit-label').material,
+    station.getObjectByName('spirit-vodka').getObjectByName('spirit-label').material);
   service.dispose();
+  assert.equal(mapsDisposed, oldBottleMaps.length, 'the station releases its shared prints once');
   assert.equal(service.drink, null);
 });

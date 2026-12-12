@@ -7,30 +7,111 @@
   // like gestures.js aim refs; offsets/arcs are meters.
   const REFS = ['shoe', 'target', 'rack', 'rim'];
   const EVENTS = ['grab', 'contact', 'release'];
-  const EASINGS = ['inOutCubic', 'outCubic', 'outQuart', 'outBack'];
+  const EASINGS = ['inOutCubic', 'outCubic', 'outQuart', 'outBack', 'accelerate'];
 
-  const PATHS = {
-    // Baccarat uses a shoe-side draw, two-hand transfer above the open
-    // service strip, and a short right-hand slide. The dealer never tries
-    // to reach the player/banker display boxes across the chip bank.
-    baccaratDeal: { dur: 2000, continuous: true, grip: 'card', anchor: 'palm', hands: {
-      L: [
-        { at: 0.12, ref: 'shoe', offset: [0, 0.12, -0.025] },
-        { at: 0.22, ref: 'shoe', event: 'grab' },
-        { at: 0.34, ref: 'shoe', offset: [-0.035, 0.055, 0.14] },
-        { at: 0.52, ref: 'rack', offset: [0.045, 0, 0] },
-        { at: 0.64, ref: 'rack', offset: [0.045, 0, 0] },
-        { at: 0.90, ref: 'shoe', offset: [0, 0.12, -0.025] },
-        { at: 1, ref: 'shoe', offset: [0, 0.12, -0.025] },
-      ],
+  const twoHands = waypoints => ({ L: waypoints(1), R: waypoints(-1) });
+  // The right hand lifts clear, winds the ball back over the track, then
+  // snaps through release. The left hand sets the rotor moving first.
+  // Reverse the strokes, keeping the pickup hand on its side of the body.
+  const wheelLaunch = direction => ({
+    dur: 2250, continuous: true, grip: 'ball', anchor: 'palm', hands: {
       R: [
-        { at: 0.40, ref: 'rack', offset: [-0.045, 0.035, -0.025] },
-        { at: 0.54, ref: 'rack', offset: [-0.045, 0, 0], event: 'contact' },
-        { at: 0.68, ref: 'rack', offset: [-0.045, 0, 0] },
-        { at: 0.84, ref: 'target', event: 'release' },
+        { at: 0.16, ref: 'shoe', offset: [0, 0.135, -0.045] },
+        { at: 0.29, ref: 'shoe', event: 'grab' },
+        { at: 0.43, ref: 'shoe', offset: [-0.018, 0.21, -0.065] },
+        { at: 0.55, ref: 'rim', offset: [-direction * 0.087, 0.144, 0.022] },
+        { at: 0.67, ref: 'rim', offset: [-direction * 0.298, 0.055, -0.038] },
+        { at: 0.70, ref: 'rim', offset: [-direction * 0.285, 0.009, -0.037] },
+        { at: 0.77, ref: 'rim', ease: 'accelerate', event: 'release' },
+        { at: 0.82, ref: 'rim', offset: [direction * 0.129, 0.034, 0.035], ease: 'outCubic' },
+        { at: 0.90, ref: 'rim', offset: [direction * 0.134, 0.107, 0.095] },
         { at: 1, rest: true },
       ],
-    } },
+      L: [
+        { at: 0.32, ref: 'target', offset: [direction * 0.056, 0.18, -0.055] },
+        { at: 0.44, ref: 'target', offset: [direction * 0.01, 0.022, 0] },
+        { at: 0.48, ref: 'target', event: 'contact' },
+        { at: 0.61, ref: 'rack', ease: 'accelerate' },
+        { at: 0.68, ref: 'rack', offset: [-direction * 0.065, 0.031, -direction * 0.034], ease: 'outCubic' },
+        { at: 0.79, ref: 'target', offset: [0.068, 0.185, -0.095] },
+        { at: 1, rest: true },
+      ],
+    },
+  });
+  // One clock drives the skin, the card and the grip anchors. The left
+  // index draws the back through the port. Only once clear can the thumb
+  // hook underneath. The right hand starts palm-up and rolls face-up stock
+  // onto the cloth. Both hands touch the same plane during the hand-off.
+  const deal = { grab: 0.17, clear: 0.31, meet: 0.50, release: 0.84, tilt: 0.60,
+    edge: 0.054, inset: 0.075, outlet: 0.016, drop: 0.031 };
+  // The index descends to the lip in the first few centimetres of
+  // travel. The remainder of the draw tracks the stock horizontally.
+  function drawDrop(t) {
+    const u = C.ik.smooth((t - deal.grab) / (deal.clear - deal.grab));
+    return deal.drop * (Math.min(1, 6.7 * u) - u);
+  }
+  // Wind up and follow through. Unit slope at release matches the
+  // initial velocity of the card slide, falling to zero at either end.
+  function flick(t) {
+    const d = t - deal.release;
+    return d * Math.max(0, 1 - Math.abs(d) / 0.068) ** 2;
+  }
+  function cardPose(side, t) {
+    const ramp = (a, b) => C.ik.smooth((t - a) / (b - a));
+    if (side === 'L') {
+      const lift = ramp(deal.clear, 0.395);
+      const press = ramp(0.025, deal.grab);
+      return {
+        press: press * (1 - ramp(0.46, 0.52)), pinch: lift * (1 - ramp(0.545, 0.62)),
+        weight: press * (1 - ramp(0.57, 0.84)),
+        pitch: 0.56 * press * (1 - lift),
+        roll: 0.70 * press * (1 - ramp(deal.grab, 0.25))
+          - deal.tilt * ramp(0.395, 0.49) * (1 - ramp(0.54, 0.75)),
+      };
+    }
+    return {
+      press: 0, pinch: ramp(0.405, deal.meet) * (1 - ramp(deal.release, 0.915)),
+      weight: ramp(0.12, 0.40) * (1 - ramp(deal.release, 1)), pitch: 0,
+      roll: (Math.PI - deal.tilt) * ramp(0.14, 0.44) * (1 - ramp(0.555, 0.775)),
+    };
+  }
+  // The thumb opposes curled fingers around the outside of a packet.
+  // As the inside corners lift, both wrists bank inward, then relax one
+  // after the other through the staggered release.
+  function packetPose(side, t, pressure, riffle) {
+    const sign = side === 'L' ? 1 : -1;
+    const flex = riffle ? C.ik.smooth((t - 0.32) / 0.12)
+      * (1 - C.ik.smooth((t - 0.44 - sign * 0.012) / 0.25)) : 0;
+    return {
+      press: 0, pinch: pressure * (0.48 + 0.16 * flex), weight: pressure * 0.85,
+      pitch: 0.12 + 0.07 * flex, roll: -sign * pressure * (0.39 + 0.32 * flex),
+    };
+  }
+  function cardDeal(dur) {
+    const x = deal.edge * Math.cos(deal.tilt), y = deal.edge * Math.sin(deal.tilt);
+    return { dur, deal: true, continuous: true, grip: 'card', anchor: 'palm', hands: {
+      L: [
+        { at: 0.095, ref: 'shoe', offset: [-0.012, 0.095, -0.015] },
+        { at: deal.grab, ref: 'shoe', event: 'grab' },
+        { at: deal.clear, ref: 'shoe', offset: [-0.209, -deal.drop, 0.074] },
+        { at: 0.395, ref: 'shoe', offset: [-0.305, 0.114, 0.090] },
+        { at: 0.49, ref: 'rack', offset: [x, -y, 0] },
+        { at: 0.51, ref: 'rack', offset: [x, -y, 0] },
+        { at: 0.565, ref: 'rack', offset: [0.111, -0.042, -0.015] },
+        { at: 0.91, ref: 'shoe', offset: [-0.012, 0.095, -0.015], arc: 0.062 },
+        { at: 1, ref: 'shoe', offset: [-0.012, 0.095, -0.015] },
+      ],
+      R: [
+        { at: 0.36, ref: 'rack', offset: [-0.159, 0.072, -0.036] },
+        { at: deal.meet, ref: 'rack', offset: [-x, y, 0], event: 'contact' },
+        { at: 0.64, ref: 'rack', offset: [-0.08, 0.092, 0.030] },
+        { at: deal.release, ref: 'target', event: 'release' },
+        { at: 1, rest: true },
+      ],
+    } };
+  }
+  const PATHS = {
+    baccaratDeal: cardDeal(2000),
     baccaratRest: { dur: 650, continuous: true, anchor: 'palm', hands: {
       L: [{ at: 1, rest: true }], R: [{ at: 1, rest: true }],
     } },
@@ -51,7 +132,7 @@
     // mirrorBySide: engine swaps this to the LEFT arm when the shoe ref
     // sits on the dealer's left (group-local +x) — a right-handed draw from
     // a left-side shoe crosses the chest and reads broken.
-    dealCard: { dur: 520, grip: 'card', anchor: 'palm', mirrorBySide: 'shoe', hands: { R: [
+    dealCard: { dur: 660, continuous: true, grip: 'card', anchor: 'palm', mirrorBySide: 'shoe', hands: { R: [
       { at: 0.30, ref: 'shoe', offset: [0, 0, 0], ease: 'outCubic', event: 'grab' },
       { at: 0.74, ref: 'target', offset: [0, 0.035, 0], arc: 0.025, event: 'release' },
       { at: 1.00, ref: 'shoe', offset: [0, 0.07, 0.03] },
@@ -67,6 +148,45 @@
       { at: 0.30, ref: 'rack', offset: [0, 0.04, 0], ease: 'outCubic', event: 'grab' },
       { at: 0.74, ref: 'target', offset: [0, 0.04, 0], arc: 0.07, event: 'release' },
       { at: 1.00, rest: true },
+    ] } },
+    rouletteLaunch: wheelLaunch(1),
+    rouletteLaunchReverse: wheelLaunch(-1),
+    rouletteRake: { dur: 910, continuous: true, grip: 'rake', anchor: 'palm', hands: { R: [
+      { at: 0.12, ref: 'rack', offset: [0, 0.045, 0], event: 'grab' },
+      { at: 0.33, ref: 'target', arc: 0.04, event: 'contact' },
+      { at: 0.76, ref: 'rack' },
+      { at: 0.90, ref: 'rack', offset: [0, 0.055, 0], event: 'release' },
+      { at: 1, rest: true },
+    ] } },
+    // Cut a stack between the opposed thumb and fingers. Lift vertically
+    // before moving over the brass rim, then set the stack down squarely.
+    rouletteBank: { dur: 820, continuous: true, grip: 'chip', anchor: 'palm', hands: { L: [
+      { at: 0.16, ref: 'rack', offset: [0, 0.07, 0] },
+      { at: 0.27, ref: 'rack', event: 'grab' },
+      { at: 0.33, ref: 'rack' },
+      { at: 0.47, ref: 'rack', offset: [0, 0.087, 0] },
+      { at: 0.66, ref: 'target', offset: [0, 0.065, 0], arc: 0.021 },
+      { at: 0.78, ref: 'target', event: 'release' },
+      { at: 0.89, ref: 'target', offset: [0, 0.063, 0] },
+      { at: 1, rest: true },
+    ] } },
+    roulettePush: { dur: 530, continuous: true, grip: 'chip', anchor: 'palm', hands: { L: [
+      { at: 0.18, ref: 'rack', offset: [0, 0.051, 0] },
+      { at: 0.32, ref: 'rack', event: 'contact' },
+      { at: 0.43, ref: 'target', ease: 'accelerate', event: 'release' },
+      { at: 0.51, ref: 'rim', offset: [0, 0.019, 0], ease: 'outCubic' },
+      { at: 0.74, ref: 'target', offset: [0, 0.078, 0] },
+      { at: 1, rest: true },
+    ] } },
+    rouletteMarker: { dur: 560, continuous: true, grip: 'chip', anchor: 'palm', hands: { L: [
+      { at: 0.4, ref: 'rack', event: 'grab' },
+      { at: 0.69, ref: 'rack', offset: [0, 0.115, -0.02] },
+      { at: 1, rest: true },
+    ] } },
+    rouletteSetMarker: { dur: 650, continuous: true, grip: 'chip', anchor: 'palm', hands: { L: [
+      { at: 0.3, ref: 'target', offset: [0, 0.105, -0.06] },
+      { at: 0.54, ref: 'target', event: 'release' },
+      { at: 1, rest: true },
     ] } },
     // reach and rest fingers on the wheel rim (spinFollow completes it)
     spinReach: { dur: 480, hands: { R: [
@@ -90,37 +210,121 @@
       { at: 0.66, ref: 'rack', offset: [0, 0.03, 0], event: 'contact' },
       { at: 1.00, rest: true },
     ] } },
-    // two-hand circular wash over the felt around 'target'; counter-phase
-    // circles; cycle:true so consecutive plays chain into a smear
-    washCards: { dur: 1600, cycle: true, hands: {
-      L: [
-        { at: 0.25, ref: 'target', offset: [-0.16, 0.03, -0.08] },
-        { at: 0.50, ref: 'target', offset: [-0.06, 0.03, -0.16] },
-        { at: 0.75, ref: 'target', offset: [0.02, 0.03, -0.06] },
-        { at: 1.00, ref: 'target', offset: [-0.16, 0.03, -0.08] },
-      ],
-      R: [
-        { at: 0.25, ref: 'target', offset: [0.14, 0.03, 0.06] },
-        { at: 0.50, ref: 'target', offset: [0.04, 0.03, 0.14] },
-        { at: 0.75, ref: 'target', offset: [-0.04, 0.03, 0.04] },
-        { at: 1.00, ref: 'target', offset: [0.14, 0.03, 0.06] },
-      ],
-    } },
-    // riffle at 'target': hands together, alternate lift/drop; cycle:true
-    shuffleRiffle: { dur: 1100, cycle: true, hands: {
-      L: [
-        { at: 0.20, ref: 'target', offset: [-0.07, 0.05, 0], ease: 'outCubic' },
-        { at: 0.45, ref: 'target', offset: [-0.05, 0.10, 0.02] },
-        { at: 0.70, ref: 'target', offset: [-0.07, 0.04, 0] },
-        { at: 1.00, ref: 'target', offset: [-0.07, 0.05, 0] },
-      ],
-      R: [
-        { at: 0.20, ref: 'target', offset: [0.07, 0.05, 0], ease: 'outCubic' },
-        { at: 0.45, ref: 'target', offset: [0.05, 0.04, 0.02] },
-        { at: 0.70, ref: 'target', offset: [0.07, 0.10, 0] },
-        { at: 1.00, ref: 'target', offset: [0.07, 0.05, 0] },
-      ],
-    } },
+    blackjackDeal: cardDeal(1450),
+    // Close cards are squared by hand. Both palms travel in from the
+    // outside of the two rows, then one holds the packet for pickup.
+    squareRows: { dur: 1160, continuous: true, grip: 'card', anchor: 'palm',
+      hands: twoHands(sign => [
+        { at: 0.20, ref: 'target', offset: [sign * 0.435, 0.085, 0.07] },
+        { at: 0.32, ref: 'target', offset: [sign * 0.435, 0.012, 0.07], event: 'contact' },
+        { at: 0.76, ref: 'target', offset: [sign * 0.075, 0.012, 0], event: 'release' },
+        { at: 1, rest: true },
+      ]),
+    },
+    gatherPalm: { dur: 850, continuous: true, grip: 'card', anchor: 'palm', mirrorBySide: 'target', hands: { R: [
+      { at: 0.20, ref: 'target', offset: [0, 0.06, 0] },
+      { at: 0.35, ref: 'target', event: 'contact' },
+      { at: 0.79, ref: 'rack', event: 'release' },
+      { at: 1, rest: true },
+    ] } },
+    // The long end of a croupier's rake reaches beyond the arm. The hand
+    // moves along its handle as the blade comes back to the service strip.
+    drawRake: { dur: 1050, continuous: true, grip: 'rake', anchor: 'palm', mirrorBySide: 'target', hands: { R: [
+      { at: 0.12, ref: 'rack', offset: [0, 0.07, 0], event: 'grab' },
+      { at: 0.35, ref: 'target', arc: 0.04, event: 'contact' },
+      { at: 0.79, ref: 'rack', event: 'release' },
+      { at: 1, rest: true },
+    ] } },
+    // These two paths carry a vertical stack between the service strip
+    // and a row of the bank. Refs include the stack's actual grip height.
+    stackTransfer: { dur: 940, continuous: true, grip: 'chip', anchor: 'palm', mirrorBySide: 'shoe', hands: { R: [
+      { at: 0.19, ref: 'shoe', offset: [0, 0.055, 0] },
+      { at: 0.30, ref: 'shoe', event: 'grab' },
+      { at: 0.46, ref: 'shoe', offset: [0, 0.055, 0.018] },
+      { at: 0.72, ref: 'target', arc: 0.022, event: 'release' },
+      { at: 1, rest: true },
+    ] } },
+    // The left hand is on local +X when the dealer faces the players.
+    // Keep the hands on opposite sides of the pack, even at the join.
+    // The left hand takes the remaining stock while the right retrieves
+    // used cards. The same clearances are used in reverse after the cut.
+    unloadShoe: { packet: true, dur: 1470, continuous: true, anchor: 'palm', grip: 'card',
+      hands: twoHands(sign => {
+        const ref = sign > 0 ? 'shoe' : 'rack';
+        return [
+          { at: 0.18, ref, event: 'grab' },
+          { at: 0.33, ref, offset: [0.015 * sign, 0.045, 0] },
+          { at: 0.48, ref, offset: [0.015 * sign, 0.185, 0] },
+          { at: 0.85, ref: sign > 0 ? 'target' : 'rim', arc: 0.09, event: 'release' },
+          { at: 1, ref: 'target', offset: [sign * 0.064 - 0.055, 0.026, 0] },
+        ];
+      }),
+    },
+    washShoe: { dur: 1760, continuous: true, grip: 'card', anchor: 'palm',
+      hands: twoHands(sign => [
+        { at: 0.10, ref: 'shoe', offset: [sign * 0.051, 0, 0], event: 'grab' },
+        { at: 0.34, ref: 'target', offset: [sign * 0.215, 0.032, 0.025] },
+        { at: 0.53, ref: 'target', offset: [sign * 0.091, 0.026, 0.085] },
+        { at: 0.73, ref: 'target', offset: [sign * 0.246, 0.031, 0.005] },
+        { at: 0.94, ref: 'rack', offset: [sign * 0.272, 0, 0], event: 'release' },
+        { at: 1, ref: 'rack', offset: [sign * 0.282, 0.024, 0] },
+      ]),
+    },
+    rifflePacket: { packet: true, dur: 1830, continuous: true, grip: 'card', anchor: 'palm',
+      hands: twoHands(sign => [
+        { at: 0.12, ref: 'rack', offset: [sign * 0.289, 0, 0], event: 'grab' },
+        { at: 0.32, ref: 'shoe', offset: [sign * 0.138, 0, 0], arc: 0.065 },
+        { at: 0.44, ref: 'shoe', offset: [sign * 0.108, 0.033, 0.004] },
+        { at: 0.69, ref: 'shoe', offset: [sign * 0.109, 0.015, 0.005] },
+        { at: 0.79, ref: 'shoe', offset: [sign * 0.062, 0.015, 0] },
+        { at: 0.95, ref: 'target', offset: [sign * 0.060, 0, -0.025], arc: 0.052, event: 'release' },
+        { at: 1, ref: 'target', offset: [sign * 0.063, 0.024, -0.035] },
+      ]),
+    },
+    cutShoe: { packet: true, dur: 1270, continuous: true, grip: 'card', anchor: 'palm',
+      hands: twoHands(sign => [
+        { at: 0.14, ref: sign > 0 ? 'shoe' : 'rim', offset: [sign * 0.056, 0, -0.027], event: 'grab' },
+        { at: 0.39, ref: 'rack', offset: [sign * 0.184, 0, 0], arc: sign > 0 ? 0.055 : 0 },
+        { at: 0.55, ref: 'rack', offset: [sign * 0.184, sign < 0 ? 0.095 : 0, 0] },
+        { at: 0.84, ref: sign < 0 ? 'target' : 'rack', offset: [sign * 0.057, 0, 0], arc: sign < 0 ? 0.024 : 0, event: 'release' },
+        { at: 1, ref: 'target', offset: [sign * 0.064, 0.026, 0] },
+      ]),
+    },
+    reloadShoe: { packet: true, dur: 1540, continuous: true, grip: 'card', anchor: 'palm',
+      hands: twoHands(sign => [
+        { at: 0.14, ref: 'target', offset: [sign * 0.059, 0, 0], event: 'grab' },
+        { at: 0.51, ref: sign > 0 ? 'shoe' : 'rack', offset: [0.015, 0.185, 0], arc: 0.09 },
+        { at: 0.66, ref: sign > 0 ? 'shoe' : 'rack', offset: [0.015, 0.045, 0] },
+        { at: 0.81, ref: sign > 0 ? 'shoe' : 'rack', event: 'release' },
+        { at: 0.89, ref: sign > 0 ? 'shoe' : 'rack', offset: [-0.036, 0.088, 0] },
+        { at: 1, rest: true },
+      ]),
+    },
+    washCards: { dur: 1550, cycle: true, continuous: true, grip: 'card', anchor: 'palm',
+      hands: twoHands(sign => [
+        { at: 0.18, ref: 'target', offset: [sign * 0.075, 0.022, 0], event: 'grab' },
+        { at: 0.39, ref: 'target', offset: [sign * 0.21, 0.018, -0.025] },
+        { at: 0.58, ref: 'target', offset: [sign * 0.16, 0.015, 0.072] },
+        { at: 0.76, ref: 'target', offset: [sign * 0.07, 0.018, 0.04] },
+        { at: 1, ref: 'target', offset: [sign * 0.067, 0.032, 0], event: 'release' },
+      ]),
+    },
+    shuffleRiffle: { dur: 1750, cycle: true, continuous: true, grip: 'card', anchor: 'palm',
+      hands: twoHands(sign => [
+        { at: 0.14, ref: 'target', offset: [sign * 0.058, 0.032, 0], event: 'grab' },
+        { at: 0.33, ref: 'target', offset: [sign * 0.158, 0.024, 0] },
+        { at: 0.44, ref: 'target', offset: [sign * 0.122, 0.054, 0.009] },
+        { at: 0.73, ref: 'target', offset: [sign * 0.106, 0.024, 0] },
+        { at: 0.90, ref: 'target', offset: [sign * 0.057, 0.036, 0], event: 'release' },
+        { at: 1, ref: 'target', offset: [sign * 0.065, 0.055, 0] },
+      ]),
+    },
+    loadPacket: { dur: 890, continuous: true, anchor: 'palm', grip: 'card', mirrorBySide: 'target', hands: { R: [
+      { at: 0.23, ref: 'shoe', event: 'grab' },
+      { at: 0.43, ref: 'shoe', offset: [0, 0.095, 0] },
+      { at: 0.75, ref: 'target', arc: 0.038, event: 'release' },
+      { at: 1, rest: true },
+    ] } },
   };
 
   function validatePath(p) {
@@ -154,5 +358,5 @@
     return errs;
   }
 
-  C.handPaths = { PATHS, REFS, EVENTS, validatePath };
+  C.handPaths = { PATHS, REFS, EVENTS, validatePath, deal, cardPose, packetPose, drawDrop, flick };
 })();

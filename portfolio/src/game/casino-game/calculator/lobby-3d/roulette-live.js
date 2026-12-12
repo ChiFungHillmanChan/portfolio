@@ -9,7 +9,8 @@
 //                   the ball lands on the game's pre-decided result
 //   ball landed   → result appended to the table's tote board, then the game
 //                   is told to reveal/settle and betting reopens.
-import { betSpots, boardStats, EU_WHEEL } from './roulette-map.js';
+import { bindFelt } from './felt-input.js';
+import { betSpots, boardStats, EU_WHEEL, onRacetrack, rouletteHit } from './roulette-map.js';
 import { bannerSub, resultSpeech } from './roulette-call.js';
 
 let active = null;
@@ -49,20 +50,27 @@ export function openRouletteLive({ table }) {
   const clampWest = (p) => { p[0] = Math.max(p[0], floorRect.x0 + 0.3); return p; };
   const poses = {
     // player side of the printed layout, looking across the whole felt
-    betting: { pos: clampWest(toWorld(0.45, 0, 2.05)), look: toWorld(-0.1, 0.86, -0.3) },
+    betting: { pos: clampWest(toWorld(0.12, 0, 1.87)), look: toWorld(0.12, 0.7, 0.18), eyeY: 2.27 },
+    launch: { pos: clampWest(toWorld(-1.58, 0, 1.50)), look: toWorld(-2.22, 1.02, -0.23), eyeY: 1.93 },
+    bank: { pos: clampWest(toWorld(-1.13, 0, 0.22)), look: toWorld(-1.34, 0.84, -0.46), eyeY: 1.54 },
+    settle: { pos: clampWest(toWorld(-0.1, 0, 2.1)), look: toWorld(-0.1, 0.94, 0.02), eyeY: 2.04 },
     // overhead wheel shot: the camera rises over the table edge beside the
     // bowl and looks steeply down at its centre, so the number ring and the
     // counter-rotating ball read clearly during the whole spin (the old
     // eye-height side pose showed the wheel edge-on)
-    wheel: { pos: clampWest(toWorld(-1.95, 0, 0.95)), look: toWorld(-2.35, 0.95, 0), eyeY: 2.75 },
+    wheel: { pos: clampWest(toWorld(-2.21, 0, 0.66)), look: toWorld(-2.35, 0.92, 0.18), eyeY: 2.56 },
   };
 
+  const frame = (pose, ms) => C.app.glideTo(pose.pos, pose.look, ms, { eyeY: pose.eyeY });
+  const quicknav = document.getElementById('quicknav');
+  if (quicknav) quicknav.hidden = true;
   const wrap = document.createElement('div');
   wrap.id = 'rouletteLive';
   wrap.innerHTML = `
     <div class="rl-bar">
       <span class="rl-title">${(table.tierName || '').toUpperCase()} ROULETTE · ${table.limitsText || ''}</span>
       <span class="rl-status" aria-live="polite"></span>
+      <button type="button" class="rl-layout" hidden>All bets</button>
       <button type="button" class="rl-leave">Leave table</button>
     </div>
     <iframe class="rl-frame" title="Roulette betting table"
@@ -93,6 +101,7 @@ export function openRouletteLive({ table }) {
     sessionSpins.push(n === '00' ? 0 : Number(n) || 0);
     rig.userData.setBoardStats(boardStats(sessionSpins, EU_WHEEL));
   };
+  rig.userData.setBets([]);
   rig.userData.setBoardStats(null);   // fresh board on entry
 
   async function runSpin(result) {
@@ -101,18 +110,18 @@ export function openRouletteLive({ table }) {
     status.textContent = 'No more bets — spinning…';
     C.sound?.sayNoMoreBets();
     wrap.classList.add('rl-hidden');
-    await C.app.glideTo(poses.wheel.pos, poses.wheel.look, 1000, { eyeY: poses.wheel.eyeY });
+    await frame(poses.launch, 930);
     if (closed) return;
-    const spinSound = C.sound?.ballSpin(rig.userData.spinDurationMs || 7600);
-    await rig.userData.spinTo(result);
-    spinSound?.stop();
+    await rig.userData.spinTo(result, { onLaunch: () => {
+      if (!closed && !C.app.REDUCED) frame(poses.wheel, 1050);
+    } });
     if (closed) return;
     pushSpin(result);
     C.app.banner(String(result), bannerSub(result), 2000);   // zero is neither even nor odd
     C.sound?.say(resultSpeech(result));
 
     // dealer marks the number, sweeps losers, pays winners — camera on the felt
-    await C.app.glideTo(poses.betting.pos, poses.betting.look, 900);
+    await frame(poses.settle, 920);
     if (closed) return;
     await rig.userData.placeDolly(result);
     if (closed) return;
@@ -128,25 +137,71 @@ export function openRouletteLive({ table }) {
         const [spot] = betSpots(single, G);
         return spot ? { ...spot, factor: w.factor } : null;
       }).filter(Boolean);
-      await rig.userData.settleBets({ losingSpots, winningSpots });
+      await rig.userData.settleBets({
+        losingSpots, winningSpots,
+        onBank: () => { if (!closed) frame(poses.bank, 720); },
+        onPush: () => { if (!closed) frame(poses.settle, 740); },
+      });
       if (closed) return;
+      // With no winning stacks there was no push to carry the camera
+      // back over the felt. Follow the dealer to the marker as they walk.
+      if (losingSpots.length && !winningSpots.length && !C.app.REDUCED) frame(poses.settle, 740);
     }
     await rig.userData.liftDolly();
     if (closed) return;
-    postToGame({ type: 'reveal' });
-    await new Promise((r) => setTimeout(r, 800));
-    if (closed) return;
-    wrap.classList.remove('rl-hidden');
-    status.textContent = '';
-    spinning = false;
   }
+
+  // A long walk to settle several groups must not race the iframe's
+  // disconnect fallback. Keep its watchdog alive only while presenting.
+  async function present(result) {
+    if (spinning || closed) return;
+    const heartbeat = setInterval(() => { if (!closed) postToGame({ type: 'presenting' }); }, 5000);
+    try {
+      await runSpin(result);
+    } catch (error) {
+      console.error('[roulette] interrupted animation', error);
+      rig.userData.cancelSpin?.();
+    } finally {
+      clearInterval(heartbeat);
+      if (!closed) {
+        postToGame({ type: 'reveal' });
+        await frame(poses.betting, 720);
+        wrap.classList.remove('rl-hidden');
+        status.textContent = compact ? 'Tap a number, line or outside bet' : '';
+        spinning = false;
+      }
+    }
+  }
+
+  let compact = false, ready = false;
+  const toggle = wrap.querySelector('.rl-layout');
+  function setCompact(value, track = false) {
+    compact = value;
+    toggle.textContent = compact ? 'All bets' : 'Use 3D felt';
+    toggle.setAttribute('aria-expanded', String(!compact));
+    wrap.classList.toggle('rl-compact', compact);
+    status.textContent = compact ? 'Tap a number, line or outside bet' : '';
+    postToGame({ type: 'layout', compact, ...(track && { track }) });
+  }
+  toggle.onclick = () => setCompact(!compact);
+  const unbind = bindFelt(C.app, rig, 0.86, (x, z) => {
+    if (!ready || !compact || spinning) return null;
+    if (onRacetrack(x, z, G)) return { track: true, label: 'Open neighbour and call bets' };
+    return rouletteHit(x, z, G);
+  }, spot => {
+    if (spot.track) setCompact(false, true);
+    else postToGame({ type: 'felt-bet', betType: spot.type, betValue: spot.value });
+  }, wrap);
 
   let lastBetTotal = 0;
   const onMsg = (ev) => {
     if (ev.origin !== window.location.origin || ev.source !== iframe.contentWindow) return;
     const d = ev.data;
     if (!d || d.source !== 'cg-roulette') return;
-    if (d.type === 'wallet-refresh-ready') {
+    if (d.type === 'ready') {
+      ready = true; toggle.hidden = false;
+      setCompact(true);
+    } else if (d.type === 'wallet-refresh-ready') {
       // A purchase may complete while the iframe's module imports load.
       if (walletRefreshPending) postToGame({ type: 'wallet-refresh' });
     } else if (d.type === 'wallet-refreshed') {
@@ -159,7 +214,7 @@ export function openRouletteLive({ table }) {
         else if (d.total === 0 && lastBetTotal > 0) C.sound?.play('chipSweep');
         lastBetTotal = d.total;
       }
-    } else if (d.type === 'spin') runSpin(d.result);
+    } else if (d.type === 'spin') present(d.result);
     else if (d.type === 'stat-spin') pushSpin(d.result);   // Skip-100 simulated history
   };
   window.addEventListener('message', onMsg);
@@ -169,18 +224,24 @@ export function openRouletteLive({ table }) {
     closed = true;
     rig.userData.cancelSpin?.();
     window.removeEventListener('message', onMsg);
+    unbind();
+    rig.userData.setSeated?.(false);
+    if (quicknav) quicknav.hidden = false;
     wrap.remove();
     rig.userData.setBets([]);
+    C.app.tableBusy = null;
     C.app.inputLocked = false;
     C.music?.duck(false);
     active = null;
     const a = C.world.anchorById(table.id);
     if (a) C.app.goToAnchor(a);
   }
-  wrap.querySelector('.rl-leave').addEventListener('click', close);
+  wrap.querySelector('.rl-leave').addEventListener('click', () => { if (!spinning) close(); });
 
+  C.app.tableBusy = () => spinning;
   C.app.inputLocked = true;
-  C.app.glideTo(poses.betting.pos, poses.betting.look, 1100)
+  rig.userData.setSeated?.(true);
+  frame(poses.betting, 1100)
     .then(() => { if (!closed) rig.userData.buyIn(); });
 
   active = { close, tableId: table.id, spinning: () => spinning, refreshWallet };

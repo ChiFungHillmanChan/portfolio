@@ -4,8 +4,13 @@
   // ---------- canvas texture ----------
   function canvasTexture(w, h, draw) {
     const cv = document.createElement('canvas');
-    cv.width = w; cv.height = h;
-    draw(cv.getContext('2d'));
+    // Preserve logical print coordinates and ray targets while keeping
+    // the large felt and number-ring maps close to their display size.
+    const scale = w >= 2048 && C.app?.IS_MOBILE ? (C.app.IS_PHONE ? 0.625 : 0.75) : 1;
+    cv.width = Math.round(w * scale); cv.height = Math.round(h * scale);
+    const ctx = cv.getContext('2d');
+    if (scale !== 1) ctx.scale(cv.width / w, cv.height / h);
+    draw(ctx);
     const tx = new THREE.CanvasTexture(cv);
     tx.encoding = THREE.sRGBEncoding;
     tx.anisotropy = 4;
@@ -124,8 +129,12 @@
     return new THREE.MeshStandardMaterial({ map: tx, roughness: 0.95, metalness: 0 });
   }
 
-  function woodMaterial(color = '#4a2c17') {
-    const tx = canvasTexture(256, 256, (ctx) => {
+  // The same finish recurs on table bases, plaques and trim. Keep one
+  // grain canvas per finish, but let each prop tune its own gloss.
+  const woodPrints = new Map();
+  function woodGrain(color) {
+    if (woodPrints.has(color)) return woodPrints.get(color);
+    const tx = C.assets.canvasTexture(256, 256, (ctx) => {
       ctx.fillStyle = color; ctx.fillRect(0, 0, 256, 256);
       for (let i = 0; i < 60; i++) {
         const x = Math.random() * 256;
@@ -143,11 +152,106 @@
       ctx.fillStyle = g; ctx.fillRect(0, 0, 256, 256);
     });
     tx.wrapS = tx.wrapT = THREE.RepeatWrapping;
-    return new THREE.MeshStandardMaterial({ map: tx, roughness: 0.55, metalness: 0.05 });
+    if (woodPrints.size < 16) woodPrints.set(color, tx);
+    return tx;
+  }
+
+  function woodMaterial(color = '#4a2c17') {
+    return new THREE.MeshStandardMaterial({ map: woodGrain(color), roughness: 0.55, metalness: 0.05 });
   }
 
   function goldMaterial() {
     return new THREE.MeshStandardMaterial({ color: '#c9a227', metalness: 0.85, roughness: 0.25 });
+  }
+
+  // Print the cloth grain into the cached layout, so it softens the ink as
+  // well as the ground. The tile keeps the cost independent of table count.
+  function clothGrain(ctx, w, h) {
+    const tile = document.createElement('canvas');
+    tile.width = tile.height = 128;
+    const brush = tile.getContext('2d');
+    for (let y = 0; y < 128; y += 2) {
+      for (let x = y % 4; x < 128; x += 4) {
+        brush.fillStyle = Math.random() > 0.52 ? '#fff4d7' : '#00110e';
+        brush.globalAlpha = Math.random() * 0.11;
+        brush.fillRect(x, y, 3, 1);
+      }
+    }
+    ctx.fillStyle = ctx.createPattern(tile, 'repeat');
+    ctx.fillRect(0, 0, w, h);
+  }
+
+  // Waxed oxblood armrest. UVs run along the rail, with one repeat every
+  // ~20 cm. Keep the small pebble texture shared between identical tables.
+  let armrest = null;
+  function armrestMaterial() {
+    if (armrest) return armrest;
+    const map = C.assets.canvasTexture(256, 128, (ctx) => {
+      ctx.fillStyle = '#392022'; ctx.fillRect(0, 0, 256, 128);
+      for (let i = 0; i < 6400; i++) {
+        const x = Math.random() * 256, y = Math.random() * 128;
+        ctx.fillStyle = 'rgba(13,7,3,.23)'; ctx.fillRect(x, y, 2, 1.4);
+        ctx.fillStyle = 'rgba(244,195,151,.06)'; ctx.fillRect(x, y + 1, 2, 1);
+      }
+    });
+    map.wrapS = map.wrapT = THREE.RepeatWrapping;
+    armrest = new THREE.MeshStandardMaterial({ map, roughness: 0.54 });
+    return armrest;
+  }
+
+  // Static stock in a slotted tray. Composite the edge prints at varying
+  // rotations along each roll, keeping a full rack to eight chip meshes.
+  // Wager and payout chips are still individual, independently movable chips.
+  const rackTemplates = new Map();
+  function makeDealerRack(values, depth) {
+    // These two layouts are fixed for the lifetime of the floor. Clone
+    // the object transforms while sharing each roll's composited print.
+    const key = depth + '/' + values.join(',');
+    if (rackTemplates.has(key)) return rackTemplates.get(key).clone();
+    const bank = new THREE.Group();
+    const base = new THREE.MeshStandardMaterial({ color: '#181519', metalness: 0.23, roughness: 0.42 });
+    const trim = new THREE.MeshStandardMaterial({ color: '#be965d', roughness: 0.38, metalness: 0.57 });
+    const width = values.length * 0.09;
+    const part = (size, at, material) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), material);
+      mesh.position.set(...at);
+      mesh.castShadow = mesh.receiveShadow = true;
+      bank.add(mesh);
+    };
+    part([width + 0.02, 0.02, depth], [0, 0.01, 0], base);
+    for (const end of [-1, 1]) {
+      part([width + 0.02, 0.022, 0.008], [0, 0.031, end * (depth / 2 - 0.004)], base);
+      part([width + 0.02, 0.003, 0.008], [0, 0.0435, end * (depth / 2 - 0.004)], trim);
+    }
+    const dividers = new THREE.InstancedMesh(new THREE.BoxGeometry(0.01, 0.031, depth - 0.016), trim, values.length + 1);
+    const pose = new THREE.Matrix4();
+    for (let i = 0; i < dividers.count; i++) {
+      dividers.setMatrixAt(i, pose.makeTranslation(i * 0.09 - width / 2, 0.0355, 0));
+    }
+    dividers.userData.closeDetail = true;
+    dividers.castShadow = dividers.receiveShadow = true;
+    bank.add(dividers);
+    values.forEach((value, i) => {
+      const roll = C.chips.makeChip(value);
+      const count = Math.floor((depth - 0.023) / C.chips.CHIP_H) - i % 3;
+      const edge = roll.material[0].map;
+      roll.material[0] = roll.material[0].clone();
+      roll.material[0].map = C.assets.canvasTexture(128, 256, (ctx) => {
+        for (let j = 0; j < count; j++) {
+          const dx = (i * 7 + j * 13 + j * j * 2) % 16;
+          const y = Math.round(256 * j / count), h = Math.round(256 * (j + 1) / count) - y;
+          ctx.drawImage(edge.image, dx, y, 128, h);
+          ctx.drawImage(edge.image, dx - 128, y, 128, h);
+        }
+      });
+      roll.scale.y = count;
+      roll.rotation.x = Math.PI / 2;
+      roll.position.set((i + 0.5) * 0.09 - width / 2, 0.02 + C.chips.CHIP_RADIUS, 0);
+      roll.userData.closeDetail = true;
+      bank.add(roll);
+    });
+    if (rackTemplates.size < 2) rackTemplates.set(key, bank.clone());
+    return bank;
   }
 
   function carpetMaterial(color = '#7a1f1f') {
@@ -173,12 +277,50 @@
   }
 
   // ---------- stool ----------
+  const SEAT_H = 0.075;
+  let cushion = null;
+  function makeCushion() {
+    if (cushion) return cushion.clone();
+    const map = C.assets.canvasTexture(256, 256, ctx => {
+      const tone = ctx.createRadialGradient(128, 128, 20, 128, 128, 128);
+      tone.addColorStop(0, '#5e3330'); tone.addColorStop(0.77, '#622f2e');
+      tone.addColorStop(0.96, '#4d2426'); tone.addColorStop(1, '#34191a');
+      ctx.fillStyle = tone; ctx.fillRect(0, 0, 256, 256);
+      for (const x of [83, 173]) {
+        for (const y of [83, 173]) {
+          const tuft = ctx.createRadialGradient(x, y, 0, x, y, 32);
+          tuft.addColorStop(0, '#93574b'); tuft.addColorStop(0.13, '#6d3732');
+          tuft.addColorStop(0.15, '#271313'); tuft.addColorStop(1, '#32141800');
+          ctx.fillStyle = tuft; ctx.fillRect(x - 32, y - 32, 64, 64);
+        }
+      }
+      ctx.strokeStyle = '#b88a6a'; ctx.lineWidth = 0.9; ctx.setLineDash([3, 2]);
+      ctx.beginPath(); ctx.arc(128, 128, 111, 0, Math.PI * 2); ctx.stroke();
+      clothGrain(ctx, 256, 256);
+    });
+    // Shape the cover from its centre out over the rolled edge, indenting
+    // the leather below each button. The top stays at the seat's eye datum.
+    const radii = [0.04, 0.085, 0.114, 0.146, 0.185, 0.212, 0.225, 0.23, 0.23, 0.22];
+    const drop = [0, 0.001, 0.002, 0.002, 0.004, 0.01, 0.019, 0.03, 0.059, SEAT_H];
+    const geometry = new THREE.CylinderGeometry(1, 1, SEAT_H, 32, radii.length - 1);
+    const { position, uv } = geometry.attributes;
+    for (let i = 0; i < position.count; i++) {
+      const row = Math.round((0.5 - position.getY(i) / SEAT_H) * (radii.length - 1));
+      const x = position.getX(i) * radii[row], z = position.getZ(i) * radii[row];
+      const d = Math.hypot(Math.abs(x) - 0.081, Math.abs(z) - 0.081);
+      const indent = row === radii.length - 1 ? 0 : Math.max(0, 0.012 - d * 0.24);
+      position.setXYZ(i, x, SEAT_H / 2 - drop[row] - indent, z);
+      uv.setXY(i, 0.5 + x / 0.46, 0.5 + z / 0.46);
+    }
+    geometry.computeVertexNormals();
+    cushion = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ map, roughness: 0.56 }));
+    return cushion.clone();
+  }
+
   function makeStool({ seatHeight = 0.52 } = {}) {
     const group = new THREE.Group();
-    const seatH = 0.075;
-    const seatMat = new THREE.MeshStandardMaterial({ color: '#4d2928', roughness: 0.83, metalness: 0 });
-    const seat = new THREE.Mesh(new THREE.CylinderGeometry(0.215, 0.23, seatH, 32), seatMat);
-    seat.position.y = seatHeight - seatH / 2;
+    const seat = makeCushion();
+    seat.position.y = seatHeight - SEAT_H / 2;
     seat.castShadow = true; seat.receiveShadow = true;
     group.add(seat);
 
@@ -186,7 +328,9 @@
     // geometry rotated by a guessed angle), so it always spans exactly from
     // the seat underside down to the floor with no gap or overshoot.
     const legMat = steelMaterial();
-    const topY = seatHeight - seatH, topR = 0.15, footR = 0.19;
+    const topY = seatHeight - SEAT_H, topR = 0.15, footR = 0.19;
+    const legs = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.02, 0.016, 1, 10), legMat, 4);
+    const leg = new THREE.Object3D();
     for (let i = 0; i < 4; i++) {
       const angle = Math.PI / 4 + i * Math.PI / 2;
       const cos = Math.cos(angle), sin = Math.sin(angle);
@@ -196,18 +340,57 @@
       const len = dir.length();
       const mid = new THREE.Vector3().addVectors(top, foot).multiplyScalar(0.5);
 
-      const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, len, 10), legMat);
+      leg.scale.y = len;
       leg.position.copy(mid);
       leg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
-      leg.castShadow = true; leg.receiveShadow = true;
-      group.add(leg);
+      leg.updateMatrix(); legs.setMatrixAt(i, leg.matrix);
     }
-    const seam = new THREE.Mesh(new THREE.TorusGeometry(0.218, 0.003, 6, 32),
-      new THREE.MeshStandardMaterial({ color: '#84625a', roughness: 0.9 }));
-    seam.rotation.x = Math.PI / 2; seam.position.y = seatHeight - 0.015; group.add(seam);
+    legs.castShadow = true; legs.receiveShadow = true; group.add(legs);
+    const seam = new THREE.Mesh(new THREE.TorusGeometry(0.23, 0.003, 6, 32),
+      new THREE.MeshStandardMaterial({ color: '#ba885c', roughness: 0.58, metalness: 0.38 }));
+    seam.userData.closeDetail = true;
+    seam.rotation.x = Math.PI / 2; seam.position.y = seatHeight - 0.055; group.add(seam);
     const rest = new THREE.Mesh(new THREE.TorusGeometry(0.175, 0.009, 6, 24), legMat);
     rest.rotation.x = Math.PI / 2; rest.position.y = seatHeight * 0.31; group.add(rest);
     return group;
+  }
+
+  // A row of seats has four distinct surfaces, regardless of seat count.
+  // Use the same transforms as a standalone stool, including the four splayed
+  // leg matrices. A ray through any seat still hits its owning table.
+  let stoolParts;
+  function makeStools(centres) {
+    if (!stoolParts) stoolParts = makeStool().children;
+    return makeRow(stoolParts, centres.map(([x, z]) => [x, 0, z]));
+  }
+
+  // Each centre supplies an [x, y, z] position and optional uniform scale.
+  // Group at table scale so each row shares its parent's visibility.
+  function makeRow(parts, centres) {
+    const row = new THREE.Group();
+    const matrix = new THREE.Matrix4(), origin = new THREE.Matrix4(), size = new THREE.Vector3();
+    for (const part of parts) {
+      const count = part.isInstancedMesh ? part.count : 1;
+      const batch = new THREE.InstancedMesh(part.geometry, part.material, centres.length * count);
+      batch.castShadow = part.castShadow;
+      batch.receiveShadow = part.receiveShadow;
+      batch.renderOrder = part.renderOrder;
+      batch.name = part.name;
+      if (part.userData.closeDetail) batch.userData.closeDetail = true;
+      part.updateMatrix();
+      centres.forEach(([x, y, z, scale = 1], i) => {
+        origin.makeTranslation(x, y, z).scale(size.setScalar(scale)).multiply(part.matrix);
+        for (let j = 0; j < count; j++) {
+          if (part.isInstancedMesh) {
+            part.getMatrixAt(j, matrix);
+            matrix.premultiply(origin);
+          } else matrix.copy(origin);
+          batch.setMatrixAt(i * count + j, matrix);
+        }
+      });
+      row.add(batch);
+    }
+    return row;
   }
 
   // ---------- dealer / staff figure ----------
@@ -216,10 +399,8 @@
   // Call sites hold the facade reference — it never changes identity.
   function makeDealer(opts = {}) {
     const app = C.app;
-    const procedural = C.rig.makeHumanRig(opts);
     const root = new THREE.Group();
-    root.add(procedural.group);
-    let impl = procedural;
+    let impl, procedural;
     let idleWanted = false;
     let procIdle = null;
     const facade = {
@@ -258,9 +439,11 @@
     };
     if (app && !app.REDUCED) {
       C.character?.attach(app, root, opts, (charImpl) => {
-        ['arms', 'head', 'body', 'mouth'].forEach((t) => procedural.stop(t));
-        procIdle?.cancel?.();
-        root.remove(procedural.group);
+        if (procedural) {
+          procIdle?.cancel?.();
+          procedural.dispose();
+          procIdle = procedural = null;
+        }
         impl = charImpl;
         if (idleWanted) impl.setIdle(app);
         // Shift-change walk (v2 spec): table dealers (opts.walkIn) walk in
@@ -285,6 +468,12 @@
           app.onFrame(watch);
         }
       });
+    }
+    // A preloaded character attaches synchronously. Only build the fallback
+    // if loading is pending, disabled or failed.
+    if (!impl) {
+      impl = procedural = C.rig.makeHumanRig(opts);
+      root.add(procedural.group);
     }
     root.userData.rig = facade;
     root.userData.idle = (a) => facade.setIdle(a);
@@ -458,8 +647,9 @@
 
   // Tier-colored LED glow pad under a table: soft radial wash on the floor
   // that doubles as the proximity-highlight rig (setBright flips intensity).
+  let glowTexture;
   function makeGlowPad(w, d, color) {
-    const tx = canvasTexture(128, 128, (ctx) => {
+    glowTexture ??= C.assets.canvasTexture(128, 128, (ctx) => {
       const g = ctx.createRadialGradient(64, 64, 8, 64, 64, 64);
       g.addColorStop(0, 'rgba(255,255,255,0.9)');
       g.addColorStop(0.55, 'rgba(255,255,255,0.5)');
@@ -467,7 +657,7 @@
       ctx.fillStyle = g; ctx.fillRect(0, 0, 128, 128);
     });
     const mat = new THREE.MeshBasicMaterial({
-      map: tx, color, transparent: true, opacity: 0.4, depthWrite: false, fog: false,
+      map: glowTexture, color, transparent: true, opacity: 0.4, depthWrite: false, fog: false,
     });
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d), mat);
     mesh.rotation.x = -Math.PI / 2;
@@ -480,6 +670,7 @@
   C.assets = {
     canvasTexture, roundRect, speechBubbleOn, stopBubble, feltMaterial, woodMaterial, goldMaterial, carpetMaterial,
     carpetModern, marbleMaterial, steelMaterial, glassMaterial, ledStrip, makeNeonSign,
-    makeGlowPad, makeStool, makeDealer, makePlaque, makeSign,
+    makeGlowPad, makeStool, makeStools, makeRow, makeDealer, makePlaque, makeSign,
+    clothGrain, armrestMaterial, makeDealerRack,
   };
 })();

@@ -2,23 +2,21 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
+import { blackjackHit } from '../blackjack-live.js';
 
 const root = new URL('../', import.meta.url);
 const context = vm.createContext({ console });
 const load = (path) => vm.runInContext(readFileSync(new URL(path, root), 'utf8'), context, { filename: path });
 load('vendor/three-0.149.0.min.js');
 load('src/logic/layouts.js');
+load('src/engine/assets.js');
 // The real Three meshes are under test. Canvas rendering and room dressing
 // are unrelated to their bounds, so only those external services are stubbed.
 vm.runInContext(`
   CASINO.assets = {
+    ...CASINO.assets,
     canvasTexture: () => new THREE.Texture(),
-    woodMaterial: (color) => new THREE.MeshStandardMaterial({ color }),
     goldMaterial: () => new THREE.MeshStandardMaterial({ color: '#b78b35' }),
-    makeStool: () => new THREE.Group(),
-    makeGlowPad: () => {
-      const g = new THREE.Group(); g.userData.setBright = () => {}; return g;
-    },
   };
 `, context);
 load('src/engine/cards.js');
@@ -40,6 +38,120 @@ test('blackjack skirt and felt occupy the same player-facing half-disc', () => {
     assert.ok(box.max[2] > 1.59, 'extends toward the player arc');
     assert.ok(box.min[0] < -1.59 && box.max[0] > 1.59, 'full left/right table width');
   }
+});
+
+test('blackjack ink is the sole playing surface and the rail clears the six chip paths', () => {
+  const check = vm.runInContext(`(() => {
+    const table = CASINO.floor.tables.blackjack();
+    const bj = table.userData.bj, radius = 1.6;
+    table.updateMatrixWorld(true);
+    const down = new THREE.Vector3(0, -1, 0);
+    const apron = table.children.find((part) => part.geometry?.type === 'CylinderGeometry');
+    const felt = table.getObjectByName('blackjack-felt');
+    const rail = table.getObjectByName('blackjack-arm-rail');
+    const uv = felt.geometry.attributes.uv, p = felt.geometry.attributes.position;
+    for (let i = 0; i < uv.count; i++) {
+      if (Math.abs(uv.getX(i) - (0.5 + p.getX(i) / (2 * radius))) > 1e-6 ||
+          Math.abs(uv.getY(i) - (1 + p.getY(i) / radius)) > 1e-6) return 'incorrect print scale';
+    }
+    for (const seat of bj.freeSeats) {
+      const [x, , z] = bj.spotLocal(seat, 'main');
+      const ray = new THREE.Raycaster(new THREE.Vector3(x, 1, z), down);
+      if (ray.intersectObject(apron).length || !ray.intersectObject(felt).length) return 'overlapping felt';
+      const [rx, rz] = bj.seatPoint(bj.seatAngle(seat), radius);
+      ray.set(new THREE.Vector3(rx, 1, rz), down);
+      const crown = ray.intersectObject(rail)[0].point.y - bj.feltY;
+      if (!(crown > 0.02 && crown < 0.035)) return 'rail height';
+    }
+    return 'ok';
+  })()`, context);
+  assert.equal(check, 'ok');
+});
+
+test('blackjack clicks register inside the three circles at the selected seat only', () => {
+  const bj = vm.runInContext('CASINO.floor.tables.blackjack().userData.bj', context);
+  for (const seat of bj.freeSeats) {
+    for (const id of ['main', 'perfectPair', 'twentyOnePlus3']) {
+      const [x, , z] = bj.spotLocal(seat, id);
+      const radius = id === 'main' ? bj.seat.mainRadius : bj.seat.sideRadius;
+      assert.equal(blackjackHit(bj, seat, x, z), id);
+      assert.equal(blackjackHit(bj, seat, x + radius - 0.001, z), id);
+      assert.equal(blackjackHit(bj, seat, x + radius + 0.001, z), null);
+      assert.equal(blackjackHit(bj, (seat + 1) % bj.seat.count, x, z), null);
+    }
+  }
+});
+
+test('upholstered seats clear the apron and neighbouring blackjack table', () => {
+  const { count, height, gap } = vm.runInContext(`(() => {
+    const table = CASINO.floor.tables.blackjack();
+    const seats = table.getObjectByName('blackjack-stools');
+    const cushions = seats.children[0];
+    const bounds = index => {
+      const matrix = new THREE.Matrix4();
+      cushions.getMatrixAt(index, matrix);
+      return new THREE.Box3().setFromBufferAttribute(cushions.geometry.attributes.position).applyMatrix4(matrix);
+    };
+    const left = bounds(0), right = bounds(cushions.count - 1);
+    return { count: cushions.count, height: left.max.y, gap: 3.9 + left.min.x - right.max.x };
+  })()`, context);
+  assert.equal(count, 6);
+  assert.ok(Math.abs(height - 0.52) < 1e-6);
+  assert.ok(gap > 0.03, 'adjacent end seats have separate cushions');
+});
+
+test('a rotated table can be picked through all six instanced cushions', () => {
+  const table = context.CASINO.floor.tables.blackjack();
+  const T = context.THREE;
+  const seats = table.getObjectByName('blackjack-stools');
+  assert.deepEqual(Array.from(seats.children, part => part.count), [6, 24, 6, 6]);
+  table.rotation.y = 0.72;
+  table.position.set(13, 0, -7);
+  table.updateMatrixWorld(true);
+  const cushions = seats.children[0], matrix = new T.Matrix4();
+  for (let i = 0; i < cushions.count; i++) {
+    cushions.getMatrixAt(i, matrix);
+    const center = new T.Vector3().setFromMatrixPosition(matrix).applyMatrix4(cushions.matrixWorld);
+    center.y = 1;
+    const ray = new T.Raycaster(center, new T.Vector3(0, -1, 0));
+    const hit = ray.intersectObject(table, true).find(item => item.object === cushions);
+    assert.equal(hit.instanceId, i);
+    assert.ok(Math.abs(hit.point.y - 0.52) < 1e-6);
+  }
+});
+
+test('static rows apply each uniform scale to local offsets before translating the group', () => {
+  const { THREE: T, CASINO: C } = context;
+  const box = new T.Mesh(new T.BoxGeometry());
+  box.position.set(0.5, 0.7, 0.1);
+  const [batch] = C.assets.makeRow([box], [[2, 1, -1, 0.6], [-4, 3, 0]]).children;
+  const matrix = new T.Matrix4();
+  batch.getMatrixAt(0, matrix);
+  assert.ok(new T.Vector3().setFromMatrixPosition(matrix).distanceTo(new T.Vector3(2.3, 1.42, -0.94)) < 1e-6);
+  batch.getMatrixAt(1, matrix);
+  assert.ok(new T.Vector3().setFromMatrixPosition(matrix).distanceTo(new T.Vector3(-3.5, 3.7, 0.1)) < 1e-6);
+});
+
+test('shared floor prints retain independent finishes, highlights and rack placements', () => {
+  const { assets: A, chips } = context.CASINO;
+  const dark = A.woodMaterial('#241408'), other = A.woodMaterial('#241408');
+  dark.roughness = 0.25;
+  assert.equal(other.map, dark.map);
+  assert.notEqual(other.roughness, dark.roughness);
+  assert.notEqual(other.map, A.woodMaterial('#4b281c').map);
+  const pad = A.makeGlowPad(2, 1, '#00ff00'), neighbour = A.makeGlowPad(2, 1, '#00ff00');
+  pad.userData.setBright(true);
+  assert.equal(neighbour.material.map, pad.material.map);
+  assert.notEqual(neighbour.material.opacity, pad.material.opacity);
+
+  const bank = () => A.makeDealerRack([25, 100, 100, 500, 500, 1000, 1000, 5000], 0.19);
+  const first = bank(), second = bank();
+  const firstRoll = rack => rack.children.find(o => o.userData.value === 25);
+  assert.equal(firstRoll(first).material[0].map, firstRoll(second).material[0].map);
+  assert.notEqual(firstRoll(first).material[0].map, chips.makeChip(25).material[0].map);
+  assert.equal(first.children.find(o => o.isInstancedMesh).count, 9);
+  firstRoll(first).position.set(0, 0, 0);
+  assert.notEqual(firstRoll(second).position.x, 0);
 });
 
 test('shoe mouth mesh transform exactly matches each table card draw origin', () => {

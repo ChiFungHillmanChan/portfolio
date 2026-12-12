@@ -3,69 +3,116 @@
   C.floor = C.floor || {};
   C.floor.tables = C.floor.tables || {};
 
-  // Blackjack arc table. v2 upgrade over the v1 room: the felt is a PRINTED
-  // layout (arc lettering + insurance band + seat circles) instead of plain
-  // green. Group origin = table center at floor level; +Z = player arc side.
+  // The dealer edge is z = 0, seats face inward from the positive Z arc.
   const TABLE_R = 1.6, APRON_H = 0.18, FELT_Y = 0.83;
-  // Geometry lives in C.layouts.blackjack.seat — but layouts.js loads first
-  // in SRC_ORDER, so read it lazily inside the builder, not at module scope.
-  const seatSpin = (a) => Math.PI / 2 - a;
+  const seatAngle = (i) => {
+    const seat = C.layouts.blackjack.seat;
+    return ((seat.angleStart - i * seat.angleStep) * Math.PI) / 180;
+  };
 
-  // Half-disc UV mapping (CircleGeometry): canvas px = (512 + cos(a)·R·320,
-  // 512 + sin(a)·R·320) for a world point at polar (a, R) on the felt —
-  // the playable half lives in the canvas' LOWER half.
-  const CX = 512, CY = 512;
-
-  function arcText(ctx, text, r, a0, a1, font, fill) {
-    ctx.font = font;
-    ctx.fillStyle = fill;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    const chars = [...text];
-    const total = a0 - a1; // sweep (a0 > a1, reading left→right through the bottom)
-    chars.forEach((ch, i) => {
-      const a = a0 - (total * (i + 0.5)) / chars.length;
-      ctx.save();
-      ctx.translate(CX + Math.cos(a) * r, CY + Math.sin(a) * r);
-      ctx.rotate(a - Math.PI / 2);
-      ctx.fillText(ch, 0, 0);
-      ctx.restore();
-    });
-  }
-
+  // The layout uses a full 2:1 canvas. Circles are ink on the same surface
+  // as the rules and card guides, registered to the live bet positions.
+  let feltTexture = null;
   function makeBlackjackFeltTexture() {
-    return C.assets.canvasTexture(1024, 1024, (ctx) => {
-      ctx.fillStyle = '#0b5d3b';
-      ctx.fillRect(0, 0, 1024, 1024);
-      for (let i = 0; i < 3000; i++) {
-        ctx.fillStyle = `rgba(255,255,255,${Math.random() * 0.025})`;
-        ctx.fillRect(Math.random() * 1024, 512 + Math.random() * 512, 1, 1);
+    if (feltTexture) return feltTexture;
+    const L = C.layouts.blackjack, S = L.seat;
+    const W = 2048, H = 1024, unit = H / TABLE_R;
+    const GOLD = '#e6bb73', IVORY = '#fff2ca';
+    feltTexture = C.assets.canvasTexture(W, H, (ctx) => {
+      ctx.translate(W / 2, 0);
+      const nap = ctx.createRadialGradient(0, 460, 90, 0, 0, H);
+      nap.addColorStop(0, '#086249');
+      nap.addColorStop(0.78, '#065640');
+      nap.addColorStop(0.95, '#074431');
+      nap.addColorStop(1, '#032b23');
+      ctx.fillStyle = nap;
+      ctx.fillRect(-H, 0, W, H);
+      ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+      const line = (r, start, end, weight, ink) => {
+        ctx.beginPath(); ctx.arc(0, 0, r * unit, start, end);
+        ctx.strokeStyle = ink; ctx.lineWidth = weight; ctx.stroke();
+      };
+      const at = (angle, r, offset, draw) => {
+        const [x, z] = L.seatPoint(angle, r, offset);
+        ctx.save(); ctx.translate(x * unit, z * unit);
+        ctx.rotate(angle - Math.PI / 2);
+        draw();
+        ctx.restore();
+      };
+      const lettering = (text, r, font, tracking, ink) => {
+        ctx.font = font; ctx.fillStyle = ink;
+        const advances = [...text].map((c) => (ctx.measureText(c).width + tracking) / (r * unit));
+        let angle = Math.PI / 2 + advances.reduce((a, b) => a + b) / 2;
+        [...text].forEach((c, i) => {
+          at(angle - advances[i] / 2, r, 0, () => ctx.fillText(c, 0, 0));
+          angle -= advances[i];
+        });
+      };
+
+      // Only rules offered by the European game belong on the cloth.
+      const start = Math.PI * 0.17, end = Math.PI - start;
+      for (const r of [0.644, 0.774, 0.89]) line(r, start, end, 3, GOLD);
+      for (const r of [0.63, 0.904]) line(r, start, end, 1.5, GOLD);
+      line(0.832, start, end, 70, 'rgba(0,27,24,.38)');
+      lettering('BLACKJACK PAYS 3 TO 2', 0.71, 'bold 54px Georgia, serif', 5, IVORY);
+      lettering('DEALER STANDS ON ALL 17s', 0.833, 'bold 28px Georgia, serif', 4, GOLD);
+      for (const angle of [start, end]) {
+        at(angle, 0.767, 0, () => {
+          ctx.strokeStyle = GOLD; ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.moveTo(0, -88); ctx.lineTo(0, 88); ctx.stroke();
+          ctx.font = '55px Georgia, serif'; ctx.fillStyle = GOLD;
+          ctx.fillText('♦', angle === start ? 38 : -38, 0);
+        });
       }
 
-      // House procedure is European (no hole card), with S17 retained.
-      ctx.fillStyle = 'rgba(240,216,120,0.6)';
-      ctx.font = '18px Georgia, serif'; ctx.textAlign = 'center';
-      ctx.fillText('DEALER STANDS ON ALL 17', CX, CY + 176);
-
-      // insurance band (closest to the dealer)
-      ctx.strokeStyle = 'rgba(240,216,120,0.55)';
-      ctx.lineWidth = 3;
-      for (const r of [195, 245]) {
-        ctx.beginPath();
-        ctx.arc(CX, CY, r, (22 * Math.PI) / 180, (158 * Math.PI) / 180);
-        ctx.stroke();
+      // Dealer hand, then one numbered position per seat. Leave room for
+      // the cards to fan in, and for a split stake beside the main circle.
+      ctx.strokeStyle = 'rgba(239,222,172,.49)'; ctx.lineWidth = 2;
+      for (const [x, , z] of L.dealerSlots) {
+        const w = (C.layouts.CARD_W + 0.008) * unit, h = (C.layouts.CARD_H + 0.008) * unit;
+        C.assets.roundRect(ctx, x * unit - w / 2, z * unit - h / 2, w, h, 8); ctx.stroke();
       }
-      arcText(ctx, 'INSURANCE PAYS 2 TO 1', 220,
-        (148 * Math.PI) / 180, (32 * Math.PI) / 180,
-        'bold 26px Georgia, serif', 'rgba(240,216,120,0.7)');
-
-      // main arc lettering between the band and the seat circles. Bet circles
-      // are NOT painted here — they are decals placed by the table code with
-      // the same polar math as the chips, so chips always land dead-center.
-      arcText(ctx, 'BLACKJACK PAYS 3 TO 2', 275,
-        (155 * Math.PI) / 180, (25 * Math.PI) / 180,
-        'bold 38px Georgia, serif', 'rgba(240,216,120,0.85)');
+      line(1.509, 0.06, Math.PI - 0.06, 2, 'rgba(243,207,137,.59)');
+      const roundel = (r, ink, weight, fill) => {
+        ctx.beginPath(); ctx.arc(0, 0, r, 0, 2 * Math.PI);
+        if (fill) { ctx.fillStyle = fill; ctx.fill(); }
+        ctx.strokeStyle = ink; ctx.lineWidth = weight; ctx.stroke();
+      };
+      for (let i = 0; i < S.count; i++) {
+        const a = seatAngle(i);
+        at(a, S.mainR, 0, () => {
+          roundel(S.mainRadius * unit, GOLD, 4, '#074132');
+          roundel(S.mainRadius * unit - 8, IVORY, 2);
+          ctx.fillStyle = IVORY; ctx.font = 'bold 25px Georgia, serif';
+          ctx.fillText('MAIN', 0, 1);
+        });
+        for (const side of [-1, 1]) {
+          at(a, S.sideR, side * S.sideDx, () => {
+            roundel(S.sideRadius * unit, GOLD, 3, side < 0 ? '#87293a' : '#183858');
+            ctx.fillStyle = IVORY; ctx.font = 'bold 23px Arial, sans-serif';
+            ctx.fillText(side < 0 ? 'PP' : '21+3', 0, 1, 58);
+          });
+        }
+        at(a, S.cardsR, 0, () => {
+          ctx.fillStyle = 'rgba(248,227,174,.5)'; ctx.font = 'italic 42px Georgia, serif';
+          ctx.fillText(String(i + 1), 0, 0);
+          for (const side of [-1, 1]) {
+            ctx.fillRect(32 * side - 12, 0, 24, 2);
+          }
+        });
+        if (i + 1 < S.count) {
+          at((a + seatAngle(i + 1)) / 2, 1.25, 0, () => {
+            ctx.fillStyle = 'rgba(222,206,147,.42)';
+            ctx.fillRect(-1, -125, 2, 110); ctx.fillRect(-1, 15, 2, 110);
+            ctx.font = '25px Georgia, serif'; ctx.fillText('♦', 0, 0);
+          });
+        }
+      }
+      ctx.translate(-H, 0);
+      C.assets.clothGrain(ctx, W, H);
     });
+    feltTexture.anisotropy = 8;
+    return feltTexture;
   }
 
   // opts: { tierName, limitsText, minChipLabel, accent, withDealer }
@@ -74,16 +121,15 @@
     const L = C.layouts.blackjack;
     const S = L.seat;
     const seatPoint = L.seatPoint;
-    const seatAngle = (i) => ((S.angleStart - i * S.angleStep) * Math.PI) / 180;
     const SEAT_COUNT = S.count, SEAT_R = S.stoolR;
-    const MAIN_R = S.mainR, SIDE_R = S.sideR, SIDE_DX = S.sideDx, CARDS_R = S.cardsR;
+    const MAIN_R = S.mainR, SIDE_R = S.sideR, SIDE_DX = S.sideDx;
     const g = new THREE.Group();
 
     // CylinderGeometry starts on +Z and sweeps toward +X. Rotate its half
     // cylinder so the straight dealer edge and +Z felt semicircle coincide.
     const skirt = new THREE.Mesh(
-      new THREE.CylinderGeometry(TABLE_R, TABLE_R, APRON_H, 32, 1, false, 0, Math.PI),
-      A.woodMaterial('#241408'),
+      new THREE.CylinderGeometry(TABLE_R, TABLE_R, APRON_H, 96, 1, true, 0, Math.PI),
+      A.woodMaterial('#4b281c'),
     );
     skirt.rotation.y = -Math.PI / 2;
     skirt.position.y = FELT_Y - APRON_H / 2;
@@ -111,94 +157,71 @@
       foot.castShadow = true; foot.receiveShadow = true; g.add(foot);
     }
 
-    // felt half-disc with the printed layout (thetaStart=π + rot.x=-π/2
-    // lands the arc on +Z face-up — v1 verified)
-    const felt = new THREE.Mesh(
-      new THREE.CircleGeometry(TABLE_R, 48, Math.PI, Math.PI),
-      new THREE.MeshStandardMaterial({ map: makeBlackjackFeltTexture(), roughness: 0.92 }),
-    );
-    felt.rotation.x = -Math.PI / 2;
-    felt.position.y = FELT_Y;
-    felt.receiveShadow = true;
-    g.add(felt);
+    // The skirt has no upper cap. A wooden face in the felt plane flickers
+    // through the layout, especially at seated eye height or across the pit.
+    const geometry = new THREE.CircleGeometry(TABLE_R, 96, Math.PI, Math.PI);
+    const uv = geometry.attributes.uv;
+    for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * 2);
+    const felt = new THREE.Mesh(geometry,
+      new THREE.MeshStandardMaterial({ map: makeBlackjackFeltTexture(), roughness: 0.97 }));
+    felt.name = 'blackjack-felt';
+    felt.rotation.x = -Math.PI / 2; felt.position.y = FELT_Y;
+    felt.receiveShadow = true; g.add(felt);
+    const bottom = new THREE.Mesh(new THREE.CircleGeometry(TABLE_R, 96, 0, Math.PI), skirt.material);
+    bottom.rotation.x = Math.PI / 2; bottom.position.y = FELT_Y - APRON_H; g.add(bottom);
 
-    // wood rim: half-torus traces the same arc (rot.x=+π/2 — v1 verified)
-    const rim = new THREE.Mesh(
-      new THREE.TorusGeometry(TABLE_R, 0.05, 10, 48, Math.PI),
-      A.woodMaterial('#3a2214'),
-    );
-    rim.rotation.x = Math.PI / 2;
-    rim.position.y = FELT_Y;
-    rim.castShadow = true; rim.receiveShadow = true;
-    g.add(rim);
-    const rimBack = new THREE.Mesh(new THREE.BoxGeometry(TABLE_R * 2 + 0.1, 0.05, 0.08),
-      A.woodMaterial('#3a2214'));
-    rimBack.position.set(0, FELT_Y, -0.02);
-    g.add(rimBack);
-
-    // dealer card boxes on the flat-edge side of the insurance band
-    L.dealerSlots.forEach((slot) => {
-      const box = C.cards.makeCardBoxDecal();
-      box.position.set(slot[0], FELT_Y + 0.004, slot[2]);
-      g.add(box);
-    });
-
-    // per-seat bet spots: main circle nearest the player, PP + 21+3 side bets
-    // in a row directly above it, everything oriented toward that seat
-    for (let i = 0; i < SEAT_COUNT; i++) {
-      const a = seatAngle(i);
-      const spin = seatSpin(a);
-      const [cardX, cardZ] = seatPoint(a, CARDS_R);
-      const handZone = C.cards.makeCardBoxDecal();
-      handZone.rotation.set(-Math.PI / 2, 0, spin);
-      handZone.position.set(cardX, FELT_Y + 0.002, cardZ);
-      g.add(handZone);
-      [
-        { radius: MAIN_R, tangent: 0,        r: 0.095, label: 'MAIN' },
-        { radius: SIDE_R, tangent: -SIDE_DX, r: 0.055, label: 'PP' },
-        { radius: SIDE_R, tangent: SIDE_DX,  r: 0.055, label: '21+3' },
-      ].forEach(({ radius, tangent, r, label }) => {
-        const [x, z] = seatPoint(a, radius, tangent);
-        const decal = C.chips.makeSpotDecal({ label, r });
-        decal.rotation.set(-Math.PI / 2, 0, spin);
-        decal.position.set(x, FELT_Y + 0.004, z);
-        g.add(decal);
-      });
+    // A broad, low armrest clears chips slid from the player's rack. Two
+    // parallel seams follow the crown, with a brass inlay in the wood below.
+    const leather = A.armrestMaterial();
+    const arc = (r, tube, y, material, segments = 6) => {
+      const mesh = new THREE.Mesh(new THREE.TorusGeometry(r, tube, segments, 96, Math.PI), material);
+      mesh.userData.closeDetail = tube < 0.01;
+      mesh.rotation.x = Math.PI / 2; mesh.position.y = y;
+      mesh.receiveShadow = true; g.add(mesh);
+      return mesh;
+    };
+    const rim = arc(TABLE_R, 0.075, FELT_Y - 0.014, leather, 20);
+    rim.name = 'blackjack-arm-rail';
+    rim.scale.z = 0.56; rim.castShadow = true;
+    const railUV = rim.geometry.attributes.uv;
+    for (let i = 0; i < railUV.count; i++) {
+      railUV.setXY(i, railUV.getX(i) * 25, railUV.getY(i) * 3);
     }
+    const thread = new THREE.MeshStandardMaterial({ color: '#af8b69', roughness: 1 });
+    for (const side of [-1, 1]) {
+      arc(TABLE_R + side * 0.05, 0.0013, FELT_Y + 0.017, thread);
+    }
+    const brass = new THREE.MeshStandardMaterial({ color: '#ca9c61', roughness: 0.38, metalness: 0.55 });
+    arc(TABLE_R, 0.005, FELT_Y - 0.065, brass);
+    arc(TABLE_R, 0.003, FELT_Y - 0.147, brass);
+    const rimBack = new THREE.Mesh(new THREE.BoxGeometry(TABLE_R * 2 + 0.15, 0.076, 0.06), leather);
+    rimBack.position.set(0, FELT_Y - 0.014, -0.03); g.add(rimBack);
 
-    const shoeGroup = C.cards.makeShoe();
+    const shoeGroup = C.cards.makeShoe(L.decks);
+    g.userData.shoe = shoeGroup;
     shoeGroup.position.set(...L.shoePos);
     shoeGroup.rotation.y = L.shoeYaw;
     g.add(shoeGroup);
-    const discard = C.cards.makeDiscardTray();
+    const discard = C.cards.makeDiscardTray(L.decks);
+    g.userData.discard = discard;
     discard.position.set(...L.discardPos);
     g.add(discard);
 
-    // Low chip rack inset at the dealer edge, leaving the card row clear.
-    const station = new THREE.Group();
-    const trayMat = new THREE.MeshStandardMaterial({ color: '#201a14', roughness: 0.5, metalness: 0.3 });
-    const trayBase = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.018, 0.19), trayMat);
-    trayBase.position.y = 0.009; trayBase.receiveShadow = true; station.add(trayBase);
-    for (const side of [-1, 1]) {
-      const lip = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.024, 0.008), trayMat);
-      lip.position.set(0, 0.023, side * 0.095); station.add(lip);
-    }
-    [25, 100, 100, 500, 500, 1000, 1000, 5000].forEach((value, i) => {
-      const stack = C.chips.makeChipStack(value, 8);
-      stack.position.set(-0.315 + i * 0.09, 0.020, 0); station.add(stack);
-      const divider = new THREE.Mesh(new THREE.BoxGeometry(0.006, 0.025, 0.19), trayMat);
-      divider.position.set(-0.36 + i * 0.09, 0.026, 0); station.add(divider);
-    });
+    const station = A.makeDealerRack([25, 100, 100, 500, 500, 1000, 1000, 5000], 0.19);
+    station.name = 'blackjack-chip-rack';
     station.position.set(...L.rackPos); g.add(station);
 
     // stools — every seat is open for a real player; no demo props on the
     // felt (cards/chips only appear from actual live play)
-    for (let i = 0; i < SEAT_COUNT; i++) {
-      const stool = A.makeStool();
+    const stools = A.makeStools(Array.from({ length: SEAT_COUNT }, (_, i) => {
       const a = seatAngle(i);
-      stool.position.set(Math.cos(a) * SEAT_R, 0, Math.sin(a) * SEAT_R);
-      g.add(stool);
-    }
+      // Aisle spacing is 3.9 m per table. Tuck the end stools partway
+      // under the apron so adjoining seats clear each other by 4 cm.
+      const radius = i === 0 || i === SEAT_COUNT - 1 ? SEAT_R - 0.14 : SEAT_R;
+      return [Math.cos(a) * radius, Math.sin(a) * radius];
+    }));
+    stools.name = 'blackjack-stools';
+    g.add(stools);
 
     let dealerRig = null;
     if (opts.withDealer) {

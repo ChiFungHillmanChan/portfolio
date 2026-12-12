@@ -6,14 +6,9 @@
   let fadeGen = 0;
 
   const REDUCED = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  // A phone held LANDSCAPE is wider than 768px, so the old max-width test
-  // silently gave phones the desktop budget (shadows, antialias, 2x pixel
-  // ratio). Detect the DEVICE instead: coarse pointer + a screen whose
-  // short side is phone/small-tablet sized (orientation-proof via min()).
-  const IS_MOBILE = matchMedia('(pointer: coarse)').matches &&
-    Math.min(screen.width, screen.height) <= 820;
-  // gates #rotate-gate (style.css): portrait phones must turn landscape
-  if (IS_MOBILE) document.documentElement.classList.add('is-mobile');
+  const budget = C.renderBudget.device();
+  const IS_MOBILE = budget.mobile;
+  if (budget.phone) document.documentElement.classList.add('is-mobile');
 
   // First-person player: position on the floor plane + yaw/pitch. yaw 0 faces
   // +Z (south); yaw π/2 faces +X (east, into the casino).
@@ -75,7 +70,7 @@
 
   C.app = {
     scene: null, camera: null, renderer: null, player: P,
-    REDUCED, IS_MOBILE,
+    REDUCED, IS_MOBILE, IS_PHONE: budget.phone,
 
     init(opts = {}) {
       ui = opts.ui || null;
@@ -93,19 +88,25 @@
         return to2D();
       }
       canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); to2D(); });
-      renderer.setPixelRatio(Math.min(devicePixelRatio, IS_MOBILE ? 1.5 : 2));
-      renderer.setSize(innerWidth, innerHeight);
       renderer.shadowMap.enabled = !IS_MOBILE;
       renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       const scene = new THREE.Scene();
       const camera = new THREE.PerspectiveCamera(58, innerWidth / innerHeight, 0.05, 120);
-      Object.assign(C.app, { renderer, scene, camera });
+      // The scene itself is an identity transform. Keep it from forcing
+      // world-matrix updates all the way through hidden branches.
+      scene.matrixAutoUpdate = false;
+      const visibility = C.renderBudget.visibility();
+      Object.assign(C.app, { renderer, scene, camera, registerStation: visibility.register });
 
-      addEventListener('resize', () => {
-        camera.aspect = innerWidth / innerHeight;
+      let dirtySize = true, wakeUntil = 0;
+      function resize() {
+        const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight);
+        camera.aspect = w / h;
         camera.updateProjectionMatrix();
-        renderer.setSize(innerWidth, innerHeight);
-      });
+        renderer.setDrawingBufferSize(w, h, C.renderBudget.pixelRatio(budget, w, h, devicePixelRatio));
+        dirtySize = false;
+      }
+      resize();
 
       // ----- input: drag-look (mouse AND touch) vs tap (move / pick) -----
       // Pointer capture keeps the drag alive even when the pointer leaves the
@@ -141,7 +142,7 @@
         if (wasDrag) return;
         ptr.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
         ray.setFromCamera(ptr, camera);
-        const hit = ray.intersectObjects(pickables.map((p) => p.mesh), true)[0];
+        const hit = ray.intersectObjects(pickables.filter(p => p.mesh.visible).map(p => p.mesh), true)[0];
         if (hit) {
           let obj = hit.object;
           while (obj) {
@@ -170,13 +171,34 @@
       addEventListener('blur', clearKeys);
 
       // ----- frame loop -----
-      let last = performance.now(), proxTimer = 0, nearId, zoneId, stepAccum = 0;
+      let proxTimer = 0, nearId, zoneId, stepAccum = 0;
+      let queued = false;
+      const tick = C.renderBudget.clock();
+      const covered = () => document.visibilityState === 'hidden' || (budget.phone && innerHeight >= innerWidth);
+      function schedule() {
+        if (queued || covered()) return;
+        queued = true;
+        requestAnimationFrame(loop);
+      }
+      function wake() {
+        wakeUntil = performance.now() + 550;
+        schedule();
+      }
+      addEventListener('resize', () => { dirtySize = true; wake(); });
+      addEventListener('pageshow', wake);
+      document.addEventListener('visibilitychange', () => { clearKeys(); look = null; wake(); });
+      addEventListener('pointerdown', wake, { passive: true });
       const loop = (now) => {
-        const dt = Math.min(0.05, (now - last) / 1000);
-        last = now;
+        queued = false;
+        if (covered()) return;
         const locked = C.app.inputLocked;
         const f = locked ? 0 : (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
         const s = locked ? 0 : (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
+        const active = f || s || glide || flyHook || look?.dragging || now < wakeUntil
+          || (locked && (C.app.tableBusy?.() ?? true)) || C.app.serviceBusy?.();
+        const dt = tick(now, active, REDUCED);
+        if (dt === null) return schedule();
+        if (dirtySize) resize();
         if (f || s) {
           glide = null; cancelFly();
           const speed = SPEED * (shiftHeld ? 1.8 : 1);
@@ -234,11 +256,12 @@
           eye + Math.sin(P.pitch),
           P.z + Math.cos(P.yaw) * Math.cos(P.pitch),
         );
+        visibility.update(camera);
         frameHooks.forEach((fn) => fn(dt, now / 1000));
         renderer.render(scene, camera);
-        requestAnimationFrame(loop);
+        schedule();
       };
-      requestAnimationFrame(loop);
+      schedule();
     },
 
     // Tap-to-move: glide the player toward a floor point (clamped walkable).

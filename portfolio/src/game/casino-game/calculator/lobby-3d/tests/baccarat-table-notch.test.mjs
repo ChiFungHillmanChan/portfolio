@@ -7,10 +7,13 @@ function setup({ withDealer = false } = {}) {
   const ctx = vm.createContext({});
   const run = (file) => vm.runInContext(readFileSync(new URL('../' + file, import.meta.url), 'utf8'), ctx);
   run('vendor/three-0.149.0.min.js');
+  run('src/engine/assets.js');
+  run('src/engine/chips3d.js');
   const T = ctx.THREE;
   let dealerOptions = null, dealer = null;
-  const C = ctx.CASINO = {
+  const C = Object.assign(ctx.CASINO, {
     assets: {
+      ...ctx.CASINO.assets,
       canvasTexture: () => new T.Texture(), woodMaterial: () => new T.MeshStandardMaterial(),
       goldMaterial: () => new T.MeshStandardMaterial(), makeStool: () => new T.Group(),
       makeGlowPad: () => { const g = new T.Group(); g.userData.setBright = () => {}; return g; },
@@ -21,9 +24,8 @@ function setup({ withDealer = false } = {}) {
         return dealer;
       },
     },
-    chips: { makeChipStack: () => new T.Group() },
     cards: { makeCardBoxDecal: () => new T.Group(), makeShoe: () => new T.Group(), makeDiscardTray: () => new T.Group() },
-  };
+  });
   run('src/logic/layouts.js');
   run('src/logic/baccarat-roads.js');
   run('src/floor/tables/baccarat-table.js');
@@ -78,6 +80,10 @@ test('notching does not remap the felt print and existing rack/card/betting cent
   const { C, T, table } = setup();
   const felt = table.getObjectByName('baccarat-felt');
   assert.ok(felt);
+  assert.equal(felt.material.polygonOffset, false, 'the cloth must never cover resting cards at oblique angles');
+  const plate = table.getObjectByName('baccarat-top-plate');
+  assert.ok(plate.position.y + plate.geometry.parameters.options.depth < felt.position.y - 0.002,
+    'top plate ends below the printed surface');
   const p = felt.geometry.attributes.position, uv = felt.geometry.attributes.uv;
   for (let i = 0; i < p.count; i++) {
     assert.ok(Math.abs(uv.getX(i) - (0.5 + p.getX(i) / (2 * C.layouts.baccarat.feltRx))) < 1e-6);

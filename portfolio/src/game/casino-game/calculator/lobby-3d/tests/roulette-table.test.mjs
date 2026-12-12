@@ -4,7 +4,7 @@ import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { betSpots } from '../roulette-map.js';
 
-function setup() {
+function setup(withDealer = false) {
   const hooks = new Set();
   let now = 0;
   const ctx = vm.createContext({ performance: { now: () => now }, setTimeout, clearTimeout, crypto });
@@ -21,12 +21,30 @@ function setup() {
     app: { roomGen: 1, REDUCED: true, onFrame: (fn) => hooks.add(fn), offFrame: (fn) => hooks.delete(fn) },
     tween: { to: (obj, values, ms, ease, done) => { Object.assign(obj, values); done?.(); } },
   };
+  if (withDealer) {
+    C.app.REDUCED = false;
+    run('src/engine/tween.js');
+    run('src/logic/ik.js');
+    run('src/logic/hand-paths.js');
+    run('src/engine/rig.js');
+    C.assets.makeDealer = opts => {
+      const rig = C.rig.makeHumanRig(opts);
+      const root = new T.Group();
+      root.add(rig.group); root.userData.rig = rig;
+      root.userData.idle = app => rig.setIdle(app);
+      return root;
+    };
+  }
   run('src/engine/chips3d.js');
   run('src/logic/layouts.js');
   run('src/logic/roulette-physics.js');
   run('src/floor/tables/roulette-table.js');
-  const table = C.floor.tables.roulette();
-  return { C, T, table, hooks, tick(time) { now = time; [...hooks].forEach((hook) => hook()); } };
+  const table = C.floor.tables.roulette({ withDealer, dealerSeed: 'roulette' });
+  return { C, T, table, hooks, tick(time) {
+    const dt = (time - now) / 1000;
+    now = time;
+    [...hooks].forEach(hook => hook(dt, time / 1000));
+  } };
 }
 
 test('roulette marker and live chip mapping agree on all 37 printed cells', async () => {
@@ -44,38 +62,175 @@ test('roulette marker and live chip mapping agree on all 37 printed cells', asyn
   }
 });
 
-test('wheel meshes provide 37 correctly oriented recessed pockets and matching solid walls', () => {
-  const { C, table } = setup();
+test('roulette dealer grips the ball, drives the rotor and releases at the guide rail on a rotated table', async () => {
+  const { C, table, hooks, tick } = setup(true);
+  table.rotation.y = -Math.PI / 2;
+  table.position.set(4.3, 0, -6.2);
+  const rig = table.userData.dealerRig;
+  const ball = table.getObjectByName('roulette-ball');
   const rotor = table.getObjectByName('roulette-rotor');
+  const startY = rotor.rotation.y;
+  const start = ball.position.clone();
   const W = C.roulettePhysics.GEOMETRY;
-  const pockets = [], dividers = [];
-  rotor.traverse((mesh) => {
-    if (mesh.userData.roulettePocket !== undefined) pockets.push(mesh);
-    if (mesh.userData.rouletteDivider !== undefined) dividers.push(mesh);
-  });
-  assert.equal(pockets.length, 37);
-  assert.equal(dividers.length, 37);
-  pockets.forEach((mesh, i) => {
-    assert.equal(mesh.userData.roulettePocket, C.roulettePhysics.EU_WHEEL[i]);
+  const restingHooks = hooks.size;
+  let launches = 0;
+  const spin = table.userData.spinTo(11, { onLaunch() { launches++; } });
+  await Promise.resolve();
+  const duration = C.handPaths.PATHS.rouletteLaunch.dur;
+  let previousX, previousSpeed = 0;
+  for (const t of [0.15, 0.29, 0.4, 0.48, 0.56, 0.61, 0.66, 0.70, 0.72, 0.74, 0.76, 0.77]) {
+    tick(t * duration);
+    const hand = ball.parent.worldToLocal(rig.handContactWorld('R'));
+    if (t < 0.29) assert.ok(ball.position.distanceTo(start) < 1e-8);
+    else assert.ok(hand.distanceTo(ball.position) < 0.012, 'palm miss at ' + t + ': ' + hand.distanceTo(ball.position));
+    if (t <= 0.48) assert.equal(rotor.rotation.y, startY);
+    else assert.ok(rotor.rotation.y > startY);
+    if (t > 0.70) {
+      const speed = (ball.position.x - previousX) * 1000 / ((t === 0.77 ? 0.01 : 0.02) * duration);
+      assert.ok(speed > previousSpeed, 'ball gains speed while still in the pinch');
+      previousSpeed = speed;
+    }
+    previousX = ball.position.x;
+    if (t < 0.77) assert.equal(launches, 0);
+  }
+  assert.ok(previousSpeed > 3, 'accelerate through the flick');
+  assert.equal(launches, 1);
+  assert.ok(Math.abs(Math.hypot(ball.position.x, ball.position.z) - W.trackRadius) < 1e-8);
+  tick(duration); await Promise.resolve();
+  tick(2800); tick(9600);
+  await spin;
+  tick(32000);
+  assert.ok(ball.position.distanceTo(start) < 1e-8, 'ball stops at dealer pickup position');
+  assert.equal(hooks.size, restingHooks);
+});
+
+test('repeated launches reverse both strokes and the ball trail even for identical results', async () => {
+  const { C, table, hooks, tick } = setup(true);
+  const rotor = table.getObjectByName('roulette-rotor');
+  const ball = table.getObjectByName('roulette-ball');
+  const streak = table.getObjectByName('roulette-ball-streak');
+  const angle = () => Math.atan2(ball.position.z, ball.position.x);
+  const pickup = ball.position.clone();
+  const resting = hooks.size;
+  const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+  let now = 0;
+  // An aborted reach does not consume the next launch direction.
+  const cancelled = table.userData.spinTo(32);
+  await flush();
+  now += 300; tick(now);
+  table.userData.cancelSpin();
+  await cancelled;
+  for (const direction of [1, -1, 1]) {
+    const start = now, initial = rotor.rotation.y;
+    let launched = 0;
+    const spin = table.userData.spinTo(17, { onLaunch: sign => {
+      assert.equal(sign, direction);
+      launched++;
+    } });
+    await flush();
+    while (!launched && now - start < 5000) {
+      now += 10; tick(now); await flush();
+    }
+    assert.equal(launched, 1);
+    const release = angle(), driven = rotor.rotation.y;
+    assert.ok((driven - initial) * direction > 0.5, 'rotor was pushed by the left hand');
+    assert.ok(Math.abs(release + Math.PI / 2 - direction * 0.35) < 1e-8);
+    now += 20; tick(now);
+    assert.ok((angle() - release) * direction > 0.25);
+    assert.ok((rotor.rotation.y - driven) * direction > 0);
+    assert.ok(streak.visible && streak.scale.y === direction);
+    for (let frame = 0; frame < 130; frame++) {
+      now += 100; tick(now); await flush();
+    }
+    await spin;
+    assert.equal(launched, 1);
+    assert.equal(streak.visible, false);
+    assert.ok(ball.position.distanceTo(pickup) < 1e-8);
+    const error = rotor.rotation.y + angle() - C.roulettePhysics.EU_WHEEL.indexOf(17) * C.roulettePhysics.STEP;
+    assert.ok(Math.abs(Math.atan2(Math.sin(error), Math.cos(error))) < 1e-9);
+    assert.equal(hooks.size, resting);
+  }
+});
+
+test('reduced motion seats the requested result directly and leaves no animation or sound', async () => {
+  const { C, table, hooks } = setup();
+  let sounds = 0;
+  C.sound = { ballSpin: () => sounds++ };
+  for (const n of [0, 1, 27, 36]) {
+    await table.userData.spinTo(n);
+    const rotor = table.getObjectByName('roulette-rotor');
+    const ball = table.getObjectByName('roulette-ball');
+    const angle = rotor.rotation.y + Math.atan2(ball.position.z, ball.position.x);
+    const gap = angle - C.roulettePhysics.EU_WHEEL.indexOf(n) * C.roulettePhysics.STEP;
+    assert.ok(Math.abs(Math.atan2(Math.sin(gap), Math.cos(gap))) < 1e-9);
+  }
+  assert.equal(hooks.size, 0);
+  assert.equal(sounds, 0);
+});
+
+test('wheel meshes provide 37 correctly oriented recessed pockets and matching solid walls', () => {
+  const { C, T, table } = setup();
+  const rotor = table.getObjectByName('roulette-rotor');
+  const { GEOMETRY: W, EU_WHEEL, STEP } = C.roulettePhysics;
+  const floors = rotor.children.filter(m => m.userData.roulettePockets);
+  const dividers = rotor.getObjectByName('roulette-dividers');
+  const pockets = new Set();
+  const matrix = new T.Matrix4();
+  const checkAngle = (point, angle) => {
+    const delta = Math.atan2(point.z, point.x) - angle;
+    assert.ok(Math.abs(Math.atan2(Math.sin(delta), Math.cos(delta))) < 1e-6);
+  };
+  assert.equal(floors.length, 3, 'one draw per pocket finish');
+  for (const mesh of floors) {
+    assert.ok(mesh.isInstancedMesh);
     assert.equal(mesh.geometry.parameters.innerRadius, W.pocketInner);
     assert.equal(mesh.geometry.parameters.outerRadius, W.pocketOuter);
     assert.ok(Math.abs(mesh.position.y - W.pocketFloor) < 0.001);
     const positions = mesh.geometry.attributes.position;
-    let cx = 0, cz = 0;
-    for (let vertex = 0; vertex < positions.count; vertex++) {
-      cx += positions.getX(vertex); cz -= positions.getY(vertex);
+    for (let i = 0; i < mesh.count; i++) {
+      const n = mesh.userData.roulettePockets[i];
+      assert.ok(EU_WHEEL.includes(n));
+      pockets.add(n);
+      mesh.getMatrixAt(i, matrix);
+      const center = new T.Vector3();
+      for (let vertex = 0; vertex < positions.count; vertex++) {
+        center.add(new T.Vector3().fromBufferAttribute(positions, vertex).applyMatrix4(matrix));
+      }
+      checkAngle(center, EU_WHEEL.indexOf(n) * STEP);
     }
-    const delta = Math.atan2(cz, cx) - i * C.roulettePhysics.STEP;
-    assert.ok(Math.abs(Math.atan2(Math.sin(delta), Math.cos(delta))) < 1e-6);
-  });
-  dividers.forEach((mesh) => {
-    assert.equal(mesh.geometry.parameters.height, W.separatorHeight);
-    assert.ok(Math.abs(mesh.position.y + W.separatorHeight / 2 - W.pocketFloor - W.separatorHeight) < 1e-12);
-  });
+  }
+  assert.equal(pockets.size, 37);
+  assert.ok(dividers.isInstancedMesh);
+  assert.equal(dividers.count, 37);
+  assert.equal(dividers.geometry.parameters.height, W.separatorHeight);
+  assert.ok(Math.abs(dividers.position.y - W.pocketFloor - W.separatorHeight / 2) < 1e-12);
+  for (let i = 0; i < dividers.count; i++) {
+    dividers.getMatrixAt(i, matrix);
+    const position = new T.Vector3().setFromMatrixPosition(matrix);
+    checkAngle(position, (i + 0.5) * STEP);
+    assert.ok(Math.abs(position.length() - (W.pocketInner + W.pocketOuter) / 2) < 1e-6);
+  }
   const ball = table.getObjectByName('roulette-ball');
   assert.equal(ball.geometry.parameters.radius, W.ballRadius);
   assert.equal(ball.position.y - W.ballRadius, W.pocketFloor);
   assert.equal(ball.parent.name, '', 'ball belongs to stationary mount, never reparented at capture');
+});
+
+test('only the display inventory is instanced and removing the demo bets releases their buffers', () => {
+  const { table } = setup();
+  const reserve = table.children.filter(mesh => mesh.name === 'roulette-reserve');
+  assert.deepEqual(Array.from(reserve, mesh => mesh.count), [13, 15, 13, 15]);
+  const bets = table.getObjectByName('roulette-bets');
+  let disposed = 0;
+  for (const stock of bets.children) {
+    assert.ok(stock.isInstancedMesh);
+    stock.addEventListener('dispose', () => { disposed++; });
+  }
+  table.userData.setBets([{ x: 0.12, z: 0.18, amount: 125 }]);
+  assert.equal(disposed, 2);
+  assert.equal(bets.children.length, 1);
+  assert.equal(bets.children[0].children.length, 2, 'a 100 and a 25 remain separate');
+  assert.ok(reserve.every(mesh => mesh.parent === table));
 });
 
 test('settlement clears losers, preserves winning stakes, pays net winnings, and cleans rake hooks', async () => {
@@ -106,6 +261,164 @@ test('small wagers and their winnings keep their exact printed chip values', asy
   await table.userData.settleBets({ winningSpots: [winning] });
   assert.equal(value(bets.children[0]), 5);
   assert.equal(value(bets.children[1]), 175);
+});
+
+test('dealer places the marker above a wager, rakes a column, pays on release and retrieves the marker', async () => {
+  const { C, table, hooks, tick } = setup(true);
+  const originalHooks = hooks.size;
+  const spots = betSpots({ straight: { 2: 50, 3: 10, 17: 25 } }, C.floor.ROULETTE_FELT);
+  const [middle, back, winning] = spots;
+  const bets = table.getObjectByName('roulette-bets');
+  const dolly = table.getObjectByName('roulette-dolly');
+  const rake = table.getObjectByName('roulette-rake');
+  table.userData.setBets(spots);
+  const winner = bets.children[2];
+  let elapsed = 0;
+  async function play(promise, inspect = () => {}) {
+    let done = false;
+    promise.then(() => { done = true; });
+    const start = elapsed;
+    while (!done && elapsed - start < 8000) {
+      elapsed += 40; tick(elapsed); inspect();
+      await Promise.resolve();
+    }
+    assert.ok(done, 'sequence completed without a lost event');
+    await promise;
+  }
+  await play(table.userData.placeDolly(17));
+  assert.ok(dolly.visible);
+  assert.ok(Math.abs(dolly.position.y - (0.86 + C.chips.CHIP_H)) < 1e-9);
+  let engaged = false;
+  await play(table.userData.settleBets({
+    losingSpots: [middle, back], winningSpots: [{ ...winning, factor: 35 }],
+  }), () => {
+    if (rake.visible) engaged = true;
+    assert.deepEqual([...winner.position.toArray()], [winning.x, 0.86 + C.chips.CHIP_H / 2, winning.z]);
+  });
+  assert.ok(engaged && !rake.visible);
+  assert.equal(bets.children.length, 2);
+  assert.equal(bets.children[1].userData.amount, 875);
+  await play(table.userData.liftDolly());
+  assert.equal(dolly.visible, false);
+  assert.equal(hooks.size, originalHooks);
+});
+
+test('the rake tracks the right hand and the actual chips lift in the left grip on a rotated table', async () => {
+  const { C, table, hooks, tick } = setup(true);
+  table.rotation.y = -Math.PI / 2;
+  table.position.set(3.85, 0, -5.1);
+  const originalHooks = hooks.size;
+  const losses = betSpots({ straight: { 2: 50, 3: 10 } }, C.floor.ROULETTE_FELT);
+  const winner = { x: 1.4, z: 0.2, amount: 100, factor: 35 };
+  table.userData.setBets([...losses, winner]);
+  const bets = table.getObjectByName('roulette-bets');
+  const [far, near, winning] = bets.children;
+  const rake = table.getObjectByName('roulette-rake');
+  const shaft = table.getObjectByName('roulette-rake-shaft');
+  const receipts = table.getObjectByName('roulette-bank-receipts');
+  const bank = table.getObjectByName('roulette-working-bank');
+  const bankY = bank.position.y + bank.geometry.parameters.height / 2;
+  const rig = table.userData.dealerRig;
+  const held = new Set();
+  let done = false, contacts = 0;
+  const sequence = table.userData.settleBets({ losingSpots: losses, winningSpots: [winner] });
+  sequence.then(() => { done = true; });
+  for (let ms = 10; !done && ms <= 10000; ms += 10) {
+    tick(ms);
+    if (rake.visible) {
+      const grip = shaft.worldToLocal(rig.handContactWorld('R'));
+      assert.ok(Math.hypot(grip.x, grip.z) < 0.001 && Math.abs(grip.y) < 0.725);
+      assert.equal(rake.rotation.x, 0);
+      assert.equal(rake.rotation.z, 0);
+      if (rake.rotation.y === 0 && rake.position.y === 0.86) {
+        contacts++;
+        const gap = rake.position.z - far.position.z - C.chips.CHIP_RADIUS - 0.0125;
+        assert.ok(Math.abs(gap) < 0.001, 'blade touches the first row');
+        assert.ok(far.position.distanceTo(near.position) >= C.chips.CHIP_RADIUS * 2);
+        if (far.position.z > losses[1].z + 0.06) assert.equal(near.position.z, losses[1].z);
+      }
+    }
+    for (const stack of bets.children) {
+      if (stack.position.y < bankY + 0.04) continue;
+      const center = stack.position.clone();
+      center.y += (stack.children.length - 1) * C.chips.CHIP_H / 2;
+      assert.ok(table.worldToLocal(rig.handContactWorld('L')).distanceTo(center) < 0.001);
+      held.add(stack);
+    }
+    await Promise.resolve();
+  }
+  assert.ok(done && contacts > 20);
+  await sequence;
+  assert.equal(held.size, 3);
+  for (const stack of [far, near]) {
+    assert.ok(held.has(stack) && stack.parent === receipts);
+    assert.equal(stack.position.y, bankY + C.chips.CHIP_H / 2);
+  }
+  const payout = bets.children.find(stack => stack !== winning);
+  assert.ok(held.has(payout));
+  assert.equal(payout.position.y, 0.86 + C.chips.CHIP_H / 2);
+  assert.equal(payout.userData.amount, 3500);
+  table.userData.setBets([]);
+  assert.equal(receipts.children.length, 0);
+  assert.equal(hooks.size, originalHooks);
+});
+
+test('an interrupted tray count never becomes a wager or leaves a floating chip', async () => {
+  const { table, tick, hooks } = setup(true);
+  const originalHooks = hooks.size;
+  const bets = table.getObjectByName('roulette-bets');
+  const receipts = table.getObjectByName('roulette-bank-receipts');
+  table.userData.setBets([]);
+  const arrival = table.userData.buyIn();
+  let interrupted = false;
+  for (let ms = 20; ms <= 3000; ms += 20) {
+    tick(ms);
+    if (!interrupted && receipts.children[0]?.position.y > 0.92) {
+      assert.equal(bets.children.length, 0);
+      table.userData.setBets([{ x: 0.4, z: 0.2, amount: 10 }]);
+      interrupted = true;
+    }
+    await Promise.resolve();
+  }
+  await arrival;
+  assert.ok(interrupted);
+  assert.equal(receipts.children.length, 0);
+  assert.equal(bets.children.length, 1);
+  assert.equal(bets.children[0].userData.amount, 10);
+  assert.equal(hooks.size, originalHooks);
+});
+
+test('large payouts move one cut per grip and recombine without losing value', async () => {
+  const { table, tick } = setup(true);
+  const winner = { x: 0.12, z: 0.18, amount: 5000, factor: 35 };
+  table.userData.setBets([winner]);
+  const bets = table.getObjectByName('roulette-bets');
+  const lifted = new Set();
+  let done = false;
+  const views = [];
+  const sequence = table.userData.settleBets({
+    winningSpots: [winner],
+    onBank: () => views.push('bank'),
+    onPush: () => views.push('felt'),
+  });
+  sequence.then(() => { done = true; });
+  for (let ms = 20; !done && ms <= 10000; ms += 20) {
+    tick(ms);
+    for (const cut of bets.children) {
+      if (cut.position.y < 0.91) continue;
+      assert.ok(cut.children.length <= 12);
+      lifted.add(cut);
+    }
+    await Promise.resolve();
+  }
+  assert.ok(done);
+  await sequence;
+  assert.equal(lifted.size, 2);
+  assert.deepEqual(views, ['bank', 'felt'], 'a second cut does not replay camera transitions');
+  assert.equal(bets.children.length, 2);
+  const payout = bets.children[1];
+  assert.equal(payout.children.reduce((sum, chip) => sum + chip.userData.value, 0), 175000);
+  assert.ok(payout.children[12].position.x > 0.052);
 });
 
 test('cancelling while the dealer retrieves the ball cannot restart a spin afterward', async () => {

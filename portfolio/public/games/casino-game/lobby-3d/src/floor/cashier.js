@@ -19,20 +19,25 @@
     const paperEdge = standard('#ddd8c5', 0.9);
     const steel = standard('#899396', 0.32, 0.6);
     const owned = new Set();
-    const chipPrototypes = new Map();
-    const storedStack = (value, count) => {
-      if (!chipPrototypes.has(value)) chipPrototypes.set(value, C.chips.makeChip(value));
-      const chip = chipPrototypes.get(value);
-      const stack = new THREE.InstancedMesh(chip.geometry, chip.material, count);
+    // Group all stationary stacks of the same denomination at a station.
+    // The teller's counted chips continue to move independently.
+    const storedStacks = (value, placements) => {
+      const chip = C.chips.makeChip(value);
+      const total = placements.reduce((sum, position) => sum + position[3], 0);
+      const stack = new THREE.InstancedMesh(chip.geometry, chip.material, total);
       const transform = new THREE.Object3D();
-      for (let i = 0; i < count; i++) {
-        transform.position.y = i * 0.005;
-        transform.rotation.y = (i % 3 - 1) * 0.08;
-        transform.updateMatrix(); stack.setMatrixAt(i, transform.matrix);
+      let index = 0;
+      for (const [x, y, z, count] of placements) {
+        for (let i = 0; i < count; i++) {
+          transform.position.set(x, y + i * 0.005, z);
+          transform.rotation.y = (i % 3 - 1) * 0.08;
+          transform.updateMatrix(); stack.setMatrixAt(index++, transform.matrix);
+        }
       }
       stack.name = 'cashier-stored-chip-stack';
       stack.castShadow = true; stack.receiveShadow = true;
-      stack.userData.value = value; stack.userData.count = count;
+      stack.userData.closeDetail = true;
+      stack.userData.value = value; stack.userData.count = total;
       return stack;
     };
     const mesh = (name, geometry, material, position, parent = root) => {
@@ -81,9 +86,8 @@
     }
     box('cashier-counter-body', [5.33, 0.86, 0.40], [0, 0.47, 0.25], walnut);
     box('cashier-counter-plinth', [5.23, 0.09, 0.38], [0, 0.045, 0.24], dark);
-    for (let i = 0; i < 35; i++) {
-      box('cashier-counter-flute', [0.025, 0.69, 0.018], [-2.55 + i * 0.15, 0.48, 0.459], brass);
-    }
+    const flute = box('cashier-counter-flute', [0.025, 0.69, 0.018], [0, 0, 0], brass, new THREE.Group());
+    root.add(A.makeRow([flute], Array.from({ length: 35 }, (_, i) => [-2.55 + i * 0.15, 0.48, 0.459])));
     box('cashier-countertop', [5.42, 0.05, 0.62], [0, 0.945, 0.25], stone);
     // A short return beside the teller supports the counter close to the
     // body; its outlet is within palm reach without leaning across the desk.
@@ -98,25 +102,20 @@
     chipBank.position.set(0.44, 0.981, 0.08);
     box('cashier-chip-bank-base', [0.38, 0.018, 0.27], [0, 0, 0], dark, chipBank);
     const values = [5, 25, 100, 500, 1000];
-    for (let col = 0; col < 5; col++) {
-      for (let row = 0; row < 3; row++) {
-        const stack = storedStack(values[col], 8 + row * 2);
-        stack.position.set(-0.145 + col * 0.072, 0.012, -0.082 + row * 0.08);
-        chipBank.add(stack);
-      }
+    values.forEach((value, col) => {
+      chipBank.add(storedStacks(value, [8, 10, 12].map((count, row) =>
+        [-0.145 + col * 0.072, 0.012, -0.082 + row * 0.08, count])));
       box('cashier-chip-divider', [0.007, 0.04, 0.26], [-0.182 + col * 0.072, 0.025, 0], rubber, chipBank);
-    }
+    });
     // Rear shelf storage is organized by denomination in removable trays.
-    for (const y of [0.82, 1.29, 1.76]) {
+    const shelves = [0.82, 1.29, 1.76];
+    for (const y of shelves) {
       box('cashier-vault-shelf', [1.44, 0.045, 0.31], [-1.66, y, -0.82], dark);
       box('cashier-vault-light', [1.27, 0.016, 0.02], [-1.66, y + 0.32, -0.70],
         new THREE.MeshBasicMaterial({ color: '#ffe5ab' }));
-      for (let col = 0; col < 10; col++) {
-        const stack = storedStack(values[col % values.length], 10);
-        stack.position.set(-2.25 + col * 0.132, y + 0.035, -0.74);
-        root.add(stack);
-      }
     }
+    values.forEach((value, col) => root.add(storedStacks(value,
+      shelves.flatMap(y => [col, col + values.length].map(i => [-2.25 + i * 0.132, y + 0.035, -0.74, 10])))));
     label('cashier-vault-label', 'CHIP RESERVE', 'COUNTED & SEALED', [1.20, 0.25], [-1.66, 2.28, -1.029]);
 
     // Safe, cash drawers, monitor, receipt printer, and audit display make
@@ -153,8 +152,19 @@
     label('cashier-audit-sign', 'SERVICE & SECURITY', 'PLEASE COUNT YOUR CHIPS AT THE WINDOW', [1.60, 0.26], [1.63, 2.18, -1.029]);
 
     const noteTextures = new Map();
+    const denoms = [10000, 5000, 2000, 1000, 500, 100];
+    const paper = new THREE.BoxGeometry(0.150, 0.0008, 0.067);
+    // One sheet template for both the static reserve and the moving
+    // notes. All edge faces can be submitted in a single draw.
+    const sides = [], prints = [];
+    for (const index of paper.index.array) (paper.attributes.normal.getY(index) ? prints : sides).push(index);
+    paper.setIndex(sides.concat(prints));
+    paper.clearGroups();
+    paper.addGroup(0, sides.length, 0);
+    paper.addGroup(sides.length, prints.length, 1);
     const note = (value = 100) => {
-      if (!noteTextures.has(value)) {
+      let face = noteTextures.get(value);
+      if (!face) {
         const texture = A.canvasTexture(512, 256, (ctx) => {
           ctx.fillStyle = '#dce2c9'; ctx.fillRect(0, 0, 512, 256);
           ctx.strokeStyle = '#547469'; ctx.lineWidth = 5; ctx.strokeRect(12, 12, 488, 232);
@@ -168,17 +178,17 @@
           ctx.fillStyle = '#264a43'; ctx.font = 'bold 64px Georgia'; ctx.fillText(String(value), 256, 151, 198);
           ctx.font = '20px sans-serif'; ctx.fillText('REDEEMABLE AT THE CAGE', 256, 219);
         });
-        noteTextures.set(value, new THREE.MeshStandardMaterial({ map: texture, roughness: 0.86 }));
+        face = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.86 });
+        // Fractional vouchers and large remainders are unique to a
+        // transaction and must not grow the station's permanent cache.
+        if (denoms.includes(value * 100)) noteTextures.set(value, face);
       }
-      const face = noteTextures.get(value);
-      return mesh('cashier-credit-note', new THREE.BoxGeometry(0.150, 0.0008, 0.067),
-        [paperEdge, paperEdge, face, face, paperEdge, paperEdge], [0, 0, 0], new THREE.Group());
+      return mesh('cashier-credit-note', paper, [paperEdge, face], [0, 0, 0], new THREE.Group());
     };
     const noteValues = (amount) => {
       // Each visible note has a declared credit value. Fractional credits are
       // a redemption voucher, without pretending to reproduce a real currency.
       let remaining = Math.round(amount * 100);
-      const denoms = [10000, 5000, 2000, 1000, 500, 100];
       const declared = [];
       for (const cents of denoms) {
         while (remaining >= cents && declared.length < 19) { declared.push(cents / 100); remaining -= cents; }
@@ -186,21 +196,23 @@
       if (remaining > 0) declared.push(remaining / 100);
       return declared;
     };
+    const billPosition = (i, x = 0, y = 0, z = 0) =>
+      [x + (i % 3) * 0.001, y + i * 0.0011, z + (i % 2) * 0.0015];
     const packet = (amount) => {
       const g = new THREE.Group(); g.name = 'cashier-note-packet'; g.userData.amount = amount;
       const declared = noteValues(amount);
       declared.forEach((value, i) => {
-        const bill = note(value); bill.position.set((i % 3) * 0.001, i * 0.0011, (i % 2) * 0.0015); g.add(bill);
+        const bill = note(value); bill.position.set(...billPosition(i)); g.add(bill);
       });
       g.userData.noteValues = declared; root.add(g); owned.add(g); return g;
     };
     // Counted bundles on the work shelf give the teller an actual cash reserve.
-    for (let i = 0; i < 4; i++) {
-      const bundle = packet(1000); bundle.name = 'cashier-reserve-bundle';
-      bundle.position.set(1.52 + i * 0.19, 1.575, -0.80);
-      box('cashier-bundle-band', [0.032, 0.015, 0.070], [1.52 + i * 0.19, 1.58, -0.80],
-        standard('#a69060', 0.9));
-    }
+    const bundles = Array.from({ length: 4 }, (_, i) => 1.52 + i * 0.19);
+    const reserve = A.makeRow([note(100)], bundles.flatMap(x =>
+      Array.from({ length: 10 }, (_, i) => billPosition(i, x, 1.575, -0.80))));
+    reserve.name = 'cashier-reserve-bundle'; reserve.userData.closeDetail = true; root.add(reserve);
+    const band = box('cashier-bundle-band', [0.032, 0.015, 0.070], [0, 0, 0], standard('#a69060', 0.9), new THREE.Group());
+    root.add(A.makeRow([band], bundles.map(x => [x, 1.58, -0.80])));
 
     const counter = new THREE.Group(); counter.name = 'cashier-note-counter'; root.add(counter);
     counter.position.set(-0.38, 0.980, -0.095);
@@ -222,17 +234,21 @@
       }
     }
     box('cashier-counter-display-housing', [0.17, 0.094, 0.016], [-0.38, 1.161, -0.085], dark);
-    const counterDisplay = label('cashier-counter-display', '0', 'VERIFIED CREDITS', [0.155, 0.080], [-0.38, 1.161, -0.076], '#9cdfb2');
-    const counterDisplayMaterial = counterDisplay.material;
+    // Counting updates the digits many times in succession. Repaint a
+    // single display texture without rebuilding its material each time.
+    const drawAmount = (ctx, amount) => {
+      ctx.fillStyle = '#142b27'; ctx.fillRect(0, 0, 512, 192);
+      ctx.fillStyle = '#a6e8b4'; ctx.textAlign = 'center'; ctx.font = 'bold 87px monospace';
+      ctx.fillText(amount.toLocaleString('en-US', { maximumFractionDigits: 2 }), 256, 107, 490);
+      ctx.font = '24px sans-serif'; ctx.fillText('VERIFIED CREDITS', 256, 158);
+    };
+    const displayTexture = A.canvasTexture(512, 192, ctx => drawAmount(ctx, 0));
+    mesh('cashier-counter-display', new THREE.PlaneGeometry(0.155, 0.080),
+      new THREE.MeshBasicMaterial({ map: displayTexture, toneMapped: false }), [-0.38, 1.161, -0.076]);
     let feedNotes = [];
     const displayAmount = (amount) => {
-      const tx = A.canvasTexture(512, 192, (ctx) => {
-        ctx.fillStyle = '#142b27'; ctx.fillRect(0, 0, 512, 192);
-        ctx.fillStyle = '#a6e8b4'; ctx.textAlign = 'center'; ctx.font = 'bold 87px monospace';
-        ctx.fillText(amount.toLocaleString('en-US', { maximumFractionDigits: 2 }), 256, 107, 490);
-        ctx.font = '24px sans-serif'; ctx.fillText('VERIFIED CREDITS', 256, 158);
-      });
-      counterDisplayMaterial.map?.dispose(); counterDisplayMaterial.map = tx; counterDisplayMaterial.needsUpdate = true;
+      if (displayTexture.image) drawAmount(displayTexture.image.getContext('2d'), amount);
+      displayTexture.needsUpdate = true;
     };
 
     const tray = new THREE.Group(); tray.name = 'cashier-service-tray'; root.add(tray);
@@ -241,6 +257,11 @@
     box('cashier-tray-insert', [0.35, 0.004, 0.19], [0, 0.007, 0], felt, tray);
     for (const x of [-0.184, 0.184]) box('cashier-tray-rim', [0.010, 0.021, 0.22], [x, 0.012, 0], brass, tray);
     for (const z of [-0.105, 0.105]) box('cashier-tray-rim', [0.38, 0.021, 0.010], [0, 0.012, z], brass, tray);
+
+    const smallDetails = new Set(['cashier-chip-divider', 'cashier-safe-hinge', 'cashier-safe-spoke',
+      'cashier-keypad-key', 'cashier-drawer-handle', 'cashier-receipt-slot', 'cashier-bundle-band',
+      'cashier-roller-grip', 'cashier-tray-rim']);
+    root.traverse(part => { if (smallDetails.has(part.name)) part.userData.closeDetail = true; });
 
     const teller = A.makeDealer({ suit: '#18302e', shirt: '#eee7d8', seed: 'cashier-host-2026' });
     teller.name = 'cashier-attendant'; teller.position.set(0, 0, -0.42); root.add(teller);
@@ -276,7 +297,8 @@
       const shared = new Set([paperEdge, ...noteTextures.values()]);
       const materials = new Set();
       prop.traverse((part) => {
-        part.geometry?.dispose();
+        if (part.isMesh && prop.userData.chipValues) return C.chips.disposeChip(part);
+        if (part.geometry !== paper) part.geometry?.dispose();
         for (const material of Array.isArray(part.material) ? part.material : [part.material]) {
           if (material && !shared.has(material)) materials.add(material);
         }
@@ -293,7 +315,7 @@
       g.userData.chipValues = breakdown; g.userData.amount = amount; root.add(g); owned.add(g); return g;
     };
     const countNotes = async (amount) => {
-      feedNotes.forEach((bill) => { bill.removeFromParent(); bill.geometry.dispose(); });
+      feedNotes.forEach(remove);
       const declared = noteValues(amount);
       feedNotes = declared.map((value, i) => {
         const bill = note(value); bill.name = 'cashier-feeding-note-' + i;
@@ -382,8 +404,11 @@
         if (disposed) return;
         disposed = true; generation++; busy = false; status = 'Closed';
         motion?.cancel(); rig.stop('arms');
-        feedNotes.forEach((bill) => { bill.visible = false; });
+        feedNotes.forEach(remove);
+        feedNotes = [];
         for (const prop of owned) remove(prop);
+        root.traverse(part => { if (part.isInstancedMesh) part.dispose(); });
+        paper.dispose(); displayTexture.dispose();
         for (const material of noteTextures.values()) { material.map?.dispose(); material.dispose(); }
         noteTextures.clear();
       },

@@ -8,7 +8,8 @@ test('card shoes expose an inward mouth above the felt and away from the rack', 
     assert.ok(Array.isArray(table.shoeMouth), 'actual mouth drives the dealer and card');
     const [x, y, z] = table.shoeMouth;
     assert.ok(x < table.shoePos[0], 'shoe opens toward the dealer');
-    assert.ok(y > table.feltY && y - table.feltY < 0.045, 'mouth just above felt');
+    assert.ok(y > table.feltY && y - table.feltY < 0.05, 'mouth just above felt');
+    assert.ok(y < table.shoeCardCenter[1], 'fingers contact the lower portion through the thumb notch');
     assert.ok(Math.hypot(x - table.rackPos[0], z - table.rackPos[2]) > 0.4);
   }
 });

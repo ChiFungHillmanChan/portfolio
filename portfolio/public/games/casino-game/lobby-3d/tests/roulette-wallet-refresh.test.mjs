@@ -121,6 +121,25 @@ test('parent refresh keeps the existing roulette iframe and retries after its mo
     assert.equal(sent.length, 2, 'an early purchase is repeated when the iframe listener is mounted');
     dispatch('wallet-refreshed'); dispatch('wallet-refresh-ready');
     assert.equal(sent.length, 2, 'acknowledged refresh is not repeated');
+    const toggle = document.querySelector('.rl-layout');
+    const wrap = document.getElementById('rouletteLive');
+    assert.equal(toggle.hidden, true, 'wallet-refresh-ready does not mean the grid is ready');
+    dispatch('ready', {});
+    window.dispatchEvent(new window.MessageEvent('message', { origin: 'https://other.test',
+      source: iframe.contentWindow, data: { source: 'cg-roulette', type: 'ready' } }));
+    assert.equal(toggle.hidden, true);
+    assert.equal(sent.length, 2, 'ignore other frames and other origins');
+    dispatch('ready');
+    assert.equal(toggle.hidden, false);
+    assert.equal(wrap.classList.contains('rl-compact'), true);
+    assert.equal(toggle.getAttribute('aria-expanded'), 'false');
+    toggle.click();
+    assert.equal(wrap.classList.contains('rl-compact'), false);
+    assert.equal(toggle.getAttribute('aria-expanded'), 'true');
+    toggle.click();
+    assert.deepEqual(sent.slice(2), [true, false, true].map(compact => ({
+      data: { source: 'cg-lobby', type: 'layout', compact }, origin: window.location.origin,
+    })));
     assert.equal(document.querySelector('iframe'), iframe);
     assert.equal(cameraMoves, 1, 'purchase does not navigate away from the live table');
     closeRouletteLive(); assert.equal(refreshRouletteWallet(), false);

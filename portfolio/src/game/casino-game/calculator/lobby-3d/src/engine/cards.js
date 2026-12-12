@@ -1,73 +1,170 @@
 (() => {
   const C = (globalThis.CASINO ??= {});
 
-  // Texture canvas: 512x716 (2x the old 256x358) with JUMBO corner indices —
-  // rank ≈30% of card height — so faces read clearly from the play camera.
+  // Large corner indices stay visible in the stacked player hands.
   const TW = 512, TH = 716;
 
-  // Card label maps (inlined from the retired demo outcomes module — v2 only
-  // renders static ghost cards, no dealing logic).
   const RANK_LABEL = { 11: 'J', 12: 'Q', 13: 'K', 14: 'A' };
   for (let r = 2; r <= 10; r++) RANK_LABEL[r] = String(r);
   const SUIT_CHAR = ['♠', '♥', '♦', '♣'];
 
-  function drawCardBack(ctx) {
-    ctx.fillStyle = '#1e3a8a';
-    C.assets.roundRect(ctx, 0, 0, TW, TH, 40); ctx.fill();
+  function drawCardBack(ctx, red = false) {
+    ctx.fillStyle = '#f6f3e5';
+    C.assets.roundRect(ctx, 1, 1, TW - 2, TH - 2, 27); ctx.fill();
     ctx.save();
-    C.assets.roundRect(ctx, 0, 0, TW, TH, 40); ctx.clip();
-    ctx.strokeStyle = 'rgba(201,162,39,0.55)';
-    ctx.lineWidth = 4;
-    for (let x = -TH; x < TW + TH; x += 52) {
+    C.assets.roundRect(ctx, 23, 23, TW - 46, TH - 46, 17); ctx.clip();
+    ctx.fillStyle = red ? '#b82234' : '#143767'; ctx.fillRect(0, 0, TW, TH);
+    ctx.lineWidth = red ? 4 : 2; ctx.strokeStyle = red ? '#fff1dd' : '#a7c7de';
+    for (let x = -TH; x < TW + TH; x += 28) {
       ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + TH, TH); ctx.stroke();
       ctx.beginPath(); ctx.moveTo(x, TH); ctx.lineTo(x + TH, 0); ctx.stroke();
     }
+    ctx.translate(TW / 2, TH / 2);
+    for (const y of red ? [] : [-142, 142]) {
+      ctx.save(); ctx.translate(0, y);
+      ctx.fillStyle = '#112b4e'; ctx.beginPath(); ctx.arc(0, 0, 118, 0, 2 * Math.PI); ctx.fill();
+      ctx.lineWidth = 2.5; ctx.strokeStyle = '#e8d5a3';
+      for (let i = 0; i < 18; i++) {
+        ctx.rotate(Math.PI / 18);
+        ctx.beginPath(); ctx.ellipse(0, 0, 42, 110, 0, 0, 2 * Math.PI); ctx.stroke();
+      }
+      ctx.restore();
+    }
     ctx.restore();
-    ctx.strokeStyle = '#c9a227'; ctx.lineWidth = 12;
-    C.assets.roundRect(ctx, 20, 20, TW - 40, TH - 40, 32); ctx.stroke();
-    ctx.lineWidth = 4;
-    C.assets.roundRect(ctx, 36, 36, TW - 72, TH - 72, 24); ctx.stroke();
+    ctx.strokeStyle = red ? '#a42a35' : '#17335d'; ctx.lineWidth = 5;
+    C.assets.roundRect(ctx, 15, 15, TW - 30, TH - 30, 18); ctx.stroke();
   }
 
   function drawCardFace(ctx, card) {
-    ctx.fillStyle = '#f8f6ee';
-    C.assets.roundRect(ctx, 8, 8, TW - 16, TH - 16, 40); ctx.fill();
-    ctx.lineWidth = 6; ctx.strokeStyle = '#888';
-    C.assets.roundRect(ctx, 8, 8, TW - 16, TH - 16, 40); ctx.stroke();
-
-    const suit = SUIT_CHAR[card.s];
-    const rank = RANK_LABEL[card.r];
-    const red = card.s === 1 || card.s === 2;
-    ctx.fillStyle = red ? '#c0392b' : '#141414';
-
-    // Jumbo corner index (top-left) + rotated copy (bottom-right)
-    ctx.textAlign = 'left'; ctx.textBaseline = 'top';
-    ctx.font = 'bold 190px Georgia, serif';
-    ctx.fillText(rank, 28, 8, 180);       // maxWidth clamps '10'
-    ctx.font = '140px Georgia, serif';
-    ctx.fillText(suit, 34, 200);
-    ctx.save();
-    ctx.translate(TW - 28, TH - 8);
-    ctx.rotate(Math.PI);
-    ctx.font = 'bold 190px Georgia, serif';
-    ctx.fillText(rank, 0, 0, 180);
-    ctx.font = '140px Georgia, serif';
-    ctx.fillText(suit, 6, 192);
-    ctx.restore();
-
-    // Big center pip on the right half so the corner index owns the left
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    ctx.font = '300px Georgia, serif';
-    ctx.fillText(suit, TW * 0.62, TH / 2 + 10);
+    ctx.fillStyle = '#fffdf3';
+    C.assets.roundRect(ctx, 1, 1, TW - 2, TH - 2, 26); ctx.fill();
+    ctx.lineWidth = 5; ctx.strokeStyle = '#c0b6a5'; ctx.stroke();
+    const suit = SUIT_CHAR[card.s], rank = RANK_LABEL[card.r];
+    const ink = card.s === 1 || card.s === 2 ? '#b40720' : '#12171e';
+    ctx.fillStyle = ink; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (let i = 0; i < 2; i++) {
+      ctx.save();
+      if (i) { ctx.translate(TW, TH); ctx.rotate(Math.PI); }
+      ctx.font = 'bold 164px Georgia, serif'; ctx.fillText(rank, 81, 100, 135);
+      ctx.font = '122px Georgia, serif'; ctx.fillText(suit, 81, 226);
+      ctx.restore();
+    }
+    const pip = (x, y, size = 100) => {
+      ctx.save(); ctx.translate(x, y);
+      if (y > TH / 2) ctx.rotate(Math.PI);
+      ctx.font = size + 'px Georgia, serif'; ctx.fillText(suit, 0, 0); ctx.restore();
+    };
+    const n = card.r;
+    if (n === 14) { pip(TW / 2, TH / 2, 284); return; }
+    if (n > 10) {
+      // Reversible court indices around a gilt suit medallion.
+      ctx.save(); ctx.translate(TW / 2, TH / 2);
+      ctx.strokeStyle = '#ae8541'; ctx.lineWidth = 6;
+      for (let i = 0; i < 2; i++) {
+        ctx.rotate(Math.PI); ctx.fillStyle = ink;
+        ctx.fillRect(-101, -242, 202, 217); ctx.strokeRect(-101, -242, 202, 217);
+        ctx.fillStyle = '#fff2c1'; ctx.font = 'bold 153px Georgia, serif'; ctx.fillText(rank, 0, -143);
+      }
+      ctx.fillStyle = '#f7efda'; ctx.beginPath(); ctx.arc(0, 0, 86, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.restore(); pip(TW / 2, TH / 2, 147); return;
+    }
+    const cx = TW / 2, cy = TH / 2;
+    if (n < 4) { pip(cx, 116, 122); pip(cx, TH - 116, 122); }
+    else {
+      const rows = n >= 9 ? [106, 274, 442, 610] : n >= 6 ? [106, cy, 610] : [106, 610];
+      for (const y of rows) { pip(185, y); pip(TW - 185, y); }
+    }
+    if ([3, 5, 9].includes(n)) pip(cx, cy);
+    if (n === 7 || n === 8) pip(cx, 232);
+    if (n === 8) pip(cx, TH - 232);
+    if (n === 10) { pip(cx, 190); pip(cx, TH - 190); }
   }
 
-  function makeCard(card) {
-    const geo = new THREE.PlaneGeometry(C.layouts.CARD_W, C.layouts.CARD_H);
-    const faceTx = C.assets.canvasTexture(TW, TH, (ctx) => (card ? drawCardFace(ctx, card) : drawCardBack(ctx)));
-    const backTx = C.assets.canvasTexture(TW, TH, drawCardBack);
-    faceTx.anisotropy = 8; backTx.anisotropy = 8;
-    const faceMat = new THREE.MeshStandardMaterial({ map: faceTx, roughness: 0.5, metalness: 0 });
-    const backMat = new THREE.MeshStandardMaterial({ map: backTx, roughness: 0.5, metalness: 0 });
+  // Immutable stock is shared across tables. Preserve a private position
+  // buffer for every card that can bend while leaving a shoe.
+  const stock = { color: '#e7e9eb', roughness: 0.8, metalness: 0, alphaTest: 0.5 };
+  const shared = new WeakSet();
+  const backs = new Map();
+  const faces = new Map();
+  const liveFaces = new WeakMap();
+
+  function backMaterial(red) {
+    if (!backs.has(red)) {
+      const map = C.assets.canvasTexture(TW, TH, ctx => drawCardBack(ctx, red));
+      map.anisotropy = 8;
+      const mat = new THREE.MeshStandardMaterial({ ...stock, map });
+      shared.add(mat).add(map);
+      backs.set(red, mat);
+    }
+    return backs.get(red);
+  }
+
+  // A bounded LRU avoids retaining a full shoe of high-resolution canvases.
+  // The same rank and suit can be in use at several tables simultaneously.
+  // An in-use face stays pinned until the final card releases it.
+  function trimFaces() {
+    const limit = C.app?.IS_MOBILE ? 6 : 12;
+    if (faces.size <= limit) return;
+    for (const [key, entry] of faces) {
+      if (entry.users) continue;
+      faces.delete(key);
+      entry.material.map.dispose();
+      entry.material.dispose();
+      if (faces.size <= limit) break;
+    }
+  }
+
+  function faceMaterial(group, card) {
+    const key = card.r + ':' + card.s;
+    let entry = faces.get(key);
+    if (entry) faces.delete(key);
+    else {
+      const map = C.assets.canvasTexture(TW, TH, ctx => drawCardFace(ctx, card));
+      map.anisotropy = 8;
+      entry = { material: new THREE.MeshStandardMaterial({ ...stock, map }), users: 0 };
+      shared.add(entry.material).add(map);
+    }
+    entry.users++;
+    faces.set(key, entry);
+    liveFaces.set(group, entry);
+    trimFaces();
+    return entry.material;
+  }
+
+  // Cards, chip bundles, and the review scene all use this release path.
+  // An instanced mesh owns its instance buffer even when its geometry is
+  // shared. Sets prevent double disposal of a two-sided card or cloned prop.
+  function disposeProp(group) {
+    group.removeFromParent();
+    const resources = new Set();
+    group.traverse(part => {
+      part.userData.cancelCardDeal?.();
+      part.userData.cancelCardSlide?.();
+      part.userData.chipSlide?.cancel();
+      const face = liveFaces.get(part);
+      if (face) { liveFaces.delete(part); face.users--; }
+      if (part.isInstancedMesh) resources.add(part);
+      if (part.geometry) resources.add(part.geometry);
+      for (const mat of Array.isArray(part.material) ? part.material : [part.material]) {
+        if (mat) {
+          resources.add(mat);
+          if (mat.map) resources.add(mat.map);
+        }
+      }
+    });
+    for (const resource of resources) {
+      if (shared.has(resource) || C.chips?.isShared?.(resource)) continue;
+      resource.dispose();
+    }
+    trimFaces();
+  }
+
+  function makeCard(card, color) {
+    const red = color === 'red';
+    const geo = new THREE.PlaneGeometry(C.layouts.CARD_W, C.layouts.CARD_H, 1, red && card ? 18 : 1);
+    const group = new THREE.Group();
+    const backMat = backMaterial(red);
+    const faceMat = card ? faceMaterial(group, card) : backMat;
 
     const face = new THREE.Mesh(geo, faceMat);
     face.position.z = 0.0006;
@@ -77,7 +174,6 @@
     back.position.z = -0.0006;
     back.castShadow = true; back.receiveShadow = true;
 
-    const group = new THREE.Group();
     group.add(face, back);
     group.userData.card = card;
     group.userData.flip = (ms = 400, onDone) =>
@@ -102,38 +198,168 @@
     return group;
   }
 
-  // Open-front casino shoe. Local +Z is the dispensing mouth; table layout
-  // supplies the same yaw and mouth transform to the dealer's grab target.
-  function makeShoe() {
-    const g = new THREE.Group();
-    const dark = new THREE.MeshStandardMaterial({ color: '#101419', roughness: 0.34, metalness: 0.25 });
-    const clear = new THREE.MeshStandardMaterial({
-      color: '#9bb8b8', transparent: true, opacity: 0.24, roughness: 0.2, depthWrite: false,
-    });
-    const part = (name, size, at, material) => {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), material);
-      mesh.name = name; mesh.position.set(...at);
-      mesh.castShadow = true; mesh.receiveShadow = true; g.add(mesh);
-      return mesh;
-    };
-    part('shoe-base', [0.23, 0.016, 0.40], [0, 0.008, 0], dark);
-    for (const side of [-1, 1]) {
-      part('shoe-side', [0.012, 0.14, 0.36], [side * 0.11, 0.086, -0.015], clear);
-      part('shoe-top-rail', [0.013, 0.009, 0.36], [side * 0.11, 0.16, -0.015], dark);
+  // The shoe, discard tray and animated pack share one indexed box.
+  // Group the four narrow paper edges and the two printed faces so even
+  // 312 cards use just two draws per pack and render no hidden ranks.
+  let packGeometry, packMaterials;
+  function makePack(count, stationary = false) {
+    if (!packGeometry) {
+      const paper = new THREE.MeshStandardMaterial({ color: '#f5e7d5', roughness: 0.86 });
+      const back = new THREE.MeshStandardMaterial({ map: backMaterial(true).map, roughness: 0.73 });
+      const geo = new THREE.BoxGeometry(C.layouts.CARD_W, 0.00051, C.layouts.CARD_H);
+      const sides = [], prints = [];
+      for (const i of geo.index.array) (geo.attributes.normal.getY(i) ? prints : sides).push(i);
+      geo.setIndex(sides.concat(prints));
+      geo.clearGroups();
+      geo.addGroup(0, sides.length, 0);
+      geo.addGroup(sides.length, prints.length, 1);
+      geo.computeBoundingSphere();
+      // Three r149 tests the geometry's sphere for the entire instance
+      // batch. Include the furthest offset in a full six-deck tray or shoe.
+      const { step, rise, center } = C.layouts.shoe;
+      const capacity = 6 * 52;
+      geo.boundingSphere.radius += Math.max(0.019 + capacity * 0.00056, center[2],
+        Math.hypot(capacity * rise, center[2] - capacity * step));
+      packGeometry = geo;
+      packMaterials = [paper, back];
+      shared.add(geo).add(paper).add(back);
     }
-    part('shoe-back', [0.23, 0.14, 0.016], [0, 0.086, -0.187], dark);
-    part('shoe-card-edges', [C.layouts.CARD_W, 0.056, C.layouts.CARD_H], [0, 0.047, -0.025],
-      new THREE.MeshStandardMaterial({ color: '#e4dfce', roughness: 0.85 }));
-    const top = makeCard(null);
-    top.rotation.x = -Math.PI / 2; top.position.set(0, 0.076, -0.025); g.add(top);
-    const lead = makeCard(null);
-    lead.rotation.x = -Math.PI / 2; lead.position.set(0, 0.027, 0.10); g.add(lead);
-    part('shoe-mouth', [0.19, 0.010, 0.025], [0, 0.019, 0.1975], dark);
-    g.userData.mouthLocal = [0, 0.028, 0.215];
+    const pack = new THREE.InstancedMesh(packGeometry, packMaterials, count);
+    pack.castShadow = true;
+    pack.receiveShadow = true;
+    // Only the live exchange travels outside the stationary envelope.
+    pack.frustumCulled = stationary && count <= 312;
+    return pack;
+  }
+
+  // The card at index zero lies under the dispensing port. Each successive
+  // card rests a little higher on the runner, behind the preceding one.
+  function inShoe(pose, index) {
+    const spec = C.layouts.shoe;
+    pose.position.set(0, spec.center[1] + index * spec.rise, spec.center[2] - index * spec.step);
+    pose.rotation.set(spec.pitch, 0, 0);
+    pose.updateMatrix();
+    return pose.matrix;
+  }
+
+  function makeShoe(decks = 4) {
+    const g = new THREE.Group();
+    g.name = 'dealing-shoe';
+    const { shoe } = C.layouts;
+    const black = new THREE.MeshStandardMaterial({ color: '#191a1e', roughness: 0.26, metalness: 0.21 });
+    const edge = new THREE.MeshStandardMaterial({ color: '#38393e', roughness: 0.27, metalness: 0.38 });
+    const lining = new THREE.MeshStandardMaterial({ color: '#09090b', roughness: 0.87 });
+    const add = (name, geometry, material, x, y, z) => {
+      const m = new THREE.Mesh(geometry, material);
+      m.name = name;
+      m.position.set(x, y, z);
+      m.castShadow = m.receiveShadow = true;
+      g.add(m);
+      return m;
+    };
+    const box = (name, dims, pos, material = black) => add(name, new THREE.BoxGeometry(...dims), material, ...pos);
+    const bevel = { depth: 0.006, bevelThickness: 0.0014, bevelSize: 0.0014, bevelSegments: 3 };
+    box('shoe-base', [0.173, 0.014, 0.445], [0, 0.007, -0.0075]);
+    box('shoe-back', [0.174, 0.176, 0.009], [0, 0.088, -0.225]);
+    // Side walls are solid cut profiles. Local X on this profile runs
+    // towards the rear of the shoe after it is rotated about Y.
+    const wall = new THREE.Shape();
+    wall.moveTo(-0.217, 0.003); wall.lineTo(0.226, 0.003);
+    wall.lineTo(0.226, 0.175); wall.lineTo(-0.065, 0.175);
+    wall.lineTo(-0.217, 0.023); wall.closePath();
+    for (const sign of [-1, 1]) {
+      add('shoe-side', new THREE.ExtrudeGeometry(wall, bevel), black,
+        sign * 0.082 - 0.003, 0, 0).rotation.y = Math.PI / 2;
+      box('shoe-top-edge', [0.007, 0.002, 0.292], [sign * 0.082, 0.176, -0.08], edge);
+      box('shoe-runner', [0.013, 0.008, 0.405], [sign * 0.059, 0.018, -0.003], lining);
+    }
+    // A single U-shaped cut passes all the way through the sloping hood.
+    // Local Y runs up the incline and the rounded reveal exposes the back.
+    const hood = new THREE.Shape(), r = 0.0405;
+    hood.moveTo(-0.081, 0); hood.lineTo(-r, 0); hood.lineTo(-r, 0.092);
+    hood.absarc(0, 0.092, r, Math.PI, 0, true);
+    hood.lineTo(r, 0); hood.lineTo(0.081, 0); hood.lineTo(0.081, 0.217);
+    hood.lineTo(-0.081, 0.217); hood.closePath();
+    add('shoe-hood', new THREE.ExtrudeGeometry(hood, { ...bevel, curveSegments: 24 }),
+      black, 0, 0.02, 0.217).rotation.x = -shoe.pitch;
+    const lip = new THREE.Shape();
+    lip.moveTo(-0.076, 0); lip.lineTo(-0.076, 0.035);
+    lip.quadraticCurveTo(-0.076, 0.043, -0.068, 0.043);
+    lip.lineTo(0.068, 0.043); lip.quadraticCurveTo(0.076, 0.043, 0.076, 0.035);
+    lip.lineTo(0.076, 0); lip.closePath();
+    add('shoe-mouth', new THREE.ExtrudeGeometry(lip, { depth: 0.004, bevelEnabled: false }),
+      edge, 0, 0.014, 0.206).rotation.x = Math.PI / 2;
+
+    const capacity = decks * 52, pose = new THREE.Object3D();
+    const pack = makePack(capacity, true);
+    pack.name = 'shoe-stock';
+    pack.position.y = shoe.center[1];
+    for (let i = 0; i < capacity; i++) {
+      inShoe(pose, i);
+      pose.position.y -= pack.position.y;
+      pose.updateMatrix();
+      pack.setMatrixAt(i, pose.matrix);
+    }
+    g.add(pack);
+    // The paper edges are subpixel at table distance. A continuous print
+    // along their upper envelope keeps the red weave and deck seams stable
+    // as the camera moves. It shortens with each card drawn.
+    const printed = new THREE.MeshStandardMaterial({
+      roughness: 0.83,
+      map: C.assets.canvasTexture(384, decks * 104, ctx => {
+        const h = decks * 104;
+        ctx.fillStyle = '#fff5e2'; ctx.fillRect(0, 0, 384, h);
+        ctx.fillStyle = '#c44950'; ctx.fillRect(16, 0, 352, h);
+        ctx.strokeStyle = '#fff0df'; ctx.lineWidth = 3;
+        for (let x = -h; x < 384; x += 17) {
+          ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x + h, h);
+          ctx.moveTo(x, h); ctx.lineTo(x + h, 0); ctx.stroke();
+        }
+        ctx.fillStyle = '#fff7ed80';
+        for (let i = 0; i < h; i += 2) ctx.fillRect(0, i, 384, 1);
+        ctx.fillStyle = '#f9edda';
+        for (let i = 104; i < h; i += 104) ctx.fillRect(0, i, 384, 4);
+      }),
+    });
+    const edges = add('shoe-edges', new THREE.PlaneGeometry(C.layouts.CARD_W, 1),
+      printed, 0, 0, 0);
+    edges.rotation.x = -Math.PI / 2 + Math.atan2(shoe.rise, shoe.step);
+    edges.castShadow = false;
+    // Weighted follower travels with the remaining cards. Lift it
+    // out before exchanging the shoe so it never obstructs the reload.
+    const follower = box('shoe-follower', [0.144, 0.021, 0.184], [0, 0, 0], edge);
+    follower.rotation.x = shoe.pitch;
+    const handle = box('shoe-follower-grip', [0.096, 0.014, 0.04], [0, 0, 0], black);
+    handle.rotation.x = shoe.pitch;
+    const setCount = n => {
+      const left = Math.max(0, Math.min(capacity, n));
+      pack.count = left;
+      g.userData.remaining = left;
+      edges.visible = pack.visible && left > 0;
+      edges.scale.y = Math.max(1, left) * Math.hypot(shoe.rise, shoe.step);
+      edges.position.y = shoe.center[1] + Math.sin(shoe.pitch) * C.layouts.CARD_H / 2
+        + shoe.rise * left / 2 + 0.00055;
+      edges.position.z = shoe.center[2] - Math.cos(shoe.pitch) * C.layouts.CARD_H / 2
+        - shoe.step * left / 2;
+      printed.map.repeat.y = left / capacity;
+      follower.position.set(0, 0.089 + left * shoe.rise, shoe.center[2] - left * shoe.step - 0.015);
+      handle.position.copy(follower.position).add(new THREE.Vector3(0, 0.029, -0.054));
+    };
+    Object.assign(g.userData, {
+      capacity, mouthLocal: [...shoe.contact], setCount,
+      takeCard: () => setCount(pack.count - 1),
+      openForShuffle(open) {
+        pack.visible = !open;
+        edges.visible = !open && pack.count > 0;
+        follower.visible = handle.visible = !open;
+        if (!open) setCount(pack.count);
+      },
+    });
+    setCount(capacity);
     return g;
   }
 
-  function makeDiscardTray() {
+  function makeDiscardTray(decks = 4) {
     const g = new THREE.Group();
     const mat = new THREE.MeshStandardMaterial({ color: '#1a1714', roughness: 0.42, metalness: 0.2 });
     const base = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.018, 0.27), mat);
@@ -144,11 +370,22 @@
     }
     const back = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.07, 0.01), mat);
     back.position.set(0, 0.045, -0.13); g.add(back);
-    for (let i = 0; i < 4; i++) {
-      const card = makeCard(null);
-      card.rotation.x = -Math.PI / 2;
-      card.position.set(0, 0.020 + i * 0.0015, 0); g.add(card);
+    const capacity = decks * 52, pose = new THREE.Object3D();
+    const pack = makePack(capacity, true);
+    pack.name = 'discard-stock';
+    for (let i = 0; i < capacity; i++) {
+      pose.position.y = 0.019 + i * 0.00056;
+      pose.updateMatrix();
+      pack.setMatrixAt(i, pose.matrix);
     }
+    g.add(pack);
+    g.userData.setCount = n => {
+      pack.count = Math.min(capacity, Math.max(0, n));
+      pack.visible = pack.count > 0;
+      g.userData.count = pack.count;
+      g.userData.surface = 0.019 + pack.count * 0.00056;
+    };
+    g.userData.setCount(0);
     return g;
   }
 
@@ -168,7 +405,7 @@
     ];
   }
 
-  function dealCardTo(app, cardMesh, from, to, { ms = 420, flip = false, delay = 0, spin = true, sound = false, fromRotationZ } = {}) {
+  function dealCardTo(app, cardMesh, from, to, { ms = 420, flip = false, delay = 0, spin = true, sound = false, fromRotationZ, overTray = false } = {}) {
     if (app.REDUCED) { ms = Math.min(ms, 180); spin = false; }
     cardMesh.userData.cancelCardSlide?.();
     return new Promise((resolve) => {
@@ -194,6 +431,12 @@
           if (app.roomGen !== gen) { app.offFrame(hook); return resolve(); }
           const t = Math.min(1, (performance.now() - t0) / ms);
           cardMesh.position.set(...sampleCardSlide(from, to, t));
+          // Keep a discarded packet above the tray lip until it has
+          // cleared the side wall, then drop it onto the discard pile.
+          if (overTray) {
+            const u = Math.max(0, (t - 0.62) / 0.38);
+            cardMesh.position.y = from[1] + (to[1] - from[1]) * u * u;
+          }
           cardMesh.rotation.z = zStart + (zEnd - zStart) * (1 - (1 - t) ** 3);
           if (t >= 1) {
             cardMesh.position.set(...to);
@@ -216,19 +459,87 @@
   // unavailable path completes safely; the next deal waits for arm recovery
   // as well as the card settling so sequential rounds never interrupt a draw.
   function dealCardWithDealer(app, rig, mesh, from, to, opts = {}) {
-    if (!rig) return dealCardTo(app, mesh, from, to, opts);
+    const { table, layout } = opts.deal || {};
+    const tableQ = table?.getWorldQuaternion(new THREE.Quaternion());
+    const yaw = tableQ ? 2 * Math.atan2(tableQ.y, tableQ.w) : 0;
+    const faceUp = () => mesh.rotation.set(-Math.PI / 2, 0, yaw + (opts.rotationZ || 0));
+    if (!rig || (layout && app.REDUCED)) {
+      opts.onGrab?.();
+      if (layout) faceUp();
+      return dealCardTo(app, mesh, from, to, layout ? { ...opts, fromRotationZ: yaw } : opts);
+    }
     const gen = app.roomGen;
     mesh.position.set(...from);
+    // The visible front card belongs to the shoe until pressure is made.
+    if (layout) mesh.visible = false;
     app.scene.add(mesh);
     let held = false, released = false, cancelled = false, side = 'R', finishFlight;
     let transferOffset = null, transferTime = 0;
     const flight = new Promise((resolve) => { finishFlight = resolve; });
     const point = (p) => Array.isArray(p) ? p : [p.x, p.y, p.z];
+    // Bend the stock over the lip, conserving distance along its length.
+    // Only the red back is exposed. Both sides share one geometry, so hide
+    // the face until its mirrored plane is flat again.
+    let bend = null;
+    const grip = layout && new THREE.Vector3();
+    const press = layout && new THREE.Vector3(-0.073, 0, 0.029).applyQuaternion(tableQ);
+    function flatten() {
+      if (!bend) return;
+      bend.position.array.set(bend.original);
+      bend.position.needsUpdate = true;
+      bend.geometry.computeVertexNormals();
+      mesh.children[0].visible = true;
+      bend = null;
+    }
+    function draw(t) {
+      const { grab, clear, outlet } = C.handPaths.deal;
+      const distance = 0.218 * C.ik.smooth((t - grab) / (clear - grab));
+      const sin = Math.sin(layout.shoePitch), cos = Math.cos(layout.shoePitch);
+      const lip = (layout.shoeCardCenter[1] - layout.feltY - outlet) / sin;
+      const run = s => Math.min(s, lip) * cos + Math.max(0, s - lip);
+      const rise = s => -Math.min(s, lip) * sin;
+      const along = run(distance), height = rise(distance);
+      mesh.position.set(...layout.shoeCardCenter).add(grip.set(
+        along * Math.sin(layout.shoeYaw), height, along * Math.cos(layout.shoeYaw)));
+      table.localToWorld(mesh.position);
+      mesh.rotation.set(Math.PI / 2, yaw + layout.shoeYaw, 0, 'YXZ');
+      const geometry = mesh.children[1]?.geometry;
+      if (!geometry) return;
+      const position = geometry.attributes.position;
+      if (!bend) bend = { geometry, position, original: position.array.slice() };
+      mesh.children[0].visible = false;
+      for (let i = 0; i < position.count; i++) {
+        const s = distance + bend.original[i * 3 + 1];
+        position.setXYZ(i, bend.original[i * 3], run(s) - along, rise(s) - height);
+      }
+      position.needsUpdate = true;
+      geometry.computeVertexNormals();
+    }
+    function carry(t, palm) {
+      const { clear, edge, inset } = C.handPaths.deal;
+      if (t <= clear) return draw(t);
+      flatten();
+      const left = side === 'L';
+      const pose = C.handPaths.cardPose(side, t);
+      const pivot = left ? 1 - C.ik.smooth((t - clear) / (0.49 - clear)) : 0;
+      // Pivot about the pad, then about the pinched rear corner. The two
+      // anchors describe the identical card plane at the transfer frame.
+      mesh.rotation.set(-Math.PI / 2, yaw + (Math.PI + layout.shoeYaw) * pivot,
+        pose.roll + (left ? Math.PI : 0), 'YZX');
+      // Hook the thumb around the trailing edge before drawing the
+      // corner between the finger pads. The other hand enters side-on.
+      const hook = left ? 0.023 * C.ik.smooth((t - 0.33) / 0.043) * C.ik.smooth((0.41 - t) / 0.028) : 0;
+      grip.set(left ? -edge : edge, inset + hook, 0).applyQuaternion(mesh.quaternion);
+      if (left && pose.pinch < 1) {
+        grip.lerp(press, 1 - pose.pinch);
+      }
+      mesh.position.copy(palm).sub(grip);
+    }
     const track = () => {
       if (app.roomGen !== gen) {
         held = false; app.offFrame(track); finishFlight(); return;
       }
-      if (!held) return;
+      if (!held || layout) return;
       const palm = rig.handContactWorld?.(side) || rig.handWorld?.(side);
       if (palm) {
         const position = point(palm);
@@ -239,25 +550,59 @@
     };
     track.cancel = () => {
       cancelled = true; held = false; app.offFrame(track);
+      flatten();
       mesh.userData.cancelCardSlide?.(); finishFlight();
     };
     mesh.userData.cancelCardDeal = track.cancel;
     const release = (world, meta = {}) => {
       if (cancelled || released || app.roomGen !== gen) return;
-      released = true; held = false;
+      released = true;
+      if (!held) opts.onGrab?.();
+      held = false;
       app.offFrame(track);
-      const start = meta.contactWorld || world;
-      if (opts.rotationZ !== undefined) mesh.rotation.z = opts.rotationZ;
+      let start = meta.contactWorld || world;
+      if (layout) {
+        flatten();
+        if (start) {
+          side = 'R';
+          carry(C.handPaths.deal.release, start);
+          start = mesh.position;
+        }
+        mesh.visible = true;
+        mesh.rotation.order = 'XYZ';
+        faceUp();
+      } else if (opts.rotationZ !== undefined) mesh.rotation.z = opts.rotationZ;
       dealCardTo(app, mesh, start ? point(start) : [mesh.position.x, mesh.position.y, mesh.position.z],
-        to, opts).then(finishFlight);
+        to, layout ? { ...opts, fromRotationZ: yaw } : opts).then(finishFlight);
     };
+    const refs = { shoe: from, target: opts.rigTarget || to, ...opts.refs };
+    if (layout && opts.ms) {
+      const { edge, inset } = C.handPaths.deal;
+      const center = new THREE.Vector3(...refs.target)
+        .sub(new THREE.Vector3(edge, 0, -inset).applyQuaternion(tableQ));
+      // The friction slide starts at twice its average speed. Express it
+      // in metres per gesture so slow motion preserves the same stroke.
+      const velocity = new THREE.Vector3(...to).sub(center);
+      velocity.y = 0;
+      refs.pitchVelocity = velocity.multiplyScalar(2 * opts.gestureMs / opts.ms).clampLength(0, 5.5);
+    }
     const play = rig.play(app, opts.action || 'dealCard', {
       ms: opts.gestureMs,
-      refs: { shoe: from, target: opts.rigTarget || to, ...opts.refs },
+      onProgress: t => {
+        if (cancelled || app.roomGen !== gen) return;
+        if (layout && held) {
+          const palm = rig.handContactWorld?.(side) || rig.handWorld?.(side);
+          if (palm) carry(t, palm);
+        }
+        opts.onProgress?.(t);
+      },
+      refs,
       on: {
         grab: (world, meta = {}) => {
-          if (cancelled || app.roomGen !== gen) return;
+          if (cancelled || released || held || app.roomGen !== gen) return;
           held = true; side = meta.side || 'R';
+          opts.onGrab?.();
+          if (layout) mesh.visible = true;
           const palm = meta.contactWorld || world;
           if (palm) mesh.position.set(...point(palm));
         },
@@ -265,9 +610,12 @@
           if (cancelled || released || !held || app.roomGen !== gen) return;
           const palm = meta.contactWorld || world;
           if (!palm) return;
-          const incoming = point(palm);
-          transferOffset = [mesh.position.x, mesh.position.y, mesh.position.z].map((value, index) => value - incoming[index]);
-          transferTime = performance.now(); side = meta.side || side;
+          if (!layout) {
+            const incoming = point(palm);
+            transferOffset = [mesh.position.x, mesh.position.y, mesh.position.z].map((value, index) => value - incoming[index]);
+            transferTime = performance.now();
+          }
+          side = meta.side || side;
           opts.onTransfer?.(world, meta);
         },
         release,
@@ -334,6 +682,6 @@
     return mesh;
   }
 
-  C.cards = { makeCard, makeCutCard, makeShoe, makeDiscardTray, sampleCardSlide, dealCardTo, dealCardWithDealer, flipFlatCard, makeCardBoxDecal };
+  C.cards = { disposeProp, makeCard, makeCutCard, makeShoe, makePack, inShoe, makeDiscardTray, sampleCardSlide, dealCardTo, dealCardWithDealer, flipFlatCard, makeCardBoxDecal };
   C.assets.makeCard = makeCard;
 })();

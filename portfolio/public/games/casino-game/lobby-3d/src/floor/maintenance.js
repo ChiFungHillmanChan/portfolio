@@ -109,55 +109,34 @@
     const trainerHead = [opts.trainer.pos[0], 1.55, opts.trainer.pos[1]];
     const traineeHead = toW([0, 1.55, -1.05]);
     const feltTarget = toW([0, L.feltY, -0.30]);
-    const deckRef = toW(L.deckPos);
+    const deckRef = toW([L.deckPos[0], L.feltY + 0.06, L.deckPos[2]]);
     const rackRef = toW(L.dealerChipPos);
 
-    // four reusable face-down practice cards — never disposed, just
-    // parked back at the deck between pitch drills (dealCardTo re-adds
-    // them to the scene each flight)
+    // Four reusable face-down practice cards, parked between drills.
     let cards = null;
-    const practiceCards = () => (cards ??= [0, 1, 2, 3].map(() => {
-      const m = C.cards.makeCard(null);
-      m.rotation.set(-Math.PI / 2, 0, 0);
-      m.rotateY(Math.PI);
-      return m;
-    }));
-    const collectCards = async () => {
-      if (!cards) return;
-      await Promise.all(cards.filter((m) => m.parent).map((m) => new Promise((res) =>
-        C.tween.to(m.position, { x: deckRef[0], y: deckRef[1] + 0.05, z: deckRef[2] }, 300, 'inOutCubic', res))));
-      cards.forEach((m) => m.parent && m.parent.remove(m));
+    const practiceCards = () => (cards ??= Array.from({ length: 4 }, () => C.cards.makeCard(null)));
+    const practiceLayout = {
+      feltY: L.feltY, rackPos: L.dealerChipPos, shoePos: [0.54, L.feltY, -0.59],
+      shoeYaw: -Math.PI / 2, shoeMouth: [0.43, L.feltY + 0.053, -0.6],
+      discardPos: [-0.43, L.feltY, -0.6],
     };
-
     const drills = {
-      wash: async () => {
-        for (let i = 0; i < 2 && alive(); i++) {
-          // eslint-disable-next-line no-await-in-loop
-          await trainee.play(app, 'washCards', { refs: { target: feltTarget } });
-        }
-        await trainee.play(app, 'armsRest');
-      },
-      riffle: async () => {
-        for (let i = 0; i < 2 && alive(); i++) {
-          // eslint-disable-next-line no-await-in-loop
-          await trainee.play(app, 'shuffleRiffle', { refs: { target: feltTarget } });
-        }
-        await trainee.play(app, 'armsRest');
-      },
+      wash: () => C.tableMotion.shuffle(app, tableGroup, practiceLayout, { wash: true }),
+      riffle: () => C.tableMotion.shuffle(app, tableGroup, practiceLayout, { passes: 2 }),
       pitch: async () => {
         const slots = [L.playerSlots[0], L.playerSlots[1], L.dealerSlots[0], L.dealerSlots[1]];
         const meshes = practiceCards();
         for (let i = 0; i < slots.length && alive(); i++) {
           const slot = toW(slots[i]);
-          trainee.play(app, 'dealCard', { refs: { shoe: deckRef, target: slot } });
-          // eslint-disable-next-line no-await-in-loop
-          await C.cards.dealCardTo(app, meshes[i], deckRef, [slot[0], slot[1] + 0.004, slot[2]], { ms: 430 });
+          meshes[i].rotation.set(-Math.PI / 2, Math.PI, 0);
+          await C.cards.dealCardWithDealer(app, trainee, meshes[i], deckRef,
+            [slot[0], L.feltY + 0.006, slot[2]], { ms: 380 });
           // eslint-disable-next-line no-await-in-loop
           await wait(150);
         }
         await wait(900);
-        await trainee.play(app, 'armsRest');
-        await collectCards();
+        if (alive()) await C.tableMotion.collect(app, tableGroup, meshes, practiceLayout);
+        meshes.forEach(mesh => mesh.removeFromParent());
       },
       rack: async () => {
         await trainee.play(app, 'tapRack', { refs: { rack: rackRef } });
@@ -206,7 +185,7 @@
       if (acc < TRAIN_CHECK) return;
       acc = 0;
       const p = app.player;
-      wantRun = Math.hypot(p.x - cx, p.z - cz) < TRAIN_NEAR;
+      wantRun = !app.inputLocked && tableGroup.visible && Math.hypot(p.x - cx, p.z - cz) < TRAIN_NEAR;
       if (wantRun && !running) loop();
     };
     hook.cancel = () => app.offFrame(hook);

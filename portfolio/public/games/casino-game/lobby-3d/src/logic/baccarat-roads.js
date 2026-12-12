@@ -8,7 +8,22 @@
   const bacValue = (c) => (c.r === 14 ? 1 : c.r >= 10 ? 0 : c.r);
   const total = (cards) => cards.reduce((t, c) => (t + bacValue(c)) % 10, 0);
 
-  function buildShoe(rng, decks = 8) {
+  const deckCount = () => C.layouts?.baccarat.decks ?? 4;
+
+  // Two stocks, indexed bottom first. Pull 26 from the top of each, riffle
+  // bottom-up, and set the squared packet down on the previous one. The
+  // dealer cuts the finished stack once, then loads its top card first.
+  function shufflePlan(decks = deckCount(), perSide = 26) {
+    const half = decks * 26;
+    const packets = Array.from({ length: half / perSide }, (_, pass) =>
+      Array.from({ length: perSide * 2 }, (_, n) =>
+        (n % 2) * half + half - (pass + 1) * perSide + Math.floor(n / 2)));
+    const square = packets.flat();
+    const draw = square.slice(half).concat(square.slice(0, half)).reverse();
+    return { packets, square, draw };
+  }
+
+  function buildShoe(rng, decks = deckCount()) {
     const cards = [];
     for (let d = 0; d < decks; d++)
       for (let s = 0; s < 4; s++)
@@ -17,7 +32,9 @@
       const j = Math.floor(rng() * (i + 1));
       [cards[i], cards[j]] = [cards[j], cards[i]];
     }
-    return cards;
+    // The wash randomises all cards before the same permutation shown
+    // on the felt. A fixed permutation of a uniform shuffle stays uniform.
+    return shufflePlan(decks).draw.map(index => cards[index]);
   }
 
   // Banker third-card table: banker two-card total vs the VALUE of the
@@ -55,12 +72,9 @@
     };
   }
 
-  // Ambient-show cut card: placed shallow (72-96 cards ≈ 12-15 rounds) so
-  // visitors actually witness the shuffle ritual — a realistic cut (~14 from
-  // the end of 416) would take ~66 rounds of continuous watching to reach.
-  const pickCutIndex = (rng = Math.random) => 72 + Math.floor(rng() * 25);
+  // Reserve at least 14 cards for completing the last hand.
+  const pickCutIndex = (rng = Math.random) => deckCount() * 52 - 20 + Math.floor(rng() * 7);
 
-  // Full shoe: 8 decks, cut card ~14 from the end (~60-80 rounds).
   function simulateShoe(rng = Math.random) {
     const shoe = buildShoe(rng);
     let i = 0;
@@ -180,5 +194,5 @@
     return out;
   }
 
-  C.baccaratRoads = { bacValue, total, bankerDraws, buildShoe, pickCutIndex, playRound, simulateShoe, stats, buildBigRoad, layoutRoad, bigRoadCells, beadPlate, deriveRoad, predictNext };
+  C.baccaratRoads = { bacValue, total, bankerDraws, shufflePlan, buildShoe, pickCutIndex, playRound, simulateShoe, stats, buildBigRoad, layoutRoad, bigRoadCells, beadPlate, deriveRoad, predictNext };
 })();

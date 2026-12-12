@@ -57,9 +57,9 @@ test('playRound consumes the physical shoe P1 B1 P2 B2 then player and banker th
   assert.equal(round.outcome, 'B');
 });
 
-test('simulateShoe deals legal rounds from an 8-deck shoe', () => {
+test('simulateShoe deals legal rounds from a four-deck shoe', () => {
   const rounds = R.simulateShoe(mulberry32(42));
-  assert.ok(rounds.length >= 55 && rounds.length <= 95, `round count ${rounds.length}`);
+  assert.ok(rounds.length >= 32 && rounds.length <= 47, `round count ${rounds.length}`);
   for (const r of rounds) {
     assert.ok(r.playerCards.length >= 2 && r.playerCards.length <= 3);
     assert.ok(r.bankerCards.length >= 2 && r.bankerCards.length <= 3);
@@ -227,17 +227,30 @@ test('playRound + buildShoe are exported for the ambient show', () => {
   assert.equal(round.natural, true);
   assert.equal(round.playerCards.length, 2);
   assert.equal(i, 4, 'a natural must not consume a fifth card');
-  assert.equal(R.buildShoe(() => 0.5).length, 8 * 52);
+  const shoe = R.buildShoe(mulberry32(12));
+  assert.equal(shoe.length, 4 * 52);
+  for (let r = 2; r <= 14; r++) for (let s = 0; s < 4; s++) {
+    assert.equal(shoe.filter(card => card.r === r && card.s === s).length, 4);
+  }
 });
 
-test('pickCutIndex: show-friendly cut depth, always well inside the shoe', () => {
+test('four complete riffles consume every washed card once, then cut before loading', () => {
+  const { packets, square, draw } = R.shufflePlan();
+  assert.deepEqual(packets.map(batch => batch.length), [52, 52, 52, 52]);
+  assert.deepEqual([...draw].sort((a, b) => a - b), Array.from({ length: 208 }, (_, i) => i));
+  assert.deepEqual(packets[0].slice(0, 4), [78, 182, 79, 183]);
+  assert.deepEqual(packets[3].slice(-4), [24, 128, 25, 129]);
+  assert.deepEqual(draw, [...square.slice(0, 104).reverse(), ...square.slice(104).reverse()]);
+});
+
+test('pickCutIndex: leave 14–20 cards for the end of the shoe', () => {
   assert.equal(typeof R.pickCutIndex, 'function');
-  assert.equal(R.pickCutIndex(() => 0), 72);           // floor of the range
-  assert.equal(R.pickCutIndex(() => 0.999999), 96);    // ceiling of the range
+  assert.equal(R.pickCutIndex(() => 0), 188);           // floor of the range
+  assert.equal(R.pickCutIndex(() => 0.999999), 194);    // ceiling of the range
   for (let s = 0; s < 50; s++) {
     const cut = R.pickCutIndex(mulberry32(s));
-    assert.ok(cut >= 72 && cut <= 96, `cut ${cut} out of range`);
+    assert.ok(cut >= 188 && cut <= 194, `cut ${cut} out of range`);
     // must leave plenty of shoe after the cut (draw() safety margin is 8)
-    assert.ok(cut < 8 * 52 - 8);
+    assert.ok(cut < 4 * 52 - 8);
   }
 });

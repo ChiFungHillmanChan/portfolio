@@ -92,6 +92,8 @@ before(async () => {
   loadScript(sandbox, 'src/engine/character.js');
   loadScript(sandbox, 'src/logic/ik.js');
   loadScript(sandbox, 'src/logic/hand-paths.js');
+  loadScript(sandbox, 'src/logic/layouts.js');
+  loadScript(sandbox, 'src/logic/roulette-physics.js');
 
   CTX_THREE = sandbox.THREE;
   CTX_CASINO = sandbox.CASINO;
@@ -133,6 +135,69 @@ function buildDealer(seed, app) {
   assert.ok(impl, `attach() must synchronously build once preload is ready (seed ${seed})`);
   return impl;
 }
+
+test('idle dealers skip hidden tables, spread distant updates and respect the complete elapsed time', () => {
+  const app = makeTickApp();
+  app.camera = { position: new CTX_THREE.Vector3(0, 1.6, 1.3) };
+  const impl = buildDealer('idle-budget', app);
+  const table = new CTX_THREE.Group();
+  table.add(impl.group.parent);
+  impl.setIdle(app);
+  const advanceSecond = () => {
+    let updates = 0;
+    for (let i = 0; i < 60; i++) {
+      const before = impl.mixer.time;
+      app.tick(1 / 60);
+      if (impl.mixer.time !== before) updates++;
+    }
+    return updates;
+  };
+  assert.equal(advanceSecond(), 60, 'close dealer keeps the full refresh rate');
+  app.camera.position.z = 7;
+  assert.ok(advanceSecond() <= 24, 'background dealer');
+  app.camera.position.z = 16;
+  const distant = advanceSecond();
+  assert.ok(distant >= 8 && distant <= 12, 'distant dealer still breathes');
+  app.IS_MOBILE = true;
+  const mobile = advanceSecond();
+  assert.ok(mobile > 0 && mobile < distant, 'touch devices save additional idle work');
+  table.visible = false;
+  assert.equal(advanceSecond(), 0, 'hidden table does no idle mixing');
+  app.camera.position.z = 2;
+  table.visible = true;
+  app.tick(1 / 60);
+  assert.ok(Math.abs(impl.mixer.time - (5 + 1 / 60)) < 1e-8, 'idle phase resumes without drift');
+  impl.dispose();
+  assert.equal(app.hookCount(), 0);
+});
+
+test('sleeping dealer wakes for timed gestures, card contact and body movement even while hidden', async () => {
+  mockNow = 0;
+  const app = makeTickApp(), impl = buildDealer('hidden-actions', app);
+  impl.setIdle(app);
+  impl.group.parent.visible = false;
+  const tick = ms => { mockNow += ms; app.tick(ms / 1000); };
+  for (let i = 0; i < 100; i++) tick(40);
+  let finished = false;
+  const wave = impl.play(app, 'wave', { ms: 500 }).then(() => { finished = true; });
+  tick(16);
+  await Promise.resolve();
+  assert.equal(finished, false, 'cached idle time cannot finish the new action');
+  for (let i = 0; i < 13; i++) tick(40);
+  await wave;
+  const events = [];
+  const path = impl.play(app, 'dealCard', { ms: 500, refs: reachRefs(impl),
+    on: { grab: () => events.push('grab'), release: () => events.push('release') } });
+  for (let i = 0; i < 10; i++) tick(50);
+  await path;
+  assert.deepEqual(events, ['grab', 'release']);
+  const travel = impl.walkTo(app, [0.6, 0, 0], { ms: 500 });
+  for (let i = 0; i < 10; i++) tick(50);
+  await travel;
+  assert.ok(Math.abs(impl.group.position.x - 0.6) < 1e-5);
+  assert.equal(app.hookCount(), 1, 'only idle remains');
+  impl.dispose();
+});
 
 // Picks a shoe/target pair that is safely INSIDE the R arm's reach (never
 // clamped by solveTwoBone — see ik.js's maxR/minR), using the SAME
@@ -259,7 +324,7 @@ test('armsRest bumps tokens.arms and resolves an in-flight path\'s promise on th
   const p = impl.play(app, 'dealCard', { refs: { shoe, target } });
   const tokenAtStart = impl.tokens.arms;
 
-  mockNow = 0.2795 * 520;
+  mockNow = 0.2795 * CTX_CASINO.handPaths.PATHS.dealCard.dur;
   app.tick(1 / 60);   // mid-flight, past the grab waypoint
 
   await impl.play(app, 'armsRest');
@@ -284,7 +349,7 @@ test('a mocap one-shot (wave) is cleanly cancelled by a subsequent dealCard IK p
 
   await wavePromise;   // must not hang — dealCard's token bump cancels the wave one-shot
 
-  mockNow = 520;
+  mockNow = CTX_CASINO.handPaths.PATHS.dealCard.dur;
   app.tick(1 / 60);
   await dealPromise;   // dealCard itself must still complete normally
 });
@@ -675,10 +740,79 @@ test('real blackjack and baccarat shoe mouths can be reached with the palm at pi
   }
 });
 
+test('both games draw a single flexible red back under the hood and turn it about the pinched corner', async () => {
+  const C = CTX_CASINO, T = CTX_THREE;
+  for (const file of ['src/engine/cards.js', 'src/engine/table-motion.js', 'src/floor/baccarat-motion.js']) {
+    loadScript(sandbox, file);
+  }
+  for (const game of ['blackjack', 'baccarat']) {
+    const bj = game === 'blackjack', layout = C.layouts[game], app = makeTickApp();
+    const dealer = buildDealer('dealer-reach', app), table = new T.Group(), shoe = new T.Group();
+    app.scene = new T.Scene();
+    app.scene.add(table);
+    table.position.set(4, 0, 2);
+    table.rotation.y = bj ? -Math.PI / 3 : Math.PI;
+    table.add(dealer.group.parent, shoe);
+    dealer.group.parent.position.z = bj ? -0.18 : -0.74;
+    shoe.position.set(...layout.shoePos);
+    shoe.rotation.y = layout.shoeYaw;
+    let drawn = 0;
+    shoe.userData.takeCard = () => { drawn++; };
+    table.userData = { dealerRig: dealer, shoe };
+    mockNow = 0;
+    dealer.setIdle(app);
+    const original = C.assets.canvasTexture;
+    C.assets.canvasTexture = () => new T.Texture();
+    const mesh = C.cards.makeCard({ rank: 'A', suit: 'hearts' }, 'red');
+    C.assets.canvasTexture = original;
+    const back = mesh.children[1], p = back.geometry.attributes.position, flat = p.array.slice();
+    const { dur } = C.handPaths.PATHS[game + 'Deal'];
+    const pos = layout.playerSlots[bj ? 0 : 2];
+    const flight = bj ? C.tableMotion.pitch(app, table, mesh, pos)
+      : C.baccaratMotion.deal(app, table, mesh, { pos, sideways: true });
+    const tip = digit => mesh.worldToLocal(dealer.group.getObjectByName(digit + '_04_leaf_r')
+      .getWorldPosition(new T.Vector3()));
+    for (let n = 0; n <= 200; n++) {
+      const t = n / 200;
+      mockNow = dur * t;
+      app.tick(dur / 200000);
+      assert.equal(drawn, t < 0.17 ? 0 : 1);
+      if (t < 0.17) { assert.equal(mesh.visible, false); continue; }
+      if (t === 0.17) vecClose(mesh.position, table.localToWorld(new T.Vector3(...layout.shoeCardCenter)).toArray(), 'first card');
+      if (t === 0.24) assert.notDeepEqual(p.array, flat, 'stock bends over the outlet');
+      if (t === 0.32) assert.deepEqual(p.array, flat, 'stock returns to its original shape after clearing');
+      if (t < 0.40) for (let i = 0; i < p.count; i++) {
+        const v = shoe.worldToLocal(back.localToWorld(new T.Vector3().fromBufferAttribute(p, i)));
+        assert.ok(v.y > 0.014, 'no contact with the base');
+        if (v.z < 0.221) {
+          assert.ok(Math.abs(v.x) < 0.076, 'draw stays between side rails');
+          assert.ok(v.y < 0.018 || v.y + v.z < 0.235, game + ' stock crosses hood at ' + t + ': ' + v.toArray());
+        }
+      }
+      if (t >= 0.50 && t <= 0.84) {
+        const grip = mesh.worldToLocal(dealer.handContactWorld('R'));
+        assert.ok(grip.distanceTo(new T.Vector3(0.054, 0.075, 0)) < 0.001);
+        const index = tip('index'), thumb = tip('thumb');
+        assert.ok(index.z > 0.004 && thumb.z < -0.004, 'opposing digits stay on different faces');
+        assert.ok(index.distanceTo(thumb) < 0.021, 'pads retain the edge through the wrist roll');
+        const normalY = new T.Vector3(0, 0, 1).applyQuaternion(mesh.quaternion).y;
+        if (t === 0.50) assert.ok(normalY < -0.8);
+        if (t === 0.65) assert.ok(Math.abs(normalY) < 0.2, 'edge-on partway through');
+        if (t === 0.84) assert.ok(normalY > 0.999);
+      }
+    }
+    mockNow += 500;
+    app.tick(0.5);
+    await flight;
+    vecClose(mesh.position, table.localToWorld(new T.Vector3(...pos)).toArray(), 'slot');
+    dealer.dispose();
+  }
+});
+
 test('baccarat service deals keep both palms clear of the bank and continue without a neutral-pose snap', async () => {
   const path = CTX_CASINO.handPaths.PATHS.baccaratDeal;
-  const refs = { shoe: [0.488473606, 0.848, -0.451508642],
-    rack: [0, 0.945, -0.29], target: [-0.12, 0.925, -0.28] };
+  const refs = { shoe: CTX_CASINO.layouts.baccarat.shoeMouth,
+    rack: [0, 0.985, -0.29], target: [-0.12, 0.865, -0.246] };
   // The shortest and tallest dealers exercise both ends of the actual
   // reach envelope. A second consecutive deal reproduces the old jump
   // from a held shoe-side palm back to neutral at the action boundary.
@@ -717,7 +851,7 @@ test('baccarat service deals keep both palms clear of the bank and continue with
       assert.deepEqual(events.map(event => [event.name, event.side]),
         [['grab', 'L'], ['contact', 'R'], ['release', 'R']]);
       assert.ok(events[0].contactWorld.distanceTo(new CTX_THREE.Vector3(...refs.shoe)) < 0.02);
-      assert.ok(events[1].contactWorld.distanceTo(new CTX_THREE.Vector3(-0.045, 0.945, -0.29)) < 0.025);
+      vecClose(events[1].contactWorld, [-0.045, 1.015, -0.29], 'right thumb at the upper edge');
       assert.ok(events[2].contactWorld.z > -0.35, 'release stays ahead of the chip bank for every dealer size');
       time += path.dur;
     }
@@ -735,5 +869,142 @@ test('baccarat service deals keep both palms clear of the bank and continue with
     const after = readPalms();
     for (const side of ['L', 'R']) assert.ok(after[side].distanceTo(previous[side]) < 0.008,
       `${seed}/${side}: completing rest must not snap the wrist/palm attachment frame`);
+  }
+});
+
+test('blackjack pickup and transfer keep both palms on the card with uncrossed fingers', async () => {
+  const layout = CTX_CASINO.layouts.blackjack;
+  const path = CTX_CASINO.handPaths.PATHS.blackjackDeal;
+  for (const seed of ['audit-size-5', 'dealer-reach', 'audit-size-0']) {
+    const app = makeTickApp(), dealer = buildDealer(seed, app);
+    dealer.group.parent.position.z = -0.18;
+    mockNow = 0;
+    dealer.setIdle(app);
+    const refs = { shoe: layout.shoeMouth, rack: [0, layout.feltY + 0.157, 0.296],
+      target: [-0.12, layout.feltY + 0.046, 0.36] };
+    const events = [];
+    const held = dealer.play(app, 'blackjackDeal', { refs, on: Object.fromEntries(
+      ['grab', 'contact', 'release'].map(name => [name, (_wrist, meta) => {
+        events.push([name, meta.side]);
+        const goal = name === 'grab' ? refs.shoe : name === 'contact' ? [-0.045, refs.rack[1] + 0.030, refs.rack[2]] : refs.target;
+        vecClose(meta.contactWorld, goal, seed + ' ' + name);
+        if (name !== 'contact') return;
+        vecClose(dealer.handContactWorld('L'), [0.045, refs.rack[1] - 0.030, refs.rack[2]], 'left still holds the card');
+        for (const side of ['l', 'r']) {
+          for (const digit of ['thumb', 'index', 'middle']) {
+            const tip = dealer.group.getObjectByName(digit + '_04_leaf_' + side).getWorldPosition(new CTX_THREE.Vector3());
+            assert.ok(side === 'l' ? tip.x > 0 : tip.x < 0, seed + ' ' + digit + ' crosses the other hand');
+            const height = tip.x * Math.sin(0.60) + (tip.y - refs.rack[1]) * Math.cos(0.60);
+            const above = (side === 'l') === (digit !== 'thumb');
+            assert.ok(above ? height > 0.003 : height < -0.003, side + ' ' + digit + ' straddles the tilted stock');
+          }
+        }
+      }]),
+    ) });
+    for (let i = 1; i <= 100; i++) {
+      mockNow = path.dur * i / 100;
+      app.tick(path.dur / 100000);
+    }
+    await held;
+    assert.deepEqual(events, [['grab', 'L'], ['contact', 'R'], ['release', 'R']]);
+    const last = dealer.handContactWorld('L');
+    await dealer.play(app, 'armsRest');
+    mockNow += 16; app.tick(0.016);
+    assert.ok(last.distanceTo(dealer.handContactWorld('L')) < 0.02, 'return to idle starts from the held pose');
+    dealer.dispose();
+  }
+});
+
+test('both hands follow the riffle edges on the same animation clock and grip the stack at each station', async () => {
+  for (const game of ['blackjack', 'baccarat']) {
+    const layout = CTX_CASINO.layouts[game], y = layout.feltY, z = layout.rackPos[2];
+    for (const seed of ['audit-size-5', 'audit-size-0']) {
+      const app = makeTickApp(), dealer = buildDealer(seed, app);
+      dealer.group.parent.position.z = game === 'blackjack' ? -0.18 : -0.74;
+      mockNow = 0;
+      dealer.setIdle(app);
+      const target = [0, y + 0.003, z + 0.265];
+      const riffle = CTX_CASINO.handPaths.PATHS.shuffleRiffle;
+      const frames = [];
+      const shuffling = dealer.play(app, 'shuffleRiffle', { refs: { target }, onProgress(t) {
+        frames.push(t);
+        for (const side of ['L', 'R']) {
+          const key = riffle.hands[side].find(w => Math.abs(t - w.at) < 0.00001);
+          const goal = target.map((value, i) => value + key.offset[i]);
+          vecClose(dealer.handContactWorld(side), goal, game + ' ' + seed + ' ' + side + ' riffle at ' + t);
+        }
+      } });
+      for (const key of riffle.hands.L) {
+        mockNow = key.at * riffle.dur;
+        app.tick(1 / 60);
+      }
+      await shuffling;
+      app.tick(1 / 60);
+      assert.equal(frames.length, riffle.hands.L.length);
+      assert.equal(frames.at(-1), 1);
+      for (const sign of [1, -1]) {
+        const side = sign > 0 ? 'L' : 'R';
+        const bank = [sign * 0.137, y + 0.101, z];
+        const service = [sign * 0.164, y + 0.026, z + 0.26];
+        const path = CTX_CASINO.handPaths.PATHS.stackTransfer;
+        for (const [shoe, target] of [[bank, service], [service, bank]]) {
+          const t0 = mockNow;
+          const check = at => (_wrist, meta) => {
+            assert.equal(meta.side, side);
+            vecClose(meta.contactWorld, at, game + ' ' + seed + ' ' + side + ' chip stack');
+            const other = dealer.handContactWorld(side === 'L' ? 'R' : 'L');
+            assert.ok(other.y > y + 0.10, 'free hand clears the bank');
+          };
+          const transfer = dealer.play(app, 'stackTransfer', { refs: { shoe, target },
+            on: { grab: check(shoe), release: check(target) } });
+          for (const key of path.hands.R) {
+            mockNow = t0 + key.at * path.dur + 0.001;
+            app.tick(1 / 60);
+          }
+          await transfer;
+        }
+      }
+      dealer.dispose();
+    }
+  }
+});
+
+test('roulette keeps the ball between the right thumb and index while the left drives the rotor', async () => {
+  const C = CTX_CASINO, W = C.roulettePhysics.GEOMETRY;
+  const at = (r, angle, y) => [-2.35 + r * Math.cos(angle), 0.78 + y, r * Math.sin(angle)];
+  for (const direction of [-1, 1]) for (const seed of ['audit-size-5', 'audit-size-0']) {
+    const action = direction === 1 ? 'rouletteLaunch' : 'rouletteLaunchReverse';
+    const start = -1.04 + direction * 0.21;
+    const refs = {
+      shoe: at(W.pocketRadius, -1.31, W.pocketFloor + W.ballRadius),
+      target: at(0.501, start, W.numberFloor + 0.014),
+      rack: at(0.501, start - direction * 0.407, W.numberFloor + 0.014),
+      rim: at(W.trackRadius, -Math.PI / 2 + direction * 0.35, W.trackFloor + W.ballRadius),
+    };
+    const app = makeTickApp(), dealer = buildDealer(seed, app);
+    dealer.group.parent.position.set(-2.06, 0, -0.88);
+    mockNow = 0;
+    dealer.setIdle(app);
+    const events = [];
+    const check = ref => (_wrist, { side, contactWorld }) => {
+      events.push([ref, side]);
+      vecClose(contactWorld, refs[ref], 'roulette ' + ref);
+      if (side !== 'R') return;
+      for (const digit of ['thumb', 'index']) {
+        const tip = dealer.group.getObjectByName(digit + '_04_leaf_r').getWorldPosition(new CTX_THREE.Vector3());
+        const gap = tip.distanceTo(contactWorld) - W.ballRadius;
+        assert.ok(Math.abs(gap) < 0.004, digit + ' tip must meet the sphere, gap ' + gap);
+      }
+    };
+    const launch = dealer.play(app, action, {
+      refs, on: { grab: check('shoe'), contact: check('target'), release: check('rim') },
+    });
+    while (mockNow < C.handPaths.PATHS[action].dur) {
+      mockNow += 1000 / 60;
+      app.tick(1 / 60);
+    }
+    await launch;
+    assert.deepEqual(events, [['shoe', 'R'], ['target', 'L'], ['rim', 'R']]);
+    dealer.dispose();
   }
 });

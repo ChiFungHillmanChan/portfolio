@@ -46,11 +46,14 @@
     return result;
   }
 
-  function makeChip(value) {
+  // Keep exactly one immutable print pair per standard denomination. Each
+  // chip keeps its own material array so a rack roll can substitute its edge.
+  // Counted plaques may carry arbitrary amounts and are never cached.
+  const prints = new Map();
+  const shared = new WeakSet();
+  let disc;
+  function chipMaterials(value, plaque) {
     const color = CHIP_COLORS[value] || '#555555';
-    // Large or consolidated amounts use a counted rectangular plaque so
-    // the geometry budget never changes the displayed payout value.
-    const plaque = !(value in CHIP_COLORS);
     const topTx = C.assets.canvasTexture(128, 128, (ctx) => {
       ctx.fillStyle = color; ctx.fillRect(0, 0, 128, 128);
       if (plaque) {
@@ -80,10 +83,34 @@
     });
     const sideMat = new THREE.MeshStandardMaterial({ map: edgeTx, roughness: 0.74, metalness: 0 });
     const topMat = new THREE.MeshStandardMaterial({ map: topTx, roughness: 0.68, metalness: 0 });
-    const geo = plaque ? new THREE.BoxGeometry(0.074, CHIP_H - 0.0002, 0.048)
-      : new THREE.CylinderGeometry(CHIP_RADIUS, CHIP_RADIUS, CHIP_H - 0.0002, 32);
+    return { sideMat, topMat };
+  }
+
+  function makeChip(value) {
+    const key = String(value);
+    const plaque = !Object.hasOwn(CHIP_COLORS, key);
+    let pair = prints.get(key);
+    if (!pair) {
+      pair = chipMaterials(value, plaque);
+      if (!plaque) {
+        prints.set(key, pair);
+        shared.add(pair.sideMat).add(pair.topMat).add(pair.sideMat.map).add(pair.topMat.map);
+      }
+    }
+    if (!plaque && !disc) {
+      disc = new THREE.CylinderGeometry(CHIP_RADIUS, CHIP_RADIUS, CHIP_H - 0.0002, 32);
+      // The two flat caps are contiguous in the indexed cylinder and use
+      // the same print. Submit them together on every chip and stack.
+      const side = disc.groups[0].count;
+      disc.clearGroups();
+      disc.addGroup(0, side, 0);
+      disc.addGroup(side, disc.index.count - side, 1);
+      shared.add(disc);
+    }
+    const { sideMat, topMat } = pair;
+    const geo = plaque ? new THREE.BoxGeometry(0.074, CHIP_H - 0.0002, 0.048) : disc;
     const mesh = new THREE.Mesh(geo, plaque
-      ? [sideMat, sideMat, topMat, topMat, sideMat, sideMat] : [sideMat, topMat, topMat]);
+      ? [sideMat, sideMat, topMat, topMat, sideMat, sideMat] : [sideMat, topMat]);
     mesh.castShadow = true; mesh.receiveShadow = true;
     mesh.userData.value = value;
     return mesh;
@@ -129,23 +156,29 @@
     if (mesh.userData.chipDisposed) return;
     mesh.userData.chipDisposed = true;
     mesh.userData.chipSlide?.cancel();
-    mesh.geometry?.dispose();
-    new Set(Array.isArray(mesh.material) ? mesh.material : [mesh.material])
-      .forEach((m) => { if (!m) return; m.map?.dispose(); m.dispose(); });
+    if (mesh.isInstancedMesh) mesh.dispose();
+    if (!shared.has(mesh.geometry)) mesh.geometry?.dispose();
+    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const mat of new Set(mats)) {
+      if (!mat || shared.has(mat)) continue;
+      if (!shared.has(mat.map)) mat.map?.dispose();
+      mat.dispose();
+    }
   }
 
   // Live 3D wager stacks for one room. Every animation carries the roomGen
   // guard + hook.cancel, mirroring dealCardTo.
-  function createBetStacks(app, { getSpotPos, source, dealerPos }) {
+  function createBetStacks(app, { getSpotPos, source, dealerPos, table, layout }) {
     const gen = app.roomGen;
     const stacks = {};
     const owned = new Set();
     const inFlight = new Set();
+    const bundles = new Set();
     let disposed = false;
     const alive = () => !disposed && app.roomGen === gen;
 
     function discard(chip) {
-      app.scene.remove(chip);
+      chip.removeFromParent();
       owned.delete(chip);
       disposeChip(chip);
     }
@@ -201,18 +234,44 @@
       chips.forEach(discard);
     }
 
+    // Keep the counted chips in one rigid bundle until the palm lets go.
+    // The bundle temporarily owns the meshes, not their lifetime.
+    async function handle(chips, to, paying) {
+      const bundle = new THREE.Group();
+      app.scene.add(bundle); bundles.add(bundle);
+      bundle.position.copy(chips[0].position);
+      chips.forEach((chip, i) => {
+        chip.userData.chipSlide?.cancel();
+        bundle.add(chip); chip.position.set(0, i * CHIP_H, 0);
+      });
+      try {
+        const point = table.worldToLocal(new THREE.Vector3(...to));
+        await C.tableMotion.transferStack(app, table, bundle, layout, paying, point.toArray(), alive);
+      } finally {
+        if (alive()) for (const chip of chips) app.scene.attach(chip);
+        bundle.removeFromParent(); bundles.delete(bundle);
+      }
+    }
+
     async function settle(spotId, outcome, payoutExtra = 0) {
       if (!alive()) return;
       const chips = stacks[spotId] || [];
       stacks[spotId] = [];
       if (!chips.length && outcome !== 'win') return;
       C.sound?.play('chipSweep');
-      if (outcome === 'lose') return sweep(chips, dealerPos, 560);
+      if (outcome === 'lose') {
+        if (!table) return sweep(chips, dealerPos, 560);
+        await handle(chips, chips[0].position.toArray(), false);
+        chips.forEach(discard);
+        return;
+      }
       if (outcome === 'push') return sweep(chips, source, 500);
       const [x, y, z] = getSpotPos(spotId);
       const payChips = C.layouts.chipBreakdown(payoutExtra).map((v, i) =>
         create(v, [dealerPos[0], dealerPos[1] + CHIP_H / 2 + i * CHIP_H, dealerPos[2]]));
-      await Promise.all(payChips.map((chip, i) =>
+      if (table && payChips.length) {
+        await handle(payChips, [x + CHIP_RADIUS * 2.4, y + CHIP_H / 2, z], true);
+      } else await Promise.all(payChips.map((chip, i) =>
         slide(chip, [x + CHIP_RADIUS * 2.4, y + CHIP_H / 2 + i * CHIP_H, z], 540)));
       if (alive()) await sweep([...chips, ...payChips], source, 560);
       else [...chips, ...payChips].forEach(discard);
@@ -222,6 +281,8 @@
       disposed = true;
       [...inFlight].forEach((movement) => movement.cancel());
       inFlight.clear();
+      for (const bundle of bundles) { bundle.userData.chipSlide?.cancel(); bundle.removeFromParent(); }
+      bundles.clear();
       [...owned].forEach(discard);
       Object.keys(stacks).forEach((k) => delete stacks[k]);
     }
@@ -229,7 +290,7 @@
     return { add, removeTop, clear, settle, disposeAll };
   }
 
-  C.chips = { CHIP_COLORS, CHIP_H, CHIP_RADIUS, makeChip, makeChipStack, makeSpotDecal, createBetStacks, disposeChip, slideStack };
+  C.chips = { CHIP_COLORS, CHIP_H, CHIP_RADIUS, makeChip, makeChipStack, makeSpotDecal, createBetStacks, disposeChip, slideStack, isShared: resource => shared.has(resource) };
   C.assets.makeChip = makeChip;
   C.assets.makeChipStack = makeChipStack;
 })();

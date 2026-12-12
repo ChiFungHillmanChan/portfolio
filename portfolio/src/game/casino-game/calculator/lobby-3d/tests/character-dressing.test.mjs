@@ -225,6 +225,7 @@ before(async () => {
   loadScript(sandbox, 'src/engine/assets.js');
   loadScript(sandbox, 'src/engine/rig.js');
   loadScript(sandbox, 'src/engine/character.js');
+  loadScript(sandbox, 'src/logic/ik.js');
 
   CTX_THREE = sandbox.THREE;
   CTX_CASINO = sandbox.CASINO;

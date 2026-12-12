@@ -3,32 +3,33 @@
   const status = document.querySelector('#status'), choice = document.querySelector('#choice');
   const run = document.querySelector('#run'), controls = document.querySelectorAll('[data-station], #run, #choice');
   THREE.ColorManagement.legacyMode = false;
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  const budget = C.renderBudget.device(), tick = C.renderBudget.clock();
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: !budget.mobile });
   renderer.outputEncoding = THREE.sRGBEncoding;
-  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-  renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.enabled = !budget.mobile; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   const scene = new THREE.Scene(); scene.background = new THREE.Color('#101619');
   const camera = new THREE.PerspectiveCamera(43, 1, 0.05, 45);
   const hooks = new Set();
   C.app = { scene, renderer, camera, roomGen: 1, REDUCED: matchMedia('(prefers-reduced-motion: reduce)').matches,
-    IS_MOBILE: false, player: { x: 100, z: 100 },
+    IS_MOBILE: budget.mobile, IS_PHONE: budget.phone, player: { x: 100, z: 100 },
     onFrame: fn => hooks.add(fn), offFrame: fn => hooks.delete(fn), addPickable() {},
   };
   scene.add(new THREE.HemisphereLight(0xe7eef6, 0x66523e, 0.85));
-  const key = new THREE.DirectionalLight(0xffeddb, 1.2); key.position.set(-3, 5, 5); key.castShadow = true;
-  key.shadow.mapSize.set(2048, 2048); key.shadow.camera.left = key.shadow.camera.bottom = -5;
+  const key = new THREE.DirectionalLight(0xffeddb, 1.2); key.position.set(-3, 5, 5); key.castShadow = !budget.mobile;
+  key.shadow.mapSize.set(1024, 1024); key.shadow.camera.left = key.shadow.camera.bottom = -5;
   key.shadow.camera.right = key.shadow.camera.top = 5; key.shadow.bias = -0.00015; scene.add(key);
   const rim = new THREE.DirectionalLight(0xc9dcff, 0.55); rim.position.set(4, 3, -2); scene.add(rim);
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.MeshStandardMaterial({ color: '#26332e', roughness: 0.9 }));
   floor.rotation.x = -Math.PI / 2; floor.position.y = -0.015; floor.receiveShadow = true; scene.add(floor);
   let station, kind = 'cashier', busy = false, yaw = 0.12, elevation = 0.16, distance = 6.5;
   const target = new THREE.Vector3(0, 1.35, 0);
-  const clock = new THREE.Clock();
-  const resize = () => { renderer.setSize(innerWidth, innerHeight); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
+  const resize = () => { renderer.setDrawingBufferSize(innerWidth, innerHeight, C.renderBudget.pixelRatio(budget, innerWidth, innerHeight, devicePixelRatio)); camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); };
   addEventListener('resize', resize); resize();
-  renderer.setAnimationLoop(() => {
-    const dt = Math.min(clock.getDelta(), 0.05);
-    for (const hook of [...hooks]) hook(dt, clock.elapsedTime);
+  renderer.setAnimationLoop(now => {
+    if (document.hidden) return;
+    const dt = tick(now, busy || drag, C.app.REDUCED);
+    if (dt === null) return;
+    for (const hook of [...hooks]) hook(dt, now / 1000);
     if (busy && station?.userData.service.status) status.textContent = station.userData.service.status;
     camera.position.set(target.x + Math.sin(yaw) * Math.cos(elevation) * distance,
       target.y + Math.sin(elevation) * distance, target.z + Math.cos(yaw) * Math.cos(elevation) * distance);
@@ -51,11 +52,7 @@
   }
   function dispose(object) {
     object.userData.service?.dispose?.();
-    object.traverse(node => {
-      node.geometry?.dispose();
-      for (const material of Array.isArray(node.material) ? node.material : [node.material]) { material?.map?.dispose(); material?.dispose(); }
-    });
-    object.removeFromParent();
+    C.cards.disposeProp(object);
   }
   function select(next) {
     if (busy) return;

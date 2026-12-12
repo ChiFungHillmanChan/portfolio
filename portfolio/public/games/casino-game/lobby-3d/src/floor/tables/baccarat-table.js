@@ -55,14 +55,17 @@
   // Its width and crown taper to zero where both contours meet the dealer
   // bay, preserving the measured hip clearance across the entire cutout.
   function paddedRailGeometry(inner, outer) {
-    const vertices = [], indices = [], divisions = 8;
+    const vertices = [], indices = [], uvs = [], divisions = 10;
+    let length = 0;
     for (let i = 0; i < inner.length; i++) {
       const width = inner[i].distanceTo(outer[i]);
+      if (i) length += outer[i].distanceTo(outer[i - 1]);
       for (let j = 0; j <= divisions; j++) {
         const t = j / divisions;
+        uvs.push(length / 0.2, width * t / 0.1);
         vertices.push(
           THREE.MathUtils.lerp(inner[i].x, outer[i].x, t),
-          FELT_Y + 0.002 + Math.sin(t * Math.PI) * 0.024 * Math.min(1, width / 0.045),
+          FELT_Y + 0.002 + Math.sin(t * Math.PI) * 0.031 * Math.min(1, width / 0.045),
           -THREE.MathUtils.lerp(inner[i].y, outer[i].y, t),
         );
       }
@@ -76,6 +79,7 @@
     }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+    geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     geometry.setIndex(indices);
     geometry.computeVertexNormals();
     return geometry;
@@ -100,115 +104,105 @@
 
     feltTexture = C.assets.canvasTexture(W, H, (ctx) => {
       const R = C.assets.roundRect;
-      const PLAYER = '#eee1b8', BANKER = '#e99c91', TIE = '#b0ceb9';
-      ctx.fillStyle = '#074532';
-      ctx.fillRect(0, 0, W, H);
-      // A low-contrast woven nap remains quiet under chips and card faces.
-      ctx.fillStyle = 'rgba(225,240,220,.025)';
-      for (let y = 0; y < H; y += 4) ctx.fillRect(0, y, W, 1);
-      ctx.fillStyle = 'rgba(0,15,8,.025)';
-      for (let x = 0; x < W; x += 4) ctx.fillRect(x, 0, 1, H);
+      const IVORY = '#fff1ce', GOLD = '#efc371';
+      const PLAYER = '#214c80', BANKER = '#862838', TIE = '#096444';
+      const nap = ctx.createRadialGradient(cx, cy, 50, cx, cy, W / 2);
+      nap.addColorStop(0, '#115562'); nap.addColorStop(0.77, '#093e49'); nap.addColorStop(1, '#072832');
+      ctx.fillStyle = nap; ctx.fillRect(0, 0, W, H);
 
-      // One restrained perimeter rule replaces the heavy double border.
-      ctx.strokeStyle = 'rgba(230,214,171,.55)'; ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.ellipse(cx, cy, W / 2 - 22, H / 2 - 22, 0, 0, Math.PI * 2); ctx.stroke();
+      // A fine fan motif woven into the wings leaves the playing area clear.
+      for (const side of [-1, 1]) {
+        ctx.save(); ctx.translate(cx + side * 730, cy - 40);
+        ctx.strokeStyle = 'rgba(209,187,118,.23)'; ctx.lineWidth = 2;
+        for (let i = 0; i < 24; i++) {
+          ctx.rotate(Math.PI / 12);
+          ctx.beginPath(); ctx.moveTo(0, 0);
+          ctx.bezierCurveTo(-38, -50, -30, -90, 0, -112);
+          ctx.bezierCurveTo(30, -90, 38, -50, 0, 0); ctx.stroke();
+        }
+        ctx.restore();
+      }
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.strokeStyle = GOLD;
+      for (const inset of [10, 17]) {
+        ctx.lineWidth = inset === 10 ? 3 : 1.5;
+        ctx.beginPath(); ctx.ellipse(cx, cy, W / 2 - inset, H / 2 - inset, 0, 0, Math.PI * 2); ctx.stroke();
+      }
 
-      // Card receiving areas are the same world-space rectangles used by
-      // the deal layout. No individual dashed card guides compete with a hand.
+      // A coloured heading and fine keyline leave each receiving area
+      // clear, including the horizontal third cards at the outer ends.
       const cardBox = ({ x0, x1, z0, z1, titleZ }, color, label) => {
-        ctx.fillStyle = 'rgba(235,230,205,.025)';
-        R(ctx, px(x0), py(z0), px(x1) - px(x0), py(z1) - py(z0), 12); ctx.fill();
-        ctx.strokeStyle = color; ctx.lineWidth = 2;
-        ctx.stroke();
-        ctx.fillStyle = color;
-        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.font = `600 31px ${CJK}`;
-        ctx.fillText(label, (px(x0) + px(x1)) / 2, py(titleZ));
+        const x = px(x0), y = py(z0), w = px(x1) - x, h = py(z1) - y;
+        ctx.save();
+        R(ctx, x, y, w, h, 14);
+        ctx.fillStyle = 'rgba(0,20,29,.24)'; ctx.fill(); ctx.clip();
+        ctx.fillStyle = color; ctx.fillRect(x, y, w, py(titleZ) - y + 27);
+        ctx.font = `bold 33px ${CJK}`; ctx.fillStyle = IVORY;
+        ctx.fillText(label, x + w / 2, py(titleZ));
+        ctx.restore();
+        ctx.strokeStyle = GOLD; ctx.lineWidth = 3; ctx.stroke();
       };
       cardBox(L.cardAreas.player, PLAYER, '閒 PLAYER');
       cardBox(L.cardAreas.banker, BANKER, '莊 BANKER');
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillStyle = '#c7bc94'; ctx.font = '30px Georgia, serif';
-      ctx.fillText('BACCARAT', cx, py(0.10));
-      ctx.fillStyle = 'rgba(220,220,194,.8)'; ctx.font = '17px Georgia, serif';
-      ctx.fillText('BANKER WINS PAY 19 TO 20', cx, py(0.18));
+      ctx.fillStyle = GOLD; ctx.font = `bold 40px ${CJK}`;
+      for (const [i, glyph] of [...'百家樂'].entries()) ctx.fillText(glyph, cx, py(-0.24) + 52 * i);
+      ctx.font = 'bold 59px Georgia, serif'; ctx.fillText('BACCARAT', cx, py(0.123));
+      ctx.fillStyle = IVORY; ctx.font = '22px Georgia, serif';
+      ctx.fillText('BANKER WINS PAY 19 TO 20', cx, py(0.214));
 
-      // rotated text helper: upright for a viewer at that seat
-      const arcText = (text, f, deg, font, fill) => {
-        const [x, y] = pt(f, deg);
-        ctx.save(); ctx.translate(x, y); ctx.rotate(((deg - 90) * Math.PI) / 180);
+      // Names follow the *tangent* to the ellipse. Rotating as if these were
+      // circular arcs would tilt the outer seats into the adjacent bands.
+      const print = (text, f, deg, font, fill, maxWidth) => {
+        const a = deg * Math.PI / 180;
+        ctx.save(); ctx.translate(...pt(f, deg));
+        ctx.rotate(Math.atan2(-H * Math.cos(a), W * Math.sin(a)));
         ctx.font = font; ctx.fillStyle = fill;
-        ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.fillText(text, 0, 0);
+        ctx.fillText(text, 0, 0, maxWidth);
         ctx.restore();
       };
-      // closed band between fractions f0..f1, angles a0..a1
-      const bandPath = (f0, f1, a0, a1) => {
+      const band = ([inner, outer], deg, paint) => {
+        const a = (deg - L.betHalfAngle) * Math.PI / 180, b = (deg + L.betHalfAngle) * Math.PI / 180;
         ctx.beginPath();
-        for (let a = a0; a <= a1; a += 2) { const [x, y] = pt(f1, a); a === a0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y); }
-        for (let a = a1; a >= a0; a -= 2) { const [x, y] = pt(f0, a); ctx.lineTo(x, y); }
+        ctx.ellipse(cx, cy, outer * cx, outer * cy, 0, a, b);
+        ctx.ellipse(cx, cy, inner * cx, inner * cy, 0, b, a, true);
         ctx.closePath();
+        ctx.fillStyle = paint; ctx.fill(); ctx.strokeStyle = GOLD; ctx.lineWidth = 2.5; ctx.stroke();
       };
-
-      // Short dividers separate each seat without carving up the entire felt.
-      ctx.strokeStyle = 'rgba(225,215,177,.26)'; ctx.lineWidth = 2;
-      for (let i = 1; i < L.seatAngles.length; i++) {
-        const deg = 15 + i * 25;
-        const [x0, y0] = pt(0.58, deg), [x1, y1] = pt(0.91, deg);
-        ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
-      }
-
-      // Only the three supported wagers are printed. Their centres stay
-      // registered to seatSpot(), so bets land inside the corresponding band.
       L.seatAngles.forEach((deg, i) => {
-        ctx.strokeStyle = TIE; ctx.lineWidth = 2;
-        ctx.fillStyle = 'rgba(180,207,184,.04)';
-        bandPath(0.405, 0.525, deg - 8.5, deg + 8.5); ctx.fill(); ctx.stroke();
-        arcText('和 TIE', 0.453, deg, `600 23px ${CJK}`, TIE);
-        arcText('8 TO 1', 0.498, deg, '15px Georgia, serif', TIE);
-
-        ctx.strokeStyle = BANKER; ctx.lineWidth = 2;
-        ctx.fillStyle = 'rgba(175,66,63,.08)';
-        bandPath(0.575, 0.735, deg - 11, deg + 11); ctx.fill(); ctx.stroke();
-        arcText('莊 BANKER', 0.635, deg, `600 28px ${CJK}`, BANKER);
-        arcText('19 TO 20', 0.699, deg, '15px Georgia, serif', BANKER);
-
-        ctx.strokeStyle = PLAYER; ctx.lineWidth = 2;
-        ctx.fillStyle = 'rgba(235,222,177,.045)';
-        bandPath(0.765, 0.9, deg - 11, deg + 11); ctx.fill(); ctx.stroke();
-        arcText('閒 PLAYER', 0.81, deg, `600 28px ${CJK}`, PLAYER);
-        arcText('1 TO 1', 0.869, deg, '15px Georgia, serif', PLAYER);
-        arcText(String(i + 1), 0.943, deg, '27px Georgia, serif', 'rgba(231,223,198,.8)');
+        const { tie, banker, player } = L.betFracs;
+        band(L.betBands.tie, deg, TIE);
+        band(L.betBands.banker, deg, BANKER);
+        band(L.betBands.player, deg, PLAYER);
+        print('和 TIE', tie - 0.025, deg, `bold 26px ${CJK}`, IVORY, 90);
+        print('8 TO 1', tie + 0.039, deg, 'bold 18px Georgia, serif', IVORY, 78);
+        print('莊 BANKER', banker - 0.05, deg, `bold 32px ${CJK}`, IVORY, 146);
+        print('19 TO 20', banker + 0.022, deg, 'bold 19px Georgia, serif', IVORY, 99);
+        print('閒 PLAYER', player - 0.018, deg, `bold 32px ${CJK}`, IVORY, 165);
+        print('1 TO 1', player + 0.049, deg, 'bold 19px Georgia, serif', IVORY, 90);
+        print(String(i + 1), 0.934, deg, 'bold 27px Georgia, serif', GOLD, 40);
       });
+      C.assets.clothGrain(ctx, W, H);
     });
+    feltTexture.anisotropy = 8;
     return feltTexture;
   }
 
-  // dealer chip rack: dark tray, gold dividers, 8 chip stacks
-  function makeChipRack() {
-    const g = new THREE.Group();
-    const tray = new THREE.Mesh(
-      new THREE.BoxGeometry(0.72, 0.045, 0.16),
-      new THREE.MeshStandardMaterial({ color: '#1a120b', roughness: 0.45, metalness: 0.25 }),
-    );
-    tray.position.y = 0.0225;
-    tray.castShadow = true; tray.receiveShadow = true;
-    g.add(tray);
-    for (let i = 0; i <= 8; i++) {
-      const div = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.052, 0.16), C.assets.goldMaterial());
-      div.position.set(-0.36 + i * 0.09, 0.028, 0);
-      g.add(div);
-    }
-    [5000, 1000, 1000, 500, 500, 100, 100, 25].forEach((v, i) => {
-      const stack = C.chips.makeChipStack(v, 5 + (i % 3));
-      stack.position.set(-0.315 + i * 0.09, 0.048, 0);
-      g.add(stack);
-    });
-    return g;
+  // ---------- roadmap scoreboard (bilingual Macau LED board) ----------
+  // Keep a single backing canvas and GPU texture per board. Every update
+  // paints an opaque background and restores the initial canvas state.
+  function paintBoard(texture, draw) {
+    const paint = ctx => {
+      ctx.save();
+      draw(ctx);
+      ctx.restore();
+    };
+    if (!texture) return C.assets.canvasTexture(1024, 800, paint);
+    paint(texture.image.getContext('2d'));
+    texture.needsUpdate = true;
+    return texture;
   }
 
-  // ---------- roadmap scoreboard (bilingual Macau LED board) ----------
-  function drawBoardCanvas(rounds, opts) {
+  function drawBoardCanvas(rounds, opts, texture) {
     const R2 = C.baccaratRoads;
     const big = R2.buildBigRoad(rounds);
     const st = R2.stats(rounds);
@@ -225,7 +219,7 @@
       return cells.filter((c) => c.col >= shift).map((c) => ({ ...c, col: c.col - shift }));
     };
 
-    return C.assets.canvasTexture(1024, 800, (ctx) => {
+    return paintBoard(texture, (ctx) => {
       const RR = C.assets.roundRect;
       const bg = ctx.createLinearGradient(0, 0, 0, 800);
       bg.addColorStop(0, '#241014'); bg.addColorStop(1, '#0c0d12');
@@ -415,8 +409,8 @@
   }
 
   // Full-screen splash shown while the dealer performs the shuffle ritual.
-  function drawShufflingCanvas(opts) {
-    return C.assets.canvasTexture(1024, 800, (ctx) => {
+  function drawShufflingCanvas(opts, texture) {
+    return paintBoard(texture, (ctx) => {
       const RR = C.assets.roundRect;
       const bg = ctx.createLinearGradient(0, 0, 0, 800);
       bg.addColorStop(0, '#241014'); bg.addColorStop(1, '#0c0d12');
@@ -458,21 +452,26 @@
     );
     screen.position.set(0, 1.5, 0.037);
     g.add(screen);
-    const setMap = (tx) => {
-      const old = screen.material.map;
-      screen.material.map = tx;
-      screen.material.needsUpdate = true;
-      old && old.dispose();
-    };
-    const redraw = () => setMap(drawBoardCanvas(rounds, opts));
+    const texture = screen.material.map;
+    let shuffling = false;
+    const redraw = () => drawBoardCanvas(rounds, opts, texture);
     g.userData.pushRound = (round) => {
       rounds.push(round);
       if (rounds.length > 80) rounds.shift();
-      redraw();
+      if (!shuffling) redraw();
     };
-    // new shoe: wipe the whole history like a real Macau board
-    g.userData.resetRounds = () => { rounds.length = 0; redraw(); };
-    g.userData.setShuffling = (on) => (on ? setMap(drawShufflingCanvas(opts)) : redraw());
+    g.userData.resetRounds = () => {
+      const dirty = rounds.length || shuffling;
+      rounds.length = 0;
+      shuffling = false;
+      if (dirty) redraw();
+    };
+    g.userData.setShuffling = on => {
+      if (shuffling === on) return;
+      shuffling = on;
+      if (on) drawShufflingCanvas(opts, texture);
+      else redraw();
+    };
     const pole = new THREE.Mesh(
       new THREE.CylinderGeometry(0.035, 0.045, 1.0, 12),
       new THREE.MeshStandardMaterial({ color: '#0e0f13', roughness: 0.4, metalness: 0.5 }),
@@ -507,7 +506,9 @@
     // The deeper knee recess leaves a short supported overhang at the
     // dealer edge. Its top plate clears the largest dealer's hip envelope.
     const topPlate = new THREE.Mesh(new THREE.ExtrudeGeometry(surfaceShape(outerContour), {
-      depth: 0.014, bevelEnabled: false, steps: 1,
+      // Leave a real 3 mm layer for the cloth. A depth bias on the
+      // surface can occlude the cards at low or distant camera angles.
+      depth: 0.011, bevelEnabled: false, steps: 1,
     }), A.woodMaterial('#2c201a'));
     topPlate.name = 'baccarat-top-plate';
     topPlate.rotation.x = -Math.PI / 2; topPlate.position.y = 0.806;
@@ -535,7 +536,7 @@
     }
     const felt = new THREE.Mesh(
       feltGeometry,
-      new THREE.MeshStandardMaterial({ map: makeFeltTexture(), roughness: 1, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 }),
+      new THREE.MeshStandardMaterial({ map: makeFeltTexture(), roughness: 1 }),
     );
     felt.name = 'baccarat-felt';
     felt.rotation.x = -Math.PI / 2;
@@ -543,7 +544,7 @@
     felt.receiveShadow = true;
     g.add(felt);
 
-    const leather = new THREE.MeshStandardMaterial({ color: '#241b19', roughness: 0.82 });
+    const leather = A.armrestMaterial();
     const armRail = new THREE.Mesh(paddedRailGeometry(innerContour, outerContour), leather);
     armRail.name = 'baccarat-arm-rail'; armRail.castShadow = true; armRail.receiveShadow = true; g.add(armRail);
 
@@ -552,36 +553,39 @@
     const edge = new THREE.Mesh(new THREE.TubeGeometry(contourPath(outerContour, FELT_Y + 0.004), 192, 0.015, 8, true), leather);
     edge.name = 'baccarat-edge'; edge.castShadow = true; edge.receiveShadow = true; g.add(edge);
     const seamContour = innerContour.map((point, i) => point.clone().lerp(outerContour[i], 0.18));
-    const seam = new THREE.Mesh(new THREE.TubeGeometry(contourPath(seamContour, FELT_Y + 0.016), 192, 0.0008, 4, true),
-      new THREE.MeshStandardMaterial({ color: '#8a7761', roughness: 1 }));
+    const seam = new THREE.Mesh(new THREE.TubeGeometry(contourPath(seamContour, FELT_Y + 0.0185), 192, 0.0012, 4, true),
+      new THREE.MeshStandardMaterial({ color: '#af8b69', roughness: 1 }));
+    seam.userData.closeDetail = true;
     seam.name = 'baccarat-rail-seam'; g.add(seam);
 
     // fresh shoe: the board starts empty (新靴 NEW SHOE) and only fills with
     // rounds the ambient show actually deals in front of the player
     const rounds = [];
 
-    const shoeGroup = C.cards.makeShoe();
+    const shoeGroup = C.cards.makeShoe(L.decks);
+    g.userData.shoe = shoeGroup;
     shoeGroup.position.set(...L.shoePos);
     shoeGroup.rotation.y = L.shoeYaw;
     g.add(shoeGroup);
 
     // dealer strip props
-    const rack = makeChipRack();
+    const rack = A.makeDealerRack([5000, 1000, 1000, 500, 500, 100, 100, 25], 0.16);
     rack.name = 'baccarat-chip-rack';
     rack.position.set(L.rackPos[0], FELT_Y, L.rackPos[2]);
     g.add(rack);
-    const discard = C.cards.makeDiscardTray();
+    const discard = C.cards.makeDiscardTray(L.decks);
+    g.userData.discard = discard;
     discard.position.set(L.discardPos[0], FELT_Y, L.discardPos[2]);
     g.add(discard);
 
     // six seats matching the felt sectors; bets only appear once the show
     // deals (a fresh shoe has no chips on the arcs)
-    L.seatAngles.forEach((deg) => {
+    const stools = A.makeStools(L.seatAngles.map(deg => {
       const a = (deg * Math.PI) / 180;
-      const stool = A.makeStool();
-      stool.position.set(Math.cos(a) * SEAT_RX, 0, Math.sin(a) * SEAT_RZ);
-      g.add(stool);
-    });
+      return [Math.cos(a) * SEAT_RX, Math.sin(a) * SEAT_RZ];
+    }));
+    stools.name = 'baccarat-stools';
+    g.add(stools);
 
     let dealerRig = null;
     if (opts.withDealer) {

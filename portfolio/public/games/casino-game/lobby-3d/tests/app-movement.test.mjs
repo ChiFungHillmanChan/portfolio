@@ -4,26 +4,31 @@ import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 
-function setup() {
+function setup({ phone = false } = {}) {
   const dom = new JSDOM('<!doctype html><canvas id="stage"></canvas><button id="nav">Cashier</button><a href="#bar">Bar</a><input><textarea></textarea><select><option>Drink</option></select><div contenteditable="true" tabindex="0"><span>Editable</span></div>',
     { url: 'https://casino.test/lobby-3d/', runScripts: 'outside-only' });
   const { window } = dom, context = dom.getInternalVMContext();
   let now = 0, nextFrame;
-  window.matchMedia = () => ({ matches: false });
+  window.matchMedia = query => ({ matches: phone && query === '(pointer: coarse)' });
+  if (phone) {
+    Object.defineProperty(window.screen, 'width', { value: 844 });
+    Object.defineProperty(window.screen, 'height', { value: 390 });
+    window.innerWidth = 844; window.innerHeight = 390;
+  }
   window.requestAnimationFrame = fn => { nextFrame = fn; };
   Object.defineProperty(window.performance, 'now', { value: () => now });
   const load = file => vm.runInContext(readFileSync(new URL('../' + file, import.meta.url), 'utf8'), context, { filename: file });
   load('vendor/three-0.149.0.min.js');
   window.THREE.WebGLRenderer = class {
     constructor() { this.shadowMap = {}; }
-    setPixelRatio() {}
-    setSize() {}
-    render(scene, camera) { scene.updateMatrixWorld(); camera.updateMatrixWorld(); }
+    setDrawingBufferSize(w, h, ratio) { this.size = [w, h, ratio]; }
+    render(scene, camera) { this.count = (this.count || 0) + 1; scene.updateMatrixWorld(); camera.updateMatrixWorld(); }
   };
   window.CASINO = {
     floorplan: { WALK_RECTS: [{ id: 'floor', x0: -100, x1: 100, z0: -100, z1: 100 }], ZONES: [], EYE: 1.65 },
     world: { gateOpen: true, obstacles: [], anchors: [] },
   };
+  load('src/engine/render-budget.js');
   load('src/engine/app.js');
   const app = window.CASINO.app, T = window.THREE;
   app.init();
@@ -37,7 +42,7 @@ function setup() {
     Object.assign(app.player, { x: 0, z: 0, yaw, pitch: 0.3 }); frame(0);
   }
   start();
-  return { window, dom, app, T, frame, key, start, distance: () => Math.hypot(app.player.x, app.player.z) };
+  return { window, dom, app, T, frame, key, start, queued: () => !!nextFrame, distance: () => Math.hypot(app.player.x, app.player.z) };
 }
 
 test('WASD and arrow movement follows the real camera forward/right axes at every heading', () => {
@@ -128,5 +133,33 @@ test('Shift state is recovered from the movement event after leaving a text fiel
     h.key('ShiftLeft', { type: 'keyup', shiftKey: false });
     const prior = h.distance(); h.frame();
     assert.ok(Math.abs(h.distance() - prior - 0.16) < 1e-8, 'releasing Shift resumes walk speed');
+  } finally { h.dom.window.close(); }
+});
+
+test('covered phone and hidden tab stop submitting frames and wake on rotation or return', () => {
+  const h = setup({ phone: true });
+  const { window: w, app } = h;
+  const resize = () => w.dispatchEvent(new w.Event('resize'));
+  try {
+    const count = app.renderer.count;
+    assert.ok(w.document.documentElement.classList.contains('is-mobile'));
+    w.innerWidth = 390; w.innerHeight = 844;
+    resize(); h.frame();
+    assert.equal(app.renderer.count, count);
+    assert.equal(h.queued(), false);
+    w.innerWidth = 812; w.innerHeight = 375;
+    resize(); h.frame();
+    assert.equal(app.renderer.count, count + 1);
+    assert.equal(app.camera.aspect, 812 / 375);
+    assert.equal(app.renderer.size[0], 812);
+    let state = 'hidden';
+    Object.defineProperty(w.document, 'visibilityState', { get: () => state });
+    const notify = () => w.document.dispatchEvent(new w.Event('visibilitychange'));
+    notify(); h.frame();
+    assert.equal(app.renderer.count, count + 1);
+    assert.equal(h.queued(), false);
+    state = 'visible';
+    notify(); h.frame(2000);
+    assert.equal(app.renderer.count, count + 2);
   } finally { h.dom.window.close(); }
 });

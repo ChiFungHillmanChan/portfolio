@@ -7,10 +7,12 @@ function setup({ motionFactory } = {}) {
   const ctx = vm.createContext({ console, performance: { now: () => 0 } });
   const run = (file) => vm.runInContext(readFileSync(new URL('../' + file, import.meta.url), 'utf8'), ctx);
   run('vendor/three-0.149.0.min.js');
+  run('src/engine/assets.js');
   const T = ctx.THREE;
   const app = { roomGen: 1, REDUCED: true, onFrame() {}, offFrame() {} };
   let dealerOptions;
   const C = ctx.CASINO = { app, assets: {
+    makeRow: ctx.CASINO.assets.makeRow,
     canvasTexture: () => new T.Texture(),
     woodMaterial: () => new T.MeshStandardMaterial(),
     goldMaterial: () => new T.MeshStandardMaterial(),
@@ -76,6 +78,61 @@ test('cashier output represents the transaction amount and separates chips from 
   assert.equal(tray.userData.amount, 1250.5);
   assert.equal(tray.userData.noteValues.reduce((sum, value) => sum + value, 0), 1250.5);
   assert.equal(service.status, 'Cash ready · 1,250.5 credits');
+});
+
+test('fixed reserves use one batch per denomination and preserve every chip and credit', () => {
+  const { station, T } = setup();
+  const stacks = [], transform = new T.Matrix4();
+  station.traverse(part => {
+    if (part.name === 'cashier-stored-chip-stack') stacks.push(part);
+  });
+  assert.equal(stacks.length, 10);
+  assert.ok(stacks.every(stack => stack.userData.closeDetail));
+  assert.equal(station.getObjectByName('cashier-chip-bank-base').userData.closeDetail, undefined);
+  for (const value of [5, 25, 100, 500, 1000]) {
+    const pair = stacks.filter(stack => stack.userData.value === value);
+    assert.deepEqual(pair.map(stack => stack.count), [30, 60]);
+    assert.equal(pair[0].geometry, pair[1].geometry);
+    const rows = new Map();
+    for (let i = 0; i < pair[0].count; i++) {
+      pair[0].getMatrixAt(i, transform);
+      const z = transform.elements[14];
+      rows.set(z, (rows.get(z) || 0) + 1);
+    }
+    assert.deepEqual([...rows.values()], [8, 10, 12]);
+  }
+  assert.equal(station.getObjectByName('cashier-counter-flute').count, 35);
+  const reserve = station.getObjectByName('cashier-reserve-bundle').children[0];
+  assert.equal(reserve.count, 40);
+  assert.equal(reserve.geometry.groups.length, 2);
+  const bundles = new Set();
+  for (let i = 0; i < reserve.count; i++) {
+    reserve.getMatrixAt(i, transform);
+    bundles.add(Math.round(transform.elements[12] * 100));
+  }
+  assert.deepEqual([...bundles], [152, 171, 190, 209]);
+});
+
+test('cashier reuses the display and releases fractional vouchers without discarding common prints', async () => {
+  const { station } = setup();
+  const service = station.userData.service;
+  const screen = station.getObjectByName('cashier-counter-display').material.map;
+  const reserve = station.getObjectByName('cashier-reserve-bundle').children[0];
+  const disposed = [];
+  reserve.addEventListener('dispose', () => disposed.push('reserve'));
+  reserve.material[1].map.addEventListener('dispose', () => disposed.push('print'));
+  reserve.geometry.addEventListener('dispose', () => disposed.push('sheet'));
+  assert.equal(await service.demo('cashOut', 100.75), true);
+  const packet = station.getObjectByName('cashier-note-packet');
+  assert.equal(packet.children[0].geometry, reserve.geometry);
+  packet.children[1].material[1].map.addEventListener('dispose', () => disposed.push('voucher'));
+  const version = screen.version;
+  assert.equal(await service.demo('cashOut', 500), true);
+  assert.equal(screen, station.getObjectByName('cashier-counter-display').material.map);
+  assert.ok(screen.version > version);
+  assert.deepEqual(disposed, ['voucher']);
+  service.dispose();
+  assert.deepEqual(disposed.sort(), ['print', 'reserve', 'sheet', 'voucher']);
 });
 
 test('invalid or disposed cashier work cannot mutate the completed presentation', async () => {

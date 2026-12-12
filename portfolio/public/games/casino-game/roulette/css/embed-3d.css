@@ -38,6 +38,7 @@ html.embed-3d .app-layout {
     gap: 0;
 }
 html.embed-3d .game-area {
+    display: block;
     max-width: none;
     margin: 0;
     padding: 0;
@@ -45,4 +46,81 @@ html.embed-3d .game-area {
 html.embed-3d #gameArea {
     gap: 8px;
     padding: 0;
+}
+
+/* The grouped bets have a dedicated view. Keep the chip controls reachable
+   without scrolling past a second copy of the number grid. */
+html.embed-3d .racetrack-mode #bettingTableContainer { display: none; }
+html.embed-3d .racetrack-mode #racetrackContainer {
+    background: #0d191b; border: 0; margin: 0; padding: 8px;
+}
+html.embed-3d .racetrack-wrapper { gap: 6px; }
+html.embed-3d .racetrack-svg { max-height: 210px; }
+html.embed-3d #game-container,
+html.embed-3d #gameScreen,
+html.embed-3d #gameArea { width: 100%; max-width: none; margin: 0; }
+html.embed-3d #bettingInterface { margin-inline: auto; }
+html.embed-3d:not(.felt-mode) #gameArea { display: flex; flex-direction: column; align-items: center; gap: 5px; }
+html.embed-3d:not(.felt-mode) #gameScreen { padding: 0 0 65px; }
+html.embed-3d:not(.felt-mode) .chip-selector-label { display: none; }
+html.embed-3d:not(.felt-mode) #chipSelector {
+    width: 100%; margin: 0; padding: 7px; background: transparent; border: 0;
+}
+html.embed-3d:not(.felt-mode) #actionBar {
+    padding: 9px; background: #101f20; border-radius: 0; border-color: #5b513b;
+}
+@media (max-height: 370px) {
+    html.embed-3d .racetrack-wrapper .neighbour-selector { flex-direction: row; flex-wrap: nowrap; gap: 6px; }
+    html.embed-3d .racetrack-wrapper .neighbour-label { width: auto; }
+    html.embed-3d .racetrack-wrapper .neighbour-buttons { width: auto; }
+    html.embed-3d .racetrack-wrapper .racetrack-svg { max-height: 98px; }
+    html.embed-3d .racetrack-wrapper .neighbour-label { font-size: 11px; }
+    html.embed-3d .racetrack-wrapper .neighbour-btn { height: 28px; width: 32px; }
+    html.embed-3d:not(.felt-mode) #chipRack .chip { height: 32px; width: 32px; }
+}
+
+/* The actual chip rack and spin controls remain in the game. In compact
+   mode the parent projects clicks onto the fully visible Three.js felt. */
+html.embed-3d.felt-mode body { background: #0c1719; }
+html.embed-3d.felt-mode #bettingInterface,
+html.embed-3d.felt-mode .chip-selector-label,
+html.embed-3d.felt-mode #skipBtn,
+html.embed-3d.felt-mode .auto-repeat-control,
+html.embed-3d.felt-mode .auto-spin-control { display: none !important; }
+html.embed-3d.felt-mode .container { padding: 0 12px; min-height: 0; gap: 0; }
+html.embed-3d.felt-mode #gameScreen { min-height: 0; margin: 0; padding: 0; }
+html.embed-3d.felt-mode #game-container { padding: 0; margin: 0; }
+html.embed-3d.felt-mode #gameArea {
+    display: flex; flex-direction: row; align-items: center; justify-content: center;
+    gap: 18px; min-height: 70px; padding: 0 !important; margin: 0;
+}
+html.embed-3d.felt-mode #chipSelector,
+html.embed-3d.felt-mode #actionBar {
+    position: static !important; display: flex; align-items: center;
+    flex-flow: row nowrap; background: transparent; padding: 0; width: auto;
+    border: 0; margin: 0; box-shadow: none; gap: 10px;
+}
+html.embed-3d.felt-mode #chipRack,
+html.embed-3d.felt-mode .action-buttons { display: flex; flex-flow: row nowrap; gap: 6px; }
+html.embed-3d.felt-mode #chipRack .chip {
+    width: clamp(30px, 4.4vw, 42px); height: clamp(30px, 4.4vw, 42px);
+    font: 700 12px system-ui; border: 3px dashed #fff8dc;
+}
+html.embed-3d.felt-mode #actionBar .btn {
+    min-height: 40px; height: auto; padding: 6px 11px; font: 600 13px system-ui;
+    min-width: 0; width: auto; letter-spacing: 0; margin: 0; border-radius: 8px;
+}
+html.embed-3d.felt-mode #actionBar #spinBtn {
+    background: linear-gradient(#ffe4a8, #d6a55e); color: #241806; padding: 8px 21px;
+}
+html.embed-3d.felt-mode .bet-bankroll-display { font: 12px system-ui; white-space: nowrap; }
+@media (max-width: 860px) {
+    html.embed-3d.felt-mode #actionBar .action-bar-bankroll,
+    html.embed-3d.felt-mode #doubleBtn,
+    html.embed-3d.felt-mode #repeatBtn { display: none; }
+    html.embed-3d.felt-mode #gameArea { min-height: 56px; gap: 10px; }
+    html.embed-3d.felt-mode #actionBar { gap: 6px; }
+}
+@media (max-width: 630px) {
+    html.embed-3d.felt-mode #gameArea { flex-direction: column; padding: 8px 0 !important; }
 }

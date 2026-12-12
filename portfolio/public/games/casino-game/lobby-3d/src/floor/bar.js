@@ -44,15 +44,26 @@
     };
     const box = (name, size, pos, material = dark, parent = root) => add(name, new THREE.BoxGeometry(...size), material, pos, parent);
     const tube = (name, radius, length, pos, material = steel, parent = root) => add(name, new THREE.CylinderGeometry(radius, radius, length, 16), material, pos, parent);
+    const boxRow = (name, size, material, positions) => {
+      const part = box(name, size, [0, 0, 0], material, new THREE.Group());
+      root.add(A.makeRow([part], positions));
+    };
+    // Only fixed menu labels enter this station-owned cache. Swapping the
+    // working bottle must leave identical prints on the shelves intact.
+    const labels = new Map();
     const label = (name, text, w, h, pos, parent = root, ink = '#eee0bb', background = '#182329') => {
-      const tx = A.canvasTexture(512, 192, ctx => {
-        ctx.fillStyle = background; ctx.fillRect(0, 0, 512, 192);
-        ctx.strokeStyle = ink; ctx.lineWidth = 3; ctx.strokeRect(12, 12, 488, 168);
-        ctx.fillStyle = ink; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-        ctx.font = '500 25px Georgia'; ctx.fillText('THE GRAND • LOUNGE', 256, 49);
-        ctx.font = '600 44px Georgia'; ctx.fillText(text, 256, 116, 458);
-      });
-      return add(name, new THREE.PlaneGeometry(w, h), new THREE.MeshStandardMaterial({ map: tx, roughness: 0.77 }), pos, parent);
+      if (!labels.has(text)) {
+        const tx = A.canvasTexture(512, 192, ctx => {
+          ctx.fillStyle = background; ctx.fillRect(0, 0, 512, 192);
+          ctx.strokeStyle = ink; ctx.lineWidth = 3; ctx.strokeRect(12, 12, 488, 168);
+          ctx.fillStyle = ink; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+          ctx.font = '500 25px Georgia'; ctx.fillText('THE GRAND • LOUNGE', 256, 49);
+          ctx.font = '600 44px Georgia'; ctx.fillText(text, 256, 116, 458);
+        });
+        const material = new THREE.MeshStandardMaterial({ map: tx, roughness: 0.77 });
+        labels.set(text, material); sharedMaterials.add(material);
+      }
+      return add(name, new THREE.PlaneGeometry(w, h), labels.get(text), pos, parent);
     };
 
     // The solid front counter starts in front of the bartender's legs. A
@@ -61,8 +72,10 @@
     box('bar-stone-top', [4.16, 0.055, 0.46], [0, 1.0575, 0.42], stone);
     box('bar-working-well', [1.12, 0.035, 0.38], [0, 0.9475, 0.02], steel);
     box('bar-work-mat', [0.97, 0.006, 0.29], [0, 0.968, 0.027], rubber);
-    for (let i = 0; i < 28; i++) box('bar-mat-rib', [0.007, 0.004, 0.275], [-0.46 + i * 0.034, 0.973, 0.027], rubber);
-    for (let i = 0; i < 25; i++) box('bar-front-flute', [0.025, 0.77, 0.014], [-1.87 + i * 0.156, 0.54, 0.628], wood);
+    boxRow('bar-mat-rib', [0.007, 0.004, 0.275], rubber,
+      Array.from({ length: 28 }, (_, i) => [-0.46 + i * 0.034, 0.973, 0.027]));
+    boxRow('bar-front-flute', [0.025, 0.77, 0.014], wood,
+      Array.from({ length: 25 }, (_, i) => [-1.87 + i * 0.156, 0.54, 0.628]));
     box('bar-front-brass-inlay', [3.9, 0.016, 0.017], [0, 0.88, 0.643], brass);
     box('bar-kickplate', [3.92, 0.13, 0.016], [0, 0.095, 0.63], brass);
     const footrail = tube('bar-footrail', 0.025, 3.85, [0, 0.23, 0.87], brass); footrail.rotation.z = Math.PI / 2;
@@ -85,8 +98,8 @@
       const r = kind === 'WHISKY' || kind === 'ORANGE LIQUEUR' ? 0.048 : 0.04;
       const profile = [[0, 0], [r * 0.8, 0], [r, 0.009], [r, height * 0.62], [r * 0.88, height * 0.68], [0.015, height * 0.78], [0.014, height - 0.013], [0.017, height - 0.009], [0.017, height], [0.011, height], [0.011, height * 0.8], [r - 0.004, height * 0.62], [r - 0.004, 0.014], [0, 0.014]];
       const bottleMat = new THREE.MeshStandardMaterial({ color: tint, transparent: true, opacity: 0.36, roughness: 0.15, metalness: 0.04, side: THREE.DoubleSide, depthWrite: false });
-      add('bottle-glass', new THREE.LatheGeometry(profile.map(p => new THREE.Vector2(...p)), 24), bottleMat, [0, 0, 0], group);
       const liquid = add('bottle-spirit', new THREE.CylinderGeometry(r - 0.006, r - 0.006, height * 0.54, 24), new THREE.MeshStandardMaterial({ color: liquidColor, transparent: true, opacity: 0.78, roughness: 0.19 }), [0, height * 0.27 + 0.012, 0], group);
+      add('bottle-glass', new THREE.LatheGeometry(profile.map(p => new THREE.Vector2(...p)), 24), bottleMat, [0, 0, 0], group);
       const cap = tube('bottle-cap', 0.0168, 0.024, [0, height + 0.008, 0], kind === 'GIN' || kind === 'VODKA' ? steel : dark, group);
       label('spirit-label', kind, r * 1.7, height * 0.30, [0, height * 0.37, r + 0.001], group, '#222b2b', '#e5ddc6');
       label('bottle-neck-label', '40% VOL', 0.031, 0.02, [0, height * 0.8, 0.016], group, '#c9b37d', '#172124');
@@ -96,11 +109,12 @@
       return group;
     }
 
-    // Readable labels, actual shoulders/necks and non-emissive spirit liquid.
+    // Shelf and speed-rail stock share one set of meshes per spirit.
+    // Only the individual bottles on the mat move during service.
+    const placements = SPIRITS.map(() => []);
     for (const [row, y] of [1.311, 1.861].entries()) for (let i = 0; i < 11; i++) {
       if (row === 0 && i >= 4 && i <= 6) continue;
-      const bottle = makeBottle(SPIRITS[(i + row * 3) % SPIRITS.length]);
-      bottle.position.set(-1.78 + i * 0.356, y, -0.568); root.add(bottle);
+      placements[(i + row * 3) % SPIRITS.length].push([-1.78 + i * 0.356, y, -0.568]);
     }
     // Lower side workstations: rinsing sink, glass rack and concealed storage.
     for (const x of [-1.31, 1.31]) {
@@ -119,9 +133,17 @@
     faucet.name = 'bar-faucet-arch'; faucet.position.set(-1.38, 1.14, -0.416); faucet.rotation.y = Math.PI / 2; root.add(faucet);
     tube('bar-faucet-spout', 0.012, 0.05, [-1.38, 1.116, -0.352]);
     box('bar-speed-rail', [0.75, 0.065, 0.10], [-1.22, 0.80, 0.015], steel);
-    for (let i = 0; i < 5; i++) {
-      const bottle = makeBottle(SPIRITS[i], true); bottle.position.set(-1.51 + i * 0.145, 0.834, 0.015); root.add(bottle);
-    }
+    for (let i = 0; i < 5; i++) placements[i].push([-1.51 + i * 0.145, 0.834, 0.015, 0.72]);
+    placements.forEach((positions, i) => {
+      const model = makeBottle(SPIRITS[i]);
+      const stock = A.makeRow(model.children, positions);
+      stock.name = model.name;
+      stock.userData.kind = model.userData.kind;
+      for (const part of stock.children) {
+        if (part.name !== 'bottle-glass' && part.name !== 'bottle-spirit') part.userData.closeDetail = true;
+      }
+      root.add(stock);
+    });
     box('bar-ice-bin', [0.30, 0.06, 0.24], [0.78, 0.956, -0.25], steel);
     box('bar-ice-bin-interior', [0.272, 0.016, 0.213], [0.78, 0.989, -0.25], rubber);
     for (let i = 0; i < 9; i++) {
@@ -157,12 +179,18 @@
       }
       return group;
     }
-    for (let i = 0; i < 6; i++) {
-      const glass = makeGlass(i % 2 ? 'coupe' : 'highball'); glass.position.set(1.12 + (i % 3) * 0.20, 0.941, -0.39 + Math.floor(i / 3) * 0.23); root.add(glass);
+    for (const [parity, type] of ['highball', 'coupe'].entries()) {
+      const model = makeGlass(type);
+      const glasses = A.makeRow(model.children.filter(part => part.visible), [0, 2, 4].map(index => {
+        const i = index + parity;
+        return [1.12 + (i % 3) * 0.20, 0.941, -0.39 + Math.floor(i / 3) * 0.23];
+      }));
+      glasses.name = model.name; glasses.userData.closeDetail = true; root.add(glasses);
     }
     for (const x of [1.24, 1.60]) {
       const rack = tube('hanging-glass-rack', 0.004, 0.25, [x, 2.324, -0.565], brass); rack.rotation.x = Math.PI / 2;
-      const glass = makeGlass('coupe'); glass.position.set(x, 2.324, -0.56); glass.rotation.z = Math.PI; root.add(glass);
+      const glass = makeGlass('coupe'); glass.position.set(x, 2.324, -0.56); glass.rotation.z = Math.PI;
+      glass.userData.closeDetail = true; root.add(glass);
     }
 
     const shaker = new THREE.Group(); shaker.name = 'cocktail-shaker';
@@ -190,6 +218,11 @@
       const slice = add('orange-garnish-slice', new THREE.CylinderGeometry(0.025, 0.025, 0.005, 20), new THREE.MeshStandardMaterial({ color: '#dfa022', roughness: 0.8 }), [0.34, 1.003 + i * 0.006, -0.02]); slice.rotation.z = 0.12;
       add('olive-garnish', new THREE.SphereGeometry(0.01, 12, 8), new THREE.MeshStandardMaterial({ color: '#77813a', roughness: 0.5 }), [0.44 + (i % 2) * 0.017, 1.006, -0.055 + i * 0.017]);
     }
+    // Only fixed decorative items may be culled independently. Service
+    // bottles and movable tools keep their own visibility choreography.
+    const smallDetails = new Set(['bar-mat-rib', 'bar-storage-handle', 'bar-faucet-spout', 'ice-bin-cube',
+      'ice-scoop', 'ice-scoop-handle', 'garnish-tray-well', 'orange-garnish-slice', 'olive-garnish']);
+    root.traverse(part => { if (smallDetails.has(part.name)) part.userData.closeDetail = true; });
     const soda = new THREE.Group(); soda.name = 'soda-siphon';
     add('soda-siphon-body', new THREE.CylinderGeometry(0.037, 0.044, 0.19, 24), glassMat, [0, 0.095, 0], soda);
     add('soda-siphon-water', new THREE.CylinderGeometry(0.035, 0.040, 0.15, 24), new THREE.MeshStandardMaterial({ color: '#c5d6d8', transparent: true, opacity: 0.3 }), [0, 0.079, 0], soda);
@@ -216,8 +249,9 @@
     tender.add(apron);
     const warm = new THREE.PointLight('#ffe7c1', 0.78, 6, 2); warm.position.set(0, 2.7, 0.85); root.add(warm);
     const fill = new THREE.PointLight('#d9e1e2', 0.48, 4, 2); fill.position.set(0.45, 1.96, 1.55); root.add(fill);
-    if (!standalone) for (const x of [-1.55, -0.5, 0.55, 1.6]) {
-      const stool = A.makeStool({ seatHeight: 0.75 }); stool.position.set(x, 0, 1.02); root.add(stool);
+    if (!standalone) {
+      const stool = A.makeStool({ seatHeight: 0.75 });
+      root.add(A.makeRow(stool.children, [-1.55, -0.5, 0.55, 1.6].map(x => [x, 0, 1.02])));
     }
 
     const pourMaterial = new THREE.MeshStandardMaterial({ color: '#d3b063', transparent: true, opacity: 0.77, roughness: 0.18, depthWrite: false });
@@ -225,7 +259,6 @@
     let activeGlass = null, garnish = null, motion = null, disposed = false, generation = 0;
     const yAxis = new THREE.Vector3(0, 1, 0);
     function drawStream(source, mouth, target) {
-      root.updateMatrixWorld(true);
       const from = root.worldToLocal(source.localToWorld(new THREE.Vector3(...mouth)));
       const to = new THREE.Vector3(...target); const direction = to.clone().sub(from);
       stream.position.copy(from).add(to).multiplyScalar(0.5); stream.scale.y = direction.length();
@@ -263,7 +296,13 @@
         vermouth.rotation.set(0, 0, 0); vermouth.position.set(...vermouthHome); vermouth.userData.cap.visible = true;
         clearDrink(); service.status = 'Choose a freshly made cocktail';
       },
-      dispose() { if (disposed) return; service.cancel(); disposed = true; clearDrink(); },
+      dispose() {
+        if (disposed) return;
+        service.cancel(); disposed = true;
+        root.traverse(part => { if (part.isInstancedMesh) part.dispose(); });
+        for (const material of labels.values()) { material.map.dispose(); material.dispose(); }
+        labels.clear();
+      },
       async demo(drink = 'old-fashioned') {
         if (disposed || service.busy || !DRINKS[drink]) return false;
         service.busy = true; const run = ++generation; const room = app.roomGen;
@@ -273,10 +312,11 @@
         activeGlass.userData.liquid.material.color.set(recipe.color); root.add(activeGlass);
         const currentGlass = activeGlass;
         if (drink === 'old-fashioned') box('dissolving-sugar', [0.017, 0.012, 0.017], [0, 0.02, 0], cream, currentGlass);
-        // Swap the service bottle's full labelled model to the ordered spirit.
-        while (bottle.children.length) { const part = bottle.children[0]; bottle.remove(part); disposeModel(part); }
-        const newBottle = makeBottle(SPIRITS.find(spec => spec[0] === recipe.spirit));
-        bottle.userData = newBottle.userData; while (newBottle.children.length) bottle.add(newBottle.children[0]);
+        if (bottle.userData.kind !== recipe.spirit) {
+          while (bottle.children.length) { const part = bottle.children[0]; bottle.remove(part); disposeModel(part); }
+          const newBottle = makeBottle(SPIRITS.find(spec => spec[0] === recipe.spirit));
+          bottle.userData = newBottle.userData; while (newBottle.children.length) bottle.add(newBottle.children[0]);
+        }
         bottle.position.set(...bottleHome); bottle.rotation.set(0, 0, 0);
         motion = C.serviceMotion.create(app, rig, root);
         const step = async promise => (await promise) !== false && valid();

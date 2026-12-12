@@ -17,6 +17,57 @@ function fixture() {
   return { app, context, hooks, tick(ms) { time = ms; for (const fn of [...hooks]) fn(1 / 60, ms / 1000); } };
 }
 
+test('fallback dealers suspend breathing under hidden groups and resume on the room clock', () => {
+  const { app, context, tick, hooks } = fixture();
+  const dealer = context.CASINO.assets.makeDealer({ seed: 'idle-fallback' });
+  const table = new context.THREE.Group();
+  table.add(dealer);
+  const spine = dealer.userData.rig.joints.spine;
+  dealer.userData.idle(app);
+  tick(100);
+  const before = spine.quaternion.clone();
+  table.visible = false;
+  tick(700);
+  assert.ok(before.equals(spine.quaternion));
+  table.visible = true;
+  tick(900);
+  assert.ok(!before.equals(spine.quaternion));
+  table.visible = false;
+  app.roomGen++;
+  tick(1000);
+  assert.equal(hooks.size, 0);
+});
+
+test('a late character swap frees just the temporary body and a warm load skips it', () => {
+  const { app, context, hooks } = fixture();
+  const { assets, character, rig } = context.CASINO;
+  let finish;
+  character.attach = (_, root, opts, ready) => {
+    finish = () => {
+      const group = new context.THREE.Group();
+      root.add(group);
+      ready({ group, setIdle() {} });
+    };
+    if (opts.warm) finish();
+  };
+  const dealer = assets.makeDealer();
+  dealer.userData.idle(app);
+  const body = dealer.children[0];
+  const resources = new Set();
+  body.traverse(o => { if (o.isMesh) { resources.add(o.geometry); resources.add(o.material); } });
+  const prop = new context.THREE.Mesh();
+  dealer.userData.rig.handBone('R').add(prop);
+  const freed = [];
+  for (const r of [...resources, prop.geometry, prop.material]) r.addEventListener('dispose', () => freed.push(r));
+  finish();
+  assert.equal(hooks.size, 0);
+  assert.equal(body.parent, null);
+  assert.equal(freed.length, resources.size);
+  assert.deepEqual(new Set(freed), resources);
+  rig.makeHumanRig = () => assert.fail('warm load built an unused fallback');
+  assert.equal(assets.makeDealer({ warm: true }).children.length, 1);
+});
+
 test('asset failure keeps a complete clothed dealer with five digits on each hand', async () => {
   const { context } = fixture();
   await context.CASINO.character.preload();
@@ -73,5 +124,37 @@ test('fallback sleeves have outward-facing surfaces and the dealer can walk to a
   tick(800); await p;
   const origin = rig.joints.spine.parent.getWorldPosition(new context.THREE.Vector3());
   assert.ok(origin.distanceTo(new context.THREE.Vector3(...destination)) < 1e-6);
+  assert.equal(hooks.size, 0);
+});
+
+test('procedural hands meet both shuffle edges before notifying the pack and keep a held marker raised', async () => {
+  const { app, context, tick, hooks } = fixture();
+  const dealer = context.CASINO.assets.makeDealer({ seed: 'fallback-packet' });
+  dealer.position.z = -0.18;
+  const rig = dealer.userData.rig;
+  const path = context.CASINO.handPaths.PATHS.shuffleRiffle;
+  const target = [0, 0.833, 0.385];
+  const frames = [];
+  const shuffle = rig.play(app, 'shuffleRiffle', {
+    refs: { target },
+    onProgress(t) {
+      frames.push(t);
+      for (const side of ['L', 'R']) {
+        const key = path.hands[side].find(w => Math.abs(w.at - t) < 1e-6);
+        const goal = new context.THREE.Vector3(...target.map((p, i) => p + key.offset[i]));
+        assert.ok(rig.handContactWorld(side).distanceTo(goal) < 0.01);
+      }
+    },
+  });
+  for (const key of path.hands.R) tick(path.dur * key.at);
+  await shuffle;
+  assert.equal(frames.length, path.hands.R.length);
+  assert.equal(hooks.size, 0);
+  const travel = rig.walkTo(app, [2, 0, -0.18], { ms: 1600, carry: 'L' });
+  for (let frame = 1; frame <= 100; frame++) {
+    tick(path.dur + frame * 16);
+    assert.ok(rig.handContactWorld('L').y > 0.985);
+  }
+  await travel;
   assert.equal(hooks.size, 0);
 });

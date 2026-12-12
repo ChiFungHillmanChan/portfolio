@@ -8,7 +8,7 @@ import { initialReception, receptionReduce, canPassTurnstile } from './reception
 import { formatChips } from '../js/wallet/table-config.js';
 import * as UI from './ui.js';
 import { openRouletteLive, closeRouletteLive, rouletteLiveActive, rouletteSpinning, refreshRouletteWallet } from './roulette-live.js';
-import { openBlackjackLive, closeBlackjackLive, blackjackLiveActive, blackjackRoundInFlight } from './blackjack-live.js';
+import { openCardLive, closeCardLive, cardLiveActive, cardRoundInFlight } from './blackjack-live.js';
 
 const model = buildFloorModel();
 
@@ -133,7 +133,7 @@ function render(prev) {
   switch (state.phase) {
     case 'out': {
       closeRouletteLive();   // signed out mid-session — leave the table
-      closeBlackjackLive();  // signed out mid-session — leave the table
+      closeCardLive();  // signed out mid-session — leave the table
       stage.setAccess(false);
       stage.setHighlight(null);
       pill.setMode('signin');
@@ -228,7 +228,7 @@ function resetWallet(rerender) {
 function showProximityCard(anchor) {
   // The check-in card never gets replaced by proximity cards, and a live
   // roulette session owns the screen — the camera glides it past anchors.
-  if (rouletteLiveActive() || blackjackLiveActive()) return;
+  if (rouletteLiveActive() || cardLiveActive()) return;
   if (['checkin', 'unavailable', 'buyin'].includes(cards.kind())) return;
   if (!anchor) {
     if (['sitdown', 'closed', 'cashier', 'practice', 'bar'].includes(cards.kind())) cards.hide();
@@ -247,8 +247,10 @@ function showProximityCard(anchor) {
     const liveOpen =
       section && section.id === 'roulette'
         ? () => openRouletteLive({ table: anchor.table })
-        : section && section.id === 'blackjack'
-          ? () => openBlackjackLive({
+        : section && ['blackjack', 'baccarat'].includes(section.id)
+          ? () => openCardLive({
+              game: section.id,
+              getUserId: () => user?.uid ?? null,
               table: anchor.table,
               walletClient: walletClient(),
               onClosed: () => quicknav?.refresh(),
@@ -384,12 +386,12 @@ function start() {
       }
       // A debited hand/spin is in flight — closing now would forfeit it, so
       // hold navigation (same rule the Leave button already enforces).
-      if (blackjackRoundInFlight() || rouletteSpinning()) {
+      if (cardRoundInFlight() || rouletteSpinning()) {
         CASINO.app.banner('Finish the hand first', 'You can move on once this round settles.', 2000);
         return;
       }
       closeRouletteLive();   // navigating away ends any live table session
-      closeBlackjackLive();  // navigating away ends any live table session
+      closeCardLive();  // navigating away ends any live table session
       cards.hide();
       stage.goTo(id);
     },

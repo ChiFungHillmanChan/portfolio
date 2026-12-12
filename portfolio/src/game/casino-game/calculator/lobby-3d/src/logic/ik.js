@@ -47,5 +47,44 @@
     return { elbow, hand, clamped };
   }
 
-  C.ik = { solveTwoBone, clampTableReach };
+  function smooth(t) {
+    const x = Math.min(1, Math.max(0, t));
+    return x * x * (3 - 2 * x);
+  }
+
+  // Integrate a smooth velocity ramp at both ends. The integral at t=1
+  // is exactly one, so the same distance can drive root travel and feet.
+  function strideProgress(t, ramp = 0.18) {
+    const end = Math.min(t, 1 - t);
+    const x = end / ramp;
+    const d = (end < ramp ? ramp * x ** 3 * (1 - x / 2) : end - ramp / 2) / (1 - ramp);
+    return t <= 0.5 ? d : 1 - d;
+  }
+
+  // MCP / PIP / DIP joint flexion in radians. The imported thumb is
+  // already opposed at bind, so it needs extension to clear a flat card.
+  // The procedural hand uses the same profiles relative to its own bind.
+  const grips = {
+    relaxed: [[.13,.17,.09], [.15,.21,.11], [.18,.24,.13], [.20,.28,.15], [-.36,.10,.09]],
+    open: [[.03,.03,.02], [.04,.04,.02], [.06,.08,.03], [.08,.09,.04], [-.52,.07,.05]],
+    card: [[.025,.055,.02], [.03,.06,.025], [.065,.085,.04], [.085,.10,.05], [-.56,.09,.06]],
+    press: [[.18,.19,.13], [.05,.25,.10], [.08,.38,.20], [.13,.50,.35], [-.62,.09,.04]],
+    pinch: [[-.08,1.36,.95], [-.09,1.39,.93], [.08,.74,.86], [.20,.70,.72], [-.18,.12,.02]],
+    chip: [[.32,.44,.21], [.14,.76,.35], [.26,.40,.19], [.30,.37,.18], [-.37,.235,.17]],
+    ball: [[.36,.85,.42], [.32,.72,.35], [.35,.66,.35], [.38,.64,.32], [-.14,.24,.22]],
+    rake: [[.52,.98,.54], [.58,1.04,.60], [.63,1.05,.62], [.69,1.02,.58], [-.09,.32,.24]],
+    service: [[.24,.45,.25], [.30,.50,.28], [.34,.58,.30], [.38,.62,.32], [-.18,.28,.17]],
+  };
+
+  // Ease into a pinch just before contact and open after releasing.
+  // A hand without an event (e.g. steadying a packet) keeps its grip.
+  function gripWeight(points, t, duration) {
+    const close = points.find(p => p.event === 'grab' || p.event === 'contact');
+    const release = points.find(p => p.event === 'release');
+    const start = close ? close.at : Math.min(0.2, 110 / duration);
+    const finish = release ? release.at : points[points.length - 1].rest ? 0.84 : 1;
+    return smooth(1 + (t - start) * duration / 140) * smooth(1 + (finish - t) * duration / 130);
+  }
+
+  C.ik = { solveTwoBone, clampTableReach, smooth, strideProgress, grips, gripWeight };
 })();
