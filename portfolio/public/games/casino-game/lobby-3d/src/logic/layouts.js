@@ -51,10 +51,12 @@
     // table builder AND blackjack-live.js both use seatPoint so painted
     // spots, chips and cards can never drift apart.
     seat: {
-      count: 6, angleStart: 160, angleStep: 28, stoolR: 1.95,
+      // Keep both outer fans in front of the shoe and discard tray.
+      count: 6, angleStart: 145, angleStep: 22, stoolR: 1.95,
       mainR: 1.40, sideR: 1.19, sideDx: 0.07,
       mainRadius: 0.095, sideRadius: 0.056,  // printed betting circles
-      cardsR: 1.02, stackDr: 0.062, splitDx: 0.14,
+      cardsR: 1.02, stackDr: 0.062, splitDx: 0.079, splitBetDx: 0.15,
+      fanDepth: 0.19, splitFanDepth: 0.13,
     },
   };
   blackjack.seatPoint = (a, radius, tangent = 0) => [

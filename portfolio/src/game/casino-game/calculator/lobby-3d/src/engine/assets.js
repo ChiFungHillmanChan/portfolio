@@ -199,8 +199,8 @@
     return armrest;
   }
 
-  // Static stock in a slotted tray. Composite the edge prints at varying
-  // rotations along each roll, keeping a full rack to eight chip meshes.
+  // Stock in a slotted tray. Composite the edge prints at varying
+  // rotations along each roll, using one mesh per denomination.
   // Wager and payout chips are still individual, independently movable chips.
   const rackTemplates = new Map();
   function makeDealerRack(values, depth) {
@@ -209,6 +209,8 @@
     const key = depth + '/' + values.join(',');
     if (rackTemplates.has(key)) return rackTemplates.get(key).clone();
     const bank = new THREE.Group();
+    const capacity = Math.floor((depth - 0.023) / C.chips.CHIP_H);
+    bank.userData.capacity = capacity;
     const base = new THREE.MeshStandardMaterial({ color: '#181519', metalness: 0.23, roughness: 0.42 });
     const trim = new THREE.MeshStandardMaterial({ color: '#be965d', roughness: 0.38, metalness: 0.57 });
     const width = values.length * 0.09;
@@ -233,25 +235,84 @@
     bank.add(dividers);
     values.forEach((value, i) => {
       const roll = C.chips.makeChip(value);
-      const count = Math.floor((depth - 0.023) / C.chips.CHIP_H) - i % 3;
       const edge = roll.material[0].map;
-      roll.material[0] = roll.material[0].clone();
+      // The neutral counted plaque has four sides sharing one private
+      // material. Round chips instead borrow a cached edge print.
+      if (value != null) roll.material[0] = roll.material[0].clone();
       roll.material[0].map = C.assets.canvasTexture(128, 256, (ctx) => {
-        for (let j = 0; j < count; j++) {
+        for (let j = 0; j < capacity; j++) {
           const dx = (i * 7 + j * 13 + j * j * 2) % 16;
-          const y = Math.round(256 * j / count), h = Math.round(256 * (j + 1) / count) - y;
+          const y = Math.round(256 * j / capacity), h = Math.round(256 * (j + 1) / capacity) - y;
           ctx.drawImage(edge.image, dx, y, 128, h);
           ctx.drawImage(edge.image, dx - 128, y, 128, h);
         }
       });
-      roll.scale.y = count;
+      if (value == null) edge.dispose();
+      roll.scale.y = capacity - i % 3;
       roll.rotation.x = Math.PI / 2;
-      roll.position.set((i + 0.5) * 0.09 - width / 2, 0.02 + C.chips.CHIP_RADIUS, 0);
+      const radius = value == null ? roll.geometry.parameters.depth / 2 : C.chips.CHIP_RADIUS;
+      roll.position.set((i + 0.5) * 0.09 - width / 2, 0.02 + radius, 0);
       roll.userData.closeDetail = true;
       bank.add(roll);
     });
     if (rackTemplates.size < 2) rackTemplates.set(key, bank.clone());
     return bank;
+  }
+
+  // Each lane fills from the dealer toward the players. Only the exposed
+  // end changes, so a carried bundle exactly replaces its part of the roll.
+  function rackStock(bank) {
+    const { CHIP_H } = C.chips, { capacity } = bank.userData;
+    const back = -capacity * CHIP_H / 2;
+    const slots = new Map();
+    function show(roll, count) {
+      roll.userData.count = count;
+      roll.visible = count > 0;
+      roll.position.z = back + count * CHIP_H / 2;
+      const thickness = roll.geometry.parameters.height;
+      roll.scale.y = Math.max(0, 1 + (count - 1) * CHIP_H / thickness);
+      roll.material[0].map.repeat.y = count / capacity;
+    }
+    // Distance culling owns the group. Occupancy owns each roll's
+    // visibility, including a slot that the dealer has just emptied.
+    const stock = new THREE.Group();
+    stock.userData.closeDetail = true;
+    for (const roll of [...bank.children]) {
+      if (!Object.hasOwn(roll.userData, 'value')) continue;
+      delete roll.userData.closeDetail;
+      stock.add(roll);
+      // Share the printed canvas, but crop its texture independently
+      // on each table. Keep the physical stripe pitch constant.
+      const edge = roll.material[0], local = edge.clone();
+      local.map = edge.map.clone();
+      roll.material = roll.material.map(mat => mat === edge ? local : mat);
+      show(roll, Math.floor(capacity * 2 / 3) - slots.size % 3);
+      slots.set(roll.userData.value, roll);
+    }
+    bank.add(stock);
+    function prepare(value, count, paying) {
+      const roll = slots.get(value) || slots.get(null);
+      // The rack depicts a working supply, not a limit on the bank.
+      // Exchange with the reserve only when this bundle would not fit.
+      const spare = Math.floor((capacity - count) / 2);
+      if (paying && roll.userData.count < count) show(roll, count + spare);
+      if (!paying && roll.userData.count + count > capacity) show(roll, spare);
+      return roll;
+    }
+    return {
+      capacity,
+      locate(value, count, paying) {
+        const roll = prepare(value, count, paying);
+        const start = roll.userData.count - (paying ? count : 0);
+        const p = roll.position;
+        return { point: [bank.position.x + p.x, bank.position.y + p.y,
+          bank.position.z + back + (start + 0.5) * CHIP_H] };
+      },
+      move(value, count, paying) {
+        const roll = prepare(value, count, paying);
+        show(roll, roll.userData.count + (paying ? -count : count));
+      },
+    };
   }
 
   function carpetMaterial(color = '#7a1f1f') {
@@ -672,6 +733,6 @@
     canvasTexture, roundRect, speechBubbleOn, stopBubble, feltMaterial, woodMaterial, goldMaterial, carpetMaterial,
     carpetModern, marbleMaterial, steelMaterial, glassMaterial, ledStrip, makeNeonSign,
     makeGlowPad, makeStool, makeStools, makeRow, makeDealer, makePlaque, makeSign,
-    clothGrain, armrestMaterial, makeDealerRack,
+    clothGrain, armrestMaterial, makeDealerRack, rackStock,
   };
 })();

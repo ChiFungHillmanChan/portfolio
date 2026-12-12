@@ -207,18 +207,16 @@
     discard.position.set(...L.discardPos);
     g.add(discard);
 
-    const station = A.makeDealerRack([25, 100, 100, 500, 500, 1000, 1000, 5000], 0.19);
+    const station = A.makeDealerRack([25, 50, 100, 500, 1000, 5000, null], 0.19);
     station.name = 'blackjack-chip-rack';
     station.position.set(...L.rackPos); g.add(station);
+    g.userData.chipRack = A.rackStock(station);
 
     // stools — every seat is open for a real player; no demo props on the
     // felt (cards/chips only appear from actual live play)
     const stools = A.makeStools(Array.from({ length: SEAT_COUNT }, (_, i) => {
       const a = seatAngle(i);
-      // Aisle spacing is 3.9 m per table. Tuck the end stools partway
-      // under the apron so adjoining seats clear each other by 4 cm.
-      const radius = i === 0 || i === SEAT_COUNT - 1 ? SEAT_R - 0.14 : SEAT_R;
-      return [Math.cos(a) * radius, Math.sin(a) * radius];
+      return [Math.cos(a) * SEAT_R, Math.sin(a) * SEAT_R];
     }));
     stools.name = 'blackjack-stools';
     g.add(stools);
@@ -263,7 +261,7 @@
           return [x, FELT_Y + 0.004, z];
         };
         if (id === 'main') return at(MAIN_R, 0);
-        if (id === 'main2') return at(MAIN_R, -S.splitDx);
+        if (id === 'main2') return at(MAIN_R, -S.splitBetDx);
         if (id === 'perfectPair') return at(SIDE_R, -SIDE_DX);
         return at(SIDE_R, SIDE_DX);            // twentyOnePlus3
       },

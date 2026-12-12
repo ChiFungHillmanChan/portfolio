@@ -13,7 +13,7 @@
   // A stack is a rigid stack on the cloth, not a projectile. Quadratic
   // travel gives constant surface deceleration and zero terminal speed.
   // All consumers share cancellation and room-lifetime semantics.
-  function slideStack(app, mesh, to, { ms = 480, onDone } = {}) {
+  function slideStack(app, mesh, to, { ms = 480, holdMs = 0, onDone } = {}) {
     mesh.userData.chipSlide?.cancel();
     const from = mesh.position.clone();
     const gen = app.roomGen, t0 = performance.now();
@@ -29,14 +29,15 @@
     };
     const hook = () => {
       if (app.roomGen !== gen) return finish(false);
-      const t = Math.max(0, Math.min(1, (performance.now() - t0) / Math.max(1, ms)));
+      const elapsed = performance.now() - t0;
+      const t = Math.max(0, Math.min(1, elapsed / Math.max(1, ms)));
       const travel = 1 - (1 - t) * (1 - t);
       mesh.position.set(
         from.x + (to[0] - from.x) * travel,
         from.y + (to[1] - from.y) * travel,
         from.z + (to[2] - from.z) * travel,
       );
-      if (t === 1) finish(true);
+      if (t === 1 && elapsed >= ms + holdMs) finish(true);
     };
     result.cancel = hook.cancel = () => finish(false);
     mesh.userData.chipSlide = result;
@@ -59,6 +60,10 @@
       if (plaque) {
         ctx.strokeStyle = '#d3ba85'; ctx.lineWidth = 5; ctx.strokeRect(7, 7, 114, 114);
         ctx.fillStyle = '#eee7d7'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+        if (value === null) {
+          ctx.font = 'bold 17px Georgia, serif'; ctx.fillText('COUNTED', 64, 64);
+          return;
+        }
         ctx.font = '14px sans-serif'; ctx.fillText('COUNTED VALUE', 64, 34);
         ctx.font = 'bold 24px Georgia, serif';
         ctx.fillText(Number(value).toLocaleString('en-US', { maximumFractionDigits: 2 }), 64, 70, 108);
@@ -168,7 +173,7 @@
 
   // Live 3D wager stacks for one room. Every animation carries the roomGen
   // guard + hook.cancel, mirroring dealCardTo.
-  function createBetStacks(app, { getSpotPos, source, dealerPos, table, layout }) {
+  function createBetStacks(app, { getSpotPos, source, dealerPos, table, layout, durationScale = 1 }) {
     const gen = app.roomGen;
     const stacks = {};
     const owned = new Set();
@@ -231,11 +236,10 @@
       // Move a stack together; chips retain their spacing during the push.
       await Promise.all(chips.map((chip, i) =>
         slide(chip, [to[0], to[1] + CHIP_H / 2 + i * CHIP_H, to[2]], ms)));
-      chips.forEach(discard);
     }
 
-    // Keep the counted chips in one rigid bundle until the palm lets go.
-    // The bundle temporarily owns the meshes, not their lifetime.
+    // A temporary parent lets the dealer separate the stake into piles,
+    // or slide the counted payout together once the palm lets go.
     async function handle(chips, to, paying) {
       const bundle = new THREE.Group();
       app.scene.add(bundle); bundles.add(bundle);
@@ -246,7 +250,7 @@
       });
       try {
         const point = table.worldToLocal(new THREE.Vector3(...to));
-        await C.tableMotion.transferStack(app, table, bundle, layout, paying, point.toArray(), alive);
+        await C.tableMotion.transferStack(app, table, bundle, layout, paying, point.toArray(), alive, durationScale);
       } finally {
         if (alive()) for (const chip of chips) app.scene.attach(chip);
         bundle.removeFromParent(); bundles.delete(bundle);
@@ -258,23 +262,40 @@
       const chips = stacks[spotId] || [];
       stacks[spotId] = [];
       if (!chips.length && outcome !== 'win') return;
-      C.sound?.play('chipSweep');
-      if (outcome === 'lose') {
-        if (!table) return sweep(chips, dealerPos, 560);
-        await handle(chips, chips[0].position.toArray(), false);
+      const payChips = [];
+      try {
+        C.sound?.play('chipSweep');
+        if (outcome === 'lose') {
+          if (table) await handle(chips, chips[0].position.toArray(), false);
+          else await sweep(chips, dealerPos, 560);
+        } else if (outcome === 'push') await sweep(chips, source, 500);
+        else {
+          await pay(spotId, payoutExtra, payChips);
+          if (alive()) await sweep([...chips, ...payChips], source, 560);
+        }
+      } finally {
         chips.forEach(discard);
-        return;
+        payChips.forEach(discard);
       }
-      if (outcome === 'push') return sweep(chips, source, 500);
-      const [x, y, z] = getSpotPos(spotId);
-      const payChips = C.layouts.chipBreakdown(payoutExtra).map((v, i) =>
-        create(v, [dealerPos[0], dealerPos[1] + CHIP_H / 2 + i * CHIP_H, dealerPos[2]]));
+    }
+
+    async function pay(spotId, payoutExtra, payChips) {
+      const spot = new THREE.Vector3(...getSpotPos(spotId));
+      if (table) table.worldToLocal(spot);
+      // Pay alongside this wager in the table's frame. Outer seats face
+      // inwards, so the clear space is tangential to their betting arc.
+      const angle = table?.userData.chipRack ? Math.atan2(spot.x, spot.z) : 0;
+      spot.x += Math.cos(angle) * CHIP_RADIUS * 2.5;
+      spot.z -= Math.sin(angle) * CHIP_RADIUS * 2.5;
+      spot.y += CHIP_H / 2;
+      if (table) table.localToWorld(spot);
+      for (const value of C.layouts.chipBreakdown(payoutExtra)) {
+        payChips.push(create(value, [dealerPos[0], dealerPos[1] + CHIP_H / 2 + payChips.length * CHIP_H, dealerPos[2]]));
+      }
       if (table && payChips.length) {
-        await handle(payChips, [x + CHIP_RADIUS * 2.4, y + CHIP_H / 2, z], true);
+        await handle(payChips, spot.toArray(), true);
       } else await Promise.all(payChips.map((chip, i) =>
-        slide(chip, [x + CHIP_RADIUS * 2.4, y + CHIP_H / 2 + i * CHIP_H, z], 540)));
-      if (alive()) await sweep([...chips, ...payChips], source, 560);
-      else [...chips, ...payChips].forEach(discard);
+        slide(chip, [spot.x, spot.y + i * CHIP_H, spot.z], 540)));
     }
 
     function disposeAll() {

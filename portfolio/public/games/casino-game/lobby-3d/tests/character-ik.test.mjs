@@ -1024,3 +1024,120 @@ test('roulette holds the ball between the thumb and middle finger, then snaps cl
     dealer.dispose();
   }
 });
+
+test('blackjack grips the exposed chip face at either end of the rack without folding the wrist', async () => {
+  const C = CTX_CASINO, T = CTX_THREE;
+  for (const seed of ['audit-size-5', 'audit-size-0', 'fallback']) {
+    const app = makeTickApp();
+    const fallback = seed === 'fallback';
+    const dealer = fallback ? C.rig.makeHumanRig({ seed }) : buildDealer(seed, app);
+    if (fallback) new T.Group().add(dealer.group);
+    dealer.group.parent.position.z = -0.18;
+    mockNow = 0;
+    if (!fallback) dealer.setIdle(app);
+    for (const x of [-0.27, -0.09, 0, 0.18, 0.27]) {
+      const side = x > 0 ? 'L' : 'R';
+      const felt = [x > 0 ? -0.17 : 0.17, 0.8395, 0.57];
+      for (const paying of [true, false]) {
+        const tray = [x, 0.89, paying ? 0.041 : 0.197];
+        const refs = paying ? { shoe: tray, target: felt } : { target: tray, shoe: felt };
+        let contacts = 0;
+        const check = key => (wrist, meta) => {
+          contacts++;
+          assert.equal(meta.side, side);
+          vecClose(meta.contactWorld, refs[key], seed + ' ' + key);
+          if (fallback || refs[key] !== tray) return;
+          const joint = name => dealer.group.getObjectByName(name + '_' + side.toLowerCase())
+            .getWorldPosition(new T.Vector3());
+          const forearm = wrist.clone().sub(dealer.bones['hand' + side].parent.getWorldPosition(new T.Vector3()));
+          const fingers = joint('middle_01').sub(wrist);
+          assert.ok(forearm.angleTo(fingers) < 1.34, 'wrist continues along the forearm');
+          const tip = joint('index_04_leaf').sub(new T.Vector3(...tray));
+          assert.ok(Math.hypot(tip.x, tip.y + 0.014) < 0.026 && Math.abs(tip.z) < 0.01,
+            'index pad meets the face of the exposed chip');
+        };
+        const motion = dealer.play(app, paying ? 'takeFromRack' : 'returnToRack', {
+          refs, ms: 1000, on: { grab: check('shoe'), release: check('target') },
+        });
+        for (let frame = 0; frame < 100; frame++) { mockNow += 10; app.tick(0.01); }
+        await motion;
+        assert.equal(contacts, 2);
+      }
+    }
+    dealer.dispose();
+    assert.equal(app.hookCount(), 0);
+  }
+});
+
+test('blackjack hands meet wagers on both sides and carry losses back without a rake', async () => {
+  const C = CTX_CASINO, T = CTX_THREE, L = C.layouts.blackjack;
+  for (const file of ['src/engine/cards.js', 'src/engine/chips3d.js', 'src/engine/table-motion.js']) loadScript(sandbox, file);
+  const table = new T.Group(), app = makeTickApp();
+  app.scene = new T.Scene();
+  app.scene.add(table);
+  table.position.set(6, 0, 2);
+  table.rotation.y = -0.7;
+  const dealer = buildDealer('audit-size-5', app);
+  table.add(dealer.group.parent);
+  dealer.group.parent.position.z = -0.18;
+  table.userData.dealerRig = dealer;
+  mockNow = 0;
+  dealer.setIdle(app); app.tick(0);
+  const play = dealer.play.bind(dealer);
+  const stack = new T.Group();
+  stack.add(new T.Group(), new T.Group());
+  app.scene.add(stack);
+  for (let seat = 0; seat < L.seat.count; seat++) {
+    const angle = (L.seat.angleStart - seat * L.seat.angleStep) * Math.PI / 180;
+    const [x, z] = L.seatPoint(angle, L.seat.mainR);
+    const target = [x, L.feltY + 0.006, z];
+    const position = table.localToWorld(new T.Vector3(...target));
+    const side = x > 0 ? 'L' : 'R';
+    for (const paying of [false, true]) {
+      stack.position.copy(position);
+      let received = false, released = false;
+      dealer.play = (a, name, opts) => {
+        assert.equal(name, paying ? 'payStack' : 'receiveStack');
+        return play(a, name, {
+          ...opts,
+          on: {
+            grab(wrist, meta) {
+              assert.equal(meta.side, side);
+              vecClose(meta.contactWorld, opts.refs.shoe, 'pinch before lifting');
+              received = true;
+              opts.on.grab(wrist, meta);
+            },
+            release(wrist, meta) {
+              assert.ok(received);
+              vecClose(meta.contactWorld, opts.refs.target, 'release at the cloth or rack');
+              released = true;
+              opts.on.release(wrist, meta);
+            },
+          },
+        });
+      };
+      const transfer = C.tableMotion.transferStack(app, table, stack, L, paying, target);
+      for (let ms = 10; ms <= 1350; ms += 10) {
+        mockNow += 10;
+        app.tick(0.01);
+        assert.equal(table.getObjectByName('collection-rake'), undefined);
+        if (!paying && ms === 160) {
+          assert.ok(table.getObjectByName('player-hand').visible);
+          vecClose(stack.position, position.toArray(), 'stake waits for the player hand');
+        }
+        if (received && !released) {
+          const grip = dealer.handContactWorld(side);
+          grip.y -= 0.003 + 2 * C.chips.CHIP_H;
+          vecClose(stack.position, grip.toArray(), 'chips follow the gripping hand');
+        }
+      }
+      await transfer;
+      assert.ok(received && released);
+      assert.equal(table.getObjectByName('player-hand'), undefined);
+      if (paying) vecClose(stack.position, position.toArray(), 'payout lands on the intended seat');
+      else assert.ok(Math.abs(table.worldToLocal(stack.position.clone()).z - L.rackPos[2]) < 0.001);
+    }
+  }
+  dealer.dispose();
+  assert.equal(app.hookCount(), 0);
+});

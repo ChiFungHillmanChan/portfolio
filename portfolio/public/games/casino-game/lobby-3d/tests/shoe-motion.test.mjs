@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import vm from 'node:vm';
 
-const context = vm.createContext({ console });
+let now = 0;
+const context = vm.createContext({ console, clearTimeout, performance: { now: () => now } });
 const load = file => vm.runInContext(readFileSync(new URL('../' + file, import.meta.url), 'utf8'), context);
 load('vendor/three-0.149.0.min.js');
 for (const file of ['logic/layouts', 'logic/ik', 'logic/hand-paths', 'logic/baccarat-roads',
@@ -98,6 +99,128 @@ for (const left of [208, 17]) {
     assert.equal(table.getObjectByName('shuffle-packet'), undefined);
   });
 }
+
+test('blackjack washes two stocks, riffles six packets and inserts a separate yellow card at the actual cut', async () => {
+  const { table, L, shoe } = setup('blackjack', 197);
+  const names = [], moved = new Set();
+  const cutRemaining = 213;
+  let loaded;
+  table.userData.dealerRig = { async play(app, name, { onProgress }) {
+    names.push(name);
+    const mesh = table.getObjectByName('shuffle-packet');
+    const marker = table.getObjectByName('cut-card-aside');
+    assert.equal(mesh.count, 312);
+    assert.equal(C.handPaths.validatePath(C.handPaths.PATHS[name]).length, 0);
+    onProgress(0);
+    const start = positions(mesh);
+    onProgress(0.5);
+    if (name === 'insertCutCard') {
+      assert.equal(positions(mesh).filter(p => p.x > 0.1).length, 312 - cutRemaining);
+      assert.ok(marker.position.x < -0.15 && marker.position.y > L.feltY + 0.1);
+    }
+    if (name === 'rifflePacket' && moved.size) {
+      const top = Math.max(...Array.from(moved, i => start[i].y));
+      for (const t of [0.89, 0.91, 0.94]) {
+        onProgress(t);
+        const packet = positions(mesh).filter((p, i) => !moved.has(i) && Math.abs(p.x) < 0.1);
+        assert.equal(packet.length, 52);
+        assert.ok(packet.every(p => p.y > top), 'packet clears the previous decks');
+      }
+    }
+    onProgress(1);
+    const end = positions(mesh);
+    if (name === 'washShoe') {
+      assert.equal(end.filter(p => p.x < -0.2).length, 156);
+      assert.equal(end.filter(p => p.x > 0.2).length, 156);
+    }
+    if (name === 'rifflePacket') {
+      const packet = start.map((p, i) => i).filter(i => end[i].distanceTo(start[i]) > 0.001);
+      assert.equal(packet.length, 52);
+      assert.equal(packet.filter(i => start[i].x < 0).length, 26);
+      for (const i of packet) moved.add(i);
+    }
+    if (name === 'insertCutCard') {
+      assert.equal(moved.size, 312);
+      assert.equal(end.filter(p => p.y < marker.position.y).length, cutRemaining);
+      assert.equal(marker.position.x, 0);
+      assert.ok(marker.position.z < end[0].z - 0.01, 'yellow tab stands clear of the paper edges');
+    }
+    if (name === 'reloadShoe') loaded = marker.getWorldPosition(new THREE.Vector3());
+  } };
+  await C.tableMotion.shuffle({ roomGen: 1 }, table, L, { cutRemaining });
+  assert.deepEqual(names, ['unloadShoe', 'washShoe', ...Array(6).fill('rifflePacket'),
+    'cutShoe', 'insertCutCard', 'reloadShoe']);
+  assert.equal(table.getObjectByName('cut-card-aside'), undefined);
+  const marker = shoe.getObjectByName('shoe-cut-card');
+  assert.ok(marker.visible);
+  assert.ok(loaded.distanceTo(marker.getWorldPosition(new THREE.Vector3())) < 1e-6, 'no jump at reload');
+  const z = marker.position.z;
+  shoe.userData.takeCard();
+  assert.ok(marker.position.z > z);
+  assert.equal(shoe.userData.remaining, 311);
+});
+
+test('a cut during play is dealt aside by hand without costing a card or entering the discard count', async () => {
+  const { table, L, shoe, discard } = setup('blackjack', 202);
+  const frames = new Set(), calls = [];
+  const app = {
+    scene: new THREE.Group(), roomGen: 1, onFrame: f => frames.add(f), offFrame: f => frames.delete(f),
+  };
+  shoe.userData.setCutRemaining(201);
+  const marker = shoe.getObjectByName('shoe-cut-card');
+  let palm;
+  table.userData.dealerRig = {
+    handContactWorld: () => palm,
+    async play(app, name, { on, onProgress, refs }) {
+      assert.equal(name, 'blackjackDeal');
+      palm = new THREE.Vector3(...refs.shoe);
+      const current = app.scene.children.at(-1);
+      calls.push(current.userData.card);
+      on.grab(palm, { side: 'L' });
+      onProgress(0.22);
+      assert.ok(current.visible, 'card is visible in the drawing hand');
+      if (!current.userData.card) {
+        assert.ok(current.children[0].visible && !marker.visible);
+        assert.equal(shoe.userData.remaining, 201);
+      }
+      palm.set(...refs.target);
+      on.release(palm);
+      now += 1000;
+      for (const frame of frames) frame();
+    },
+  };
+  const pitch = r => C.tableMotion.pitch(app, table, C.cards.makeCard({ r, s: 0 }, 'red'), L.dealerSlots[0]);
+  await pitch(3);
+  assert.ok(shoe.userData.cutAtFront);
+  await pitch(9);
+  assert.deepEqual(calls.map(card => card?.r ?? null), [3, null, 9]);
+  assert.equal(shoe.userData.remaining, 200);
+  assert.equal(discard.userData.count, 110);
+  assert.ok(table.getObjectByName('cut-card-aside'));
+  assert.equal(frames.size, 0);
+  await C.tableMotion.shuffle({ roomGen: 1, REDUCED: true }, table, L, { cutRemaining: 189 });
+  assert.equal(table.getObjectByName('cut-card-aside'), undefined);
+  assert.equal(shoe.userData.cutRemaining, 189);
+  assert.ok(marker.visible);
+});
+
+test('cancelled insertion restores the prior cut and does not leave a second marker on the felt', async () => {
+  const { table, L, shoe, discard } = setup('blackjack', 271);
+  shoe.userData.setCutRemaining(171);
+  const marker = shoe.getObjectByName('shoe-cut-card');
+  const before = marker.position.clone();
+  table.userData.dealerRig = { async play(app, name, { onProgress }) {
+    onProgress(0.55);
+    if (name === 'insertCutCard') C.shoeMotion.cancel(table);
+  } };
+  await C.tableMotion.shuffle({ roomGen: 1 }, table, L, { cutRemaining: 213 });
+  assert.equal(table.getObjectByName('cut-card-aside'), undefined);
+  assert.equal(table.getObjectByName('shuffle-packet'), undefined);
+  assert.equal(shoe.userData.remaining, 271);
+  assert.equal(discard.userData.count, 41);
+  assert.equal(shoe.userData.cutRemaining, 171);
+  assert.ok(marker.visible && marker.position.equals(before));
+});
 
 test('interruption restores the original stock and discards without leaking temporary meshes', async () => {
   const { table, L, shoe, discard } = setup('baccarat', 18);

@@ -186,7 +186,7 @@
   // Yellow cut card: solid colour both sides, playing-card footprint. Same
   // group + flip contract as makeCard so dealCardTo can fly it.
   function makeCutCard() {
-    const geo = new THREE.PlaneGeometry(C.layouts.CARD_W, C.layouts.CARD_H);
+    const geo = new THREE.PlaneGeometry(C.layouts.CARD_W, C.layouts.CARD_H, 1, 18);
     const mat = new THREE.MeshStandardMaterial({
       color: '#e6c531', roughness: 0.55, metalness: 0, side: THREE.DoubleSide,
     });
@@ -198,6 +198,15 @@
     group.userData.flip = (ms = 400, onDone) =>
       C.tween.to(group.rotation, { y: group.rotation.y + Math.PI }, ms, 'inOutCubic', onDone);
     return group;
+  }
+
+  // The packet uses XZ boxes, while the yellow card is a two-sided XY
+  // plane. Its top edge stands proud until it comes down to the port.
+  function placeCutCard(marker, pose, exposure = 1) {
+    marker.position.copy(pose.position);
+    marker.quaternion.copy(pose.quaternion);
+    marker.rotateX(-Math.PI / 2);
+    marker.translateY(0.024 * exposure);
   }
 
   // The shoe, discard tray and animated pack share one indexed box.
@@ -333,6 +342,19 @@
     follower.rotation.x = shoe.pitch;
     const handle = box('shoe-follower-grip', [0.096, 0.014, 0.04], [0, 0, 0], black);
     handle.rotation.x = shoe.pitch;
+    let marker = null;
+    const updateMarker = () => {
+      const { remaining, cutRemaining } = g.userData;
+      const ahead = remaining - cutRemaining;
+      g.userData.cutAtFront = pack.visible && cutRemaining != null && ahead === 0;
+      if (!marker) return;
+      marker.visible = pack.visible && cutRemaining != null && ahead >= 0;
+      if (!marker.visible) return;
+      // Halfway between the two neighbouring cards, or just in front
+      // of the leading card when the marker is due to be taken out.
+      inShoe(pose, ahead ? ahead - 0.5 : -1);
+      placeCutCard(marker, pose, Math.min(1, ahead / 12));
+    };
     const setCount = n => {
       const left = Math.max(0, Math.min(capacity, n));
       pack.count = left;
@@ -346,15 +368,26 @@
       printed.map.repeat.y = left / capacity;
       follower.position.set(0, 0.089 + left * shoe.rise, shoe.center[2] - left * shoe.step - 0.015);
       handle.position.copy(follower.position).add(new THREE.Vector3(0, 0.029, -0.054));
+      updateMarker();
     };
     Object.assign(g.userData, {
-      capacity, mouthLocal: [...shoe.contact], setCount,
+      capacity, mouthLocal: [...shoe.contact], setCount, cutRemaining: null,
+      setCutRemaining(n) {
+        if (!marker && n != null) {
+          marker = makeCutCard();
+          marker.name = 'shoe-cut-card';
+          g.add(marker);
+        }
+        g.userData.cutRemaining = n;
+        updateMarker();
+      },
       takeCard: () => setCount(pack.count - 1),
       openForShuffle(open) {
         pack.visible = !open;
         edges.visible = !open && pack.count > 0;
         follower.visible = handle.visible = !open;
         if (!open) setCount(pack.count);
+        else updateMarker();
       },
     });
     setCount(capacity);
@@ -505,11 +538,11 @@
         along * Math.sin(layout.shoeYaw), height, along * Math.cos(layout.shoeYaw)));
       table.localToWorld(mesh.position);
       mesh.rotation.set(Math.PI / 2, yaw + layout.shoeYaw, 0, 'YXZ');
-      const geometry = mesh.children[1]?.geometry;
+      const geometry = (mesh.children[1] || mesh.children[0])?.geometry;
       if (!geometry) return;
       const position = geometry.attributes.position;
       if (!bend) bend = { geometry, position, original: position.array.slice() };
-      mesh.children[0].visible = false;
+      if (mesh.children[1]) mesh.children[0].visible = false;
       for (let i = 0; i < position.count; i++) {
         const s = distance + bend.original[i * 3 + 1];
         position.setXYZ(i, bend.original[i * 3], run(s) - along, rise(s) - height);
@@ -684,6 +717,6 @@
     return mesh;
   }
 
-  C.cards = { disposeProp, makeCard, makeCutCard, makeShoe, makePack, inShoe, makeDiscardTray, sampleCardSlide, dealCardTo, dealCardWithDealer, flipFlatCard, makeCardBoxDecal };
+  C.cards = { disposeProp, makeCard, makeCutCard, placeCutCard, makeShoe, makePack, inShoe, makeDiscardTray, sampleCardSlide, dealCardTo, dealCardWithDealer, flipFlatCard, makeCardBoxDecal };
   C.assets.makeCard = makeCard;
 })();

@@ -65,6 +65,77 @@
     return { fingers, palm };
   }
 
+  const ellipsoid = (name, parent, material, position, size, segments = 20) => {
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, segments, 14), material);
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.name = name;
+    mesh.position.set(...position); mesh.scale.set(...size);
+    parent.add(mesh);
+    return mesh;
+  };
+
+  function makePalm(wrist, side, skinMat) {
+    const sign = side === 'L' ? 1 : -1;
+    const digits = [];
+    ellipsoid('Palm' + side, wrist, skinMat, [0, 0, 0.037], [0.038, 0.018, 0.052]);
+    for (const [index, length] of [0.060, 0.070, 0.064, 0.048].entries()) {
+      const base = new THREE.Group(); base.name = 'Finger' + index + side;
+      base.position.set(sign * (index - 1.5) * 0.018, -0.001, 0.073);
+      wrist.add(base);
+      const middle = new THREE.Group(), tip = new THREE.Group();
+      base.add(middle); middle.add(tip);
+      middle.position.z = length * 0.45; tip.position.z = length * 0.30;
+      ellipsoid('FingerProximal', base, skinMat, [0, 0, length * 0.22], [0.008, 0.009, length * 0.31], 10);
+      ellipsoid('FingerMiddle', middle, skinMat, [0, 0, length * 0.14], [0.0076, 0.008, length * 0.23], 10);
+      ellipsoid('FingerTip', tip, skinMat, [0, 0, length * 0.10], [0.007, 0.007, length * 0.19], 10);
+      digits.push([base, middle, tip]);
+    }
+    const thumb = new THREE.Group(); thumb.name = 'Thumb' + side;
+    thumb.position.set(-sign * 0.035, -0.006, 0.029);
+    const thumbTip = new THREE.Group(); thumbTip.position.z = 0.028;
+    wrist.add(thumb); thumb.add(thumbTip);
+    ellipsoid('ThumbBase', thumb, skinMat, [0, 0, 0.014], [0.014, 0.013, 0.027], 12);
+    ellipsoid('ThumbTip', thumbTip, skinMat, [0, 0, 0.014], [0.010, 0.010, 0.019], 12);
+    digits.push([thumb, thumbTip]);
+    return digits;
+  }
+
+  // A first-person hand gives a distant wager a short push toward the
+  // dealer. Fade out the sleeve past the rail, even in an overhead view.
+  function makePlayerHand() {
+    const hand = new THREE.Group();
+    hand.name = 'player-hand';
+    const digits = makePalm(hand, 'R', new THREE.MeshStandardMaterial({ color: SKINS[1], roughness: 0.72 }));
+    const sleeve = new THREE.CylinderGeometry(0.052, 0.028, 0.34, 16, 10, true);
+    const points = sleeve.attributes.position, colors = [];
+    for (let i = 0; i < points.count; i++) {
+      colors.push(1, 1, 1, 1 - C.ik.smooth((points.getY(i) + 0.077) / 0.24));
+    }
+    sleeve.setAttribute('color', new THREE.Float32BufferAttribute(colors, 4));
+    const jacket = new THREE.Mesh(sleeve, new THREE.MeshStandardMaterial({
+      color: '#243646', vertexColors: true, transparent: true, roughness: 0.89,
+    }));
+    jacket.rotation.x = -1.34; jacket.position.set(0, 0.039, -0.166);
+    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.029, 0.028, 0.023, 16),
+      new THREE.MeshStandardMaterial({ color: '#eadcc3', roughness: 0.63 }));
+    cuff.rotation.x = jacket.rotation.x; cuff.position.set(0, 0.002, -0.008);
+    hand.add(jacket, cuff);
+    const materials = [hand.getObjectByName('PalmR').material, jacket.material, cuff.material];
+    materials.forEach(mat => { mat.transparent = true; });
+    hand.userData.press = (strength, opacity) => {
+      materials.forEach(mat => { mat.opacity = opacity; });
+      digits.forEach((chain, finger) => chain.forEach((joint, index) => {
+        const start = C.ik.grips.relaxed[finger][index];
+        joint.rotation.x = start + (C.ik.grips.press[finger][index] - start) * strength;
+        if (finger === 4 && !index) {
+          joint.rotation.x += 0.56;
+          joint.rotation.y = 0.54 - 0.16 * strength;
+        }
+      }));
+    };
+    return hand;
+  }
+
   function makeHumanRig({ suit = '#1a1a1a', shirt = '#f2f0e8', seed = '', railHeight } = {}) {
     const h = hashSeed(seed || Math.floor(performance.now()));
     // >>> keeps the shifted index unsigned — a signed >> on a hash above 2^31
@@ -93,13 +164,6 @@
     };
     const shadow = (m) => { m.castShadow = true; m.receiveShadow = true; return m; };
 
-    const ellipsoid = (name, parent, material, position, size, segments = 20) => {
-      const mesh = shadow(new THREE.Mesh(new THREE.SphereGeometry(1, segments, 14), material));
-      mesh.name = name;
-      mesh.position.set(...position); mesh.scale.set(...size);
-      parent.add(mesh);
-      return mesh;
-    };
     const surface = (name, parent, rings, material) => {
       const positions = [], indices = [], sides = 24;
       rings.forEach(([y, width, depth], row) => {
@@ -217,28 +281,9 @@
       surface('ForeSleeve' + side, elbow, [[0.015, 0.042, 0.044], [-0.14, 0.036, 0.037],
         [-FORE + 0.024, 0.028, 0.031]], vestMat);
       const wrist = jointAt('wrist' + side, elbow, 0, -FORE, 0);
-      ellipsoid('Palm' + side, wrist, skinMat, [0, 0, 0.037], [0.038, 0.018, 0.052]);
       const cuff = shadow(new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.030, 0.034, 16), shirtMat));
       cuff.name = 'ShirtCuff' + side; cuff.position.y = 0.013; elbow.add(cuff); cuff.position.y = -FORE + 0.012;
-      for (const [index, length] of [0.060, 0.070, 0.064, 0.048].entries()) {
-        const base = new THREE.Group(); base.name = 'Finger' + index + side;
-        base.position.set(sign * (index - 1.5) * 0.018, -0.001, 0.073);
-        wrist.add(base);
-        const middle = new THREE.Group(), tip = new THREE.Group();
-        base.add(middle); middle.add(tip);
-        middle.position.z = length * 0.45; tip.position.z = length * 0.30;
-        ellipsoid('FingerProximal', base, skinMat, [0, 0, length * 0.22], [0.008, 0.009, length * 0.31], 10);
-        ellipsoid('FingerMiddle', middle, skinMat, [0, 0, length * 0.14], [0.0076, 0.008, length * 0.23], 10);
-        ellipsoid('FingerTip', tip, skinMat, [0, 0, length * 0.10], [0.007, 0.007, length * 0.19], 10);
-        digits[side].push([base, middle, tip]);
-      }
-      const thumb = new THREE.Group(); thumb.name = 'Thumb' + side;
-      thumb.position.set(-sign * 0.035, -0.006, 0.029);
-      const thumbTip = new THREE.Group(); thumbTip.position.z = 0.028;
-      wrist.add(thumb); thumb.add(thumbTip);
-      ellipsoid('ThumbBase', thumb, skinMat, [0, 0, 0.014], [0.014, 0.013, 0.027], 12);
-      ellipsoid('ThumbTip', thumbTip, skinMat, [0, 0, 0.014], [0.010, 0.010, 0.019], 12);
-      digits[side].push([thumb, thumbTip]);
+      digits[side] = makePalm(wrist, side, skinMat);
 
       group.updateMatrixWorld(true);
       const shoulderPos = shoulder.getWorldPosition(new THREE.Vector3());
@@ -306,13 +351,14 @@
       if (neutralLook) neck.rotation.copy(neutralLook);
       neutralLook = null;
     }
-    function poseDigits(side, grip = 'relaxed', pressure = 1, ease = 1, deal, snap = 0) {
+    function poseDigits(side, grip = 'relaxed', pressure = 1, ease = 1, deal, snap = 0, edge = 0) {
       const { grips } = C.ik;
       const shape = grips[grip] || grips.open;
       digits[side].forEach((joints, digit) => {
         joints.forEach((joint, i) => {
           const open = grips.open[digit][i];
           let angle = open + (shape[digit][i] - open) * pressure;
+          if (edge) angle += (grips.chipEdge[digit][i] - angle) * edge * pressure;
           if (snap) angle += (grips.snap[digit][i] - angle) * snap;
           if (deal) {
             const draw = open + (grips.press[digit][i] - open) * deal.press;
@@ -404,7 +450,9 @@
           forward.y = -Math.sin(wheelPitch);
         }
         if (deal) {
-          const ahead = new THREE.Vector3(0, -Math.sin(deal.pitch), Math.cos(deal.pitch)).applyQuaternion(rootQ);
+          const yaw = deal.yaw || 0;
+          const ahead = new THREE.Vector3(Math.sin(yaw) * Math.cos(deal.pitch), -Math.sin(deal.pitch),
+            Math.cos(yaw) * Math.cos(deal.pitch)).applyQuaternion(rootQ);
           forward.lerp(ahead, deal.weight).normalize();
         } else if (proximity) {
           const ahead = new THREE.Vector3(side === 'L' ? 0.07 : -0.07, 0, 1).applyQuaternion(rootQ);
@@ -477,7 +525,7 @@
               previousAt = waypoint.at; previous = waypoint.pos;
             }
             const portion = Math.min(1, Math.max(0, (t - previousAt) / (current.at - previousAt)));
-            const ease = path.deal || path.markerReach || (wheel && !current.ease)
+            const ease = path.deal || path.markerReach || path.feltLean || (wheel && !current.ease)
               ? C.ik.smooth : C.tween.easings[current.ease || 'inOutCubic'];
             const u = ease(portion);
             const position = previous.clone().lerp(current.pos, u);
@@ -497,11 +545,13 @@
           // Bend over the rail to place the marker. The fallback's
           // shorter forearm needs the left shoulder a little farther in.
           const reach = path.markerReach?.(gaze.z);
+          const felt = path.feltLean?.(gaze, tracks[0].side);
           const lean = approach(initialLean, path.markerReach ? 0.24 + 0.98 * reach
-            : service ? 0.20 : Math.max(0, Math.min(0.41, (gaze.z - 0.10) * 0.96)));
-          const side = approach(initialSide, path.markerReach ? -0.19 * reach : Math.max(-0.14, Math.min(0.14, gaze.x * 0.32)));
+            : felt ? felt.fwd * 1.16 : service ? 0.20 : Math.max(0, Math.min(0.41, (gaze.z - 0.10) * 0.96)));
+          const side = approach(initialSide, path.markerReach ? -0.19 * reach
+            : felt ? felt.side * 1.08 : Math.max(-0.14, Math.min(0.14, gaze.x * 0.32)));
           const angle = Math.atan2(gaze.x, Math.max(0.25, gaze.z));
-          const yaw = approach(initialYaw, path.markerReach ? -0.31 * reach : angle * 0.18);
+          const yaw = approach(initialYaw, path.markerReach ? -0.31 * reach : felt ? felt.yaw - 0.20 : angle * 0.18);
           spine.rotation.x += lean - serviceLean; spine.rotation.z -= side - serviceSide;
           spine.rotation.y += yaw - serviceYaw;
           serviceLean = lean; serviceSide = side; serviceYaw = yaw;
@@ -518,6 +568,10 @@
             gripOffset[free].set(0, 0, 0);
             poseDigits(free, 'relaxed', 1, 1 - Math.exp(-32 * dt));
             const rest = group.localToWorld(joints['wrist' + free].userData.basePalmPos.clone());
+            if (felt) {
+              const brace = C.ik.smooth((lean - 0.53) / 0.44);
+              rest.lerp(group.localToWorld(new THREE.Vector3(free === 'L' ? 0.36 : -0.36, 0.97, 0.46)), brace);
+            }
             poseArm(free, freeStart.clone().lerp(rest, C.ik.smooth(t * duration / 310)), true);
           }
           for (const track of tracks) {
@@ -525,6 +579,7 @@
             const offset = gripOffset[track.side].set(0, 0, 0);
             const deal = path.packet
               ? C.handPaths.packetPose(track.side, t, pressure, path === C.handPaths.PATHS.rifflePacket)
+              : path.discard ? C.handPaths.discardPose(track.side, t)
               : path.deal && C.handPaths.cardPose(track.side, t);
             if (deal || pinch[track.grip]) {
               if (deal) offset.copy(pressOffset).multiplyScalar(deal.press).lerp(edgeOffset, deal.pinch);
@@ -532,11 +587,13 @@
               if (path.markerReach) offset.z += 0.025 * reach;
               if (track.side === 'L') offset.x *= -1;
             }
+            if (felt && track.grip === 'press') offset.copy(pressOffset).multiplyScalar(pressure);
             const driving = wheel && track.side === 'L';
             if (driving) offset.copy(pressOffset).multiplyScalar(wheel.drive);
             const snap = wheel && track.side === 'R' ? wheel.snap : 0;
-            poseArm(track.side, track.position, path.anchor === 'palm', proximity, deal, driving ? 0.47 * wheel.drive : 0);
-            poseDigits(track.side, track.grip, pressure, deal || snap || pressure === 1 ? 1 : 1 - Math.exp(-32 * dt), deal, snap);
+            const edge = path.rackPose?.(track.side, t);
+            poseArm(track.side, track.position, path.anchor === 'palm', proximity, deal || edge, driving ? 0.47 * wheel.drive : 0);
+            poseDigits(track.side, track.grip, pressure, deal || snap || pressure === 1 ? 1 : 1 - Math.exp(-32 * dt), deal, snap, edge?.weight);
           }
           for (const track of tracks) {
             for (const wp of track.waypoints) {
@@ -801,6 +858,6 @@
     return { group, joints, play, stop, say, lookAt, setIdle, walkTo, handContactWorld, gripRake, dispose };
   }
 
-  C.rig = { makeHumanRig, isVisible, railStride, rakeFrame };
+  C.rig = { makeHumanRig, makePlayerHand, isVisible, railStride, rakeFrame };
   C.rigPalettes = { SKINS, HAIRS, VESTS };
 })();

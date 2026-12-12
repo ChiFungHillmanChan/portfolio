@@ -1,11 +1,19 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  makeShoe, handValue, isBlackjack, dealerPlay, canSplit,
+  makeShoe, cutRemaining, handValue, isBlackjack, dealerPlay, canSplit,
   settleMain, perfectPairReturn, twentyOnePlus3Return, validateBets, chipRack, defaultChip,
 } from '../blackjack-rules.js';
 
 const c = (r, s = 0) => ({ r, s });
+
+test('cut card has a variable depth after at least 20%, with a full round in reserve', () => {
+  const first = 312 - cutRemaining(312, () => 0);
+  const last = 312 - cutRemaining(312, n => n - 1);
+  assert.equal(first, 63);
+  assert.ok(last > first);
+  assert.ok(312 - last >= 125);
+});
 
 test('handValue: aces flex, soft flag', () => {
   assert.deepEqual(handValue([c(14), c(13)]), { total: 21, soft: true });

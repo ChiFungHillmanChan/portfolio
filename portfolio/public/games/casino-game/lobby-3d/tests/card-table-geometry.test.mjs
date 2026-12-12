@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
-import { blackjackHit } from '../blackjack-live.js';
+import { blackjackHit, planPlayerCard, planDealerCard } from '../blackjack-live.js';
 
 const root = new URL('../', import.meta.url);
 const context = vm.createContext({ console });
@@ -66,6 +66,38 @@ test('blackjack ink is the sole playing surface and the rail clears the six chip
     return 'ok';
   })()`, context);
   assert.equal(check, 'ok');
+});
+
+test('long hands and pairs at every seat clear the tray, shoe and adjacent split hands', () => {
+  const { CASINO: C, THREE: T } = context;
+  const table = C.floor.tables.blackjack();
+  const { bj, shoe, discard } = table.userData;
+  table.updateMatrixWorld(true);
+  const down = new T.Vector3(0, -1, 0);
+  const { CARD_W, CARD_H } = C.layouts;
+  function checkCorners({ pos: [x, , z], spin }, seat, side) {
+    for (const w of [-CARD_W / 2, CARD_W / 2]) for (const h of [-CARD_H / 2, CARD_H / 2]) {
+      const point = new T.Vector3(x + w * Math.cos(spin) + h * Math.sin(spin), bj.feltY + 1,
+        z - w * Math.sin(spin) + h * Math.cos(spin));
+      const hit = new T.Raycaster(point, down).intersectObjects([shoe, discard], true)[0];
+      assert.ok(!hit, `card corner under ${hit?.object.name} at ${point.x}, ${point.z}`);
+      if (!seat) continue;
+      const delta = Math.atan2(point.z, point.x) - seat.angle;
+      assert.ok(Math.abs(delta) < seat.angleStep * Math.PI / 360, 'card crosses a seat boundary');
+      if (side) assert.equal(Math.sign(delta), side, 'split hands overlap');
+    }
+  }
+  for (const i of bj.freeSeats) {
+    const seat = { ...bj.seat, angle: bj.seatAngle(i), feltY: bj.feltY };
+    for (let card = 0; card < 10; card++) {
+      checkCorners(planPlayerCard(seat, { card, count: 10 }), seat);
+      for (const hand of [0, 1]) {
+        checkCorners(planPlayerCard(seat, { card, count: 10, hands: 2, hand }), seat, hand ? -1 : 1);
+      }
+    }
+    checkCorners(planPlayerCard(seat, { card: 2, sideways: true }), seat);
+  }
+  for (let i = 0; i < 13; i++) checkCorners(planDealerCard(bj, i));
 });
 
 test('blackjack clicks register inside the three circles at the selected seat only', () => {
@@ -152,6 +184,76 @@ test('shared floor prints retain independent finishes, highlights and rack place
   assert.equal(first.children.find(o => o.isInstancedMesh).count, 9);
   firstRoll(first).position.set(0, 0, 0);
   assert.notEqual(firstRoll(second).position.x, 0);
+});
+
+function blackjackRack() {
+  const table = context.CASINO.floor.tables.blackjack();
+  const bank = table.getObjectByName('blackjack-chip-rack');
+  const rolls = new Map();
+  bank.traverse(mesh => {
+    if (Object.hasOwn(mesh.userData, 'value')) rolls.set(mesh.userData.value, mesh);
+  });
+  return { bank, rolls, api: table.userData.chipRack };
+}
+
+test('blackjack uses the exposed end of each matching roll for wagers, wins and counted plaques', () => {
+  const { bank, rolls, api } = blackjackRack();
+  const { CHIP_H } = context.CASINO.chips;
+  assert.deepEqual([...rolls.keys()], [25, 50, 100, 500, 1000, 5000, null]);
+  const close = (a, b) => assert.ok(Math.abs(a - b) < 1e-7, a + ' differs from ' + b);
+  for (const [key, roll] of rolls) {
+    const value = key ?? 73125;
+    const box = () => new context.THREE.Box3().setFromObject(roll);
+    const count = key ? 4 : 1;
+    const original = roll.userData.count;
+    const thickness = roll.geometry.parameters.height;
+    const [x, y, z] = api.locate(value, count, true).point;
+    close(roll.rotation.x, Math.PI / 2);
+    close(x, bank.position.x + roll.position.x);
+    close(y, bank.position.y + roll.position.y);
+    bank.updateMatrixWorld(true);
+    const before = box();
+    close(before.min.y, bank.position.y + 0.02);
+    close(before.max.z, z + (count - 1) * CHIP_H + thickness / 2);
+    api.move(value, count, true);
+    assert.equal(roll.userData.count, original - count);
+    close(box().max.z, before.max.z - count * CHIP_H);
+    close(box().min.z, before.min.z);
+    const deposit = api.locate(value, count, false).point;
+    assert.deepEqual([...deposit], [x, y, z]);
+    api.move(value, count, false);
+    close(box().max.z, before.max.z);
+    assert.equal(roll.userData.count, original);
+  }
+});
+
+test('a blackjack roll can empty, refill and accept more losses without affecting a neighbouring table', () => {
+  const { bank, rolls, api } = blackjackRack();
+  const { CHIP_H } = context.CASINO.chips;
+  const other = blackjackRack().rolls.get(500);
+  const roll = rolls.get(500), start = other.userData.count;
+  const print = other.material[0].map.repeat.y;
+  const move = (count, paying) => {
+    const z = api.locate(500, count, paying).point[2];
+    const before = roll.userData.count;
+    assert.ok(z - CHIP_H / 2 >= bank.position.z - api.capacity * CHIP_H / 2 - 1e-8);
+    assert.ok(z + (count - 0.5) * CHIP_H <= bank.position.z + api.capacity * CHIP_H / 2 + 1e-8);
+    api.move(500, count, paying);
+    assert.equal(roll.userData.count, before + (paying ? -count : count));
+    assert.ok(roll.userData.count >= 0 && roll.userData.count <= api.capacity);
+    assert.equal(roll.material[0].map.repeat.y, roll.userData.count / api.capacity);
+    assert.equal(other.userData.count, start);
+    assert.equal(other.material[0].map.repeat.y, print);
+  };
+  move(start, true);
+  assert.equal(roll.visible, false);
+  assert.ok(!roll.userData.closeDetail && roll.parent.userData.closeDetail);
+  move(5, true);
+  assert.ok(roll.visible);
+  move(api.capacity - roll.userData.count, false);
+  assert.equal(roll.userData.count, api.capacity);
+  for (let i = 0; i < 8; i++) move(20, false);
+  for (let i = 0; i < 8; i++) move(20, true);
 });
 
 test('shoe mouth mesh transform exactly matches each table card draw origin', () => {

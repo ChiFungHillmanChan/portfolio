@@ -221,6 +221,34 @@ html, body { height: 100%; overflow: hidden; background: #05060a;
 #bjLive button:focus-visible, #bjActions button:focus-visible { outline: 3px solid white; outline-offset: 3px; }
 #bjActions { padding: 12px 16px; font-size: 16px; font-variant-numeric: tabular-nums; }
 .bj3-total { margin-right: 10px; }
+#bjLive.bj3-blackjack:not(.bj3-preparing) { width: min(850px, calc(100vw - 22px)); }
+.bj3-blackjack .bj3-panel { justify-content: space-between; }
+.bj3-seats { display: flex; align-items: center; gap: 5px; }
+.bj3-preparing .bj3-seats { display: none; }
+#bjLive [data-seat] {
+  position: relative; width: 34px; min-height: 34px; padding: 0; border-radius: 50%;
+  font: bold 17px Georgia, serif; font-variant-numeric: lining-nums;
+}
+#bjLive [data-seat][aria-pressed="true"] {
+  background: #ffdb84; color: #24180d; border-color: #ffeec2;
+}
+#bjLive [data-seat].has-stake::after {
+  content: ""; position: absolute; bottom: -3px; left: 50%; transform: translateX(-50%);
+  width: 12px; height: 5px; border-radius: 4px; background: #73e3b9; border: 2px solid #122222;
+}
+.bj3-blackjack .bj3-status { font-variant-numeric: tabular-nums; }
+.bj3-blackjack .bj3-bar { min-height: 50px; }
+.bj3-blackjack ~ #bjActions { width: max-content; text-align: center; }
+.bj3-blackjack ~ #bjActions .bj3-total { min-width: 136px; text-align: left; }
+.bj3-blackjack ~ #bjActions strong { color: #ffdb84; font-size: 21px; }
+.bj3-blackjack ~ #bjActions small { display: block; font-size: 12px; }
+.bj3-blackjack ~ #bjActions .bj3-total small { color: #d5e0d8; }
+.bj3-blackjack ~ #bjActions button { min-width: 90px; min-height: 49px; padding: 0 8px; font-size: 14px; }
+.bj3-blackjack ~ #bjActions button small { font-size: 11px; }
+.bj3-blackjack ~ #bjActions.bj3-scores { flex-wrap: wrap; gap: 6px 16px; font-size: 20px; }
+.bj3-scores span { min-width: 42px; white-space: nowrap; }
+.bj3-scores small { margin-bottom: 2px; color: #d5e0d8; }
+.bj3-scores span:first-child { border-right: 1px solid #90764f; padding-right: 16px; }
 body:has(#bjLive, #rouletteLive) #banner {
   bottom: max(20px, env(safe-area-inset-bottom)); top: auto; transform: translateX(-50%);
   pointer-events: none; padding: 12px 28px; border-radius: 12px;
@@ -240,6 +268,10 @@ body:has(#bjLive, #rouletteLive) #banner {
   #bjLive .bj3-gold { min-width: 58px; }
   #bjLive .bj3-leave { min-height: 28px; }
   .bj3-limits { display: none; }
+  .bj3-blackjack .bj3-bar { min-height: 39px; }
+  #bjLive [data-seat] { min-height: 30px; width: 30px; font-size: 15px; }
+  .bj3-blackjack ~ #bjActions { padding: 6px 9px; gap: 6px; bottom: max(4px, env(safe-area-inset-bottom)); }
+  .bj3-blackjack ~ #bjActions button { min-width: 73px; min-height: 44px; font-size: 13px; }
 }
 @media (max-width: 680px) {
   .bj3-panel, #bjActions { flex-wrap: wrap; gap: 6px; }
@@ -247,6 +279,14 @@ body:has(#bjLive, #rouletteLive) #banner {
   .bj3-circles { order: -1; }
   #bjLive { width: min(500px, 100vw); }
   #bjActions { width: max-content; }
+  .bj3-blackjack:not(.bj3-preparing) .bj3-table { display: none; }
+  .bj3-blackjack .bj3-bar { padding-block: 4px; gap: 5px; }
+  .bj3-blackjack .bj3-status { font-size: 11px; }
+  .bj3-seats { gap: 3px; }
+  .bj3-blackjack .bj3-panel { justify-content: center; }
+  .bj3-blackjack ~ #bjActions .bj3-total { margin: 0; min-width: 110px; }
+  .bj3-blackjack ~ #bjActions .bj3-total small { font-size: 11px; }
+  .bj3-blackjack ~ #bjActions button { padding: 0 5px; min-width: 65px; }
 }
 #rouletteLive { border-color: #90764f; }
 #rouletteLive:not(.rl-compact) { height: min(505px, calc(100vh - 60px)); }

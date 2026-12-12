@@ -54,7 +54,8 @@ test('a short reach uses direct hand contact and a cancelled reach never moves t
 });
 
 test('card and stack actions have valid paths for the two dealer rigs', () => {
-  for (const name of ['squareRows', 'gatherPalm', 'drawRake', 'stackTransfer', 'loadPacket', 'blackjackDeal']) {
+  for (const name of ['squareRows', 'gatherPalm', 'drawRake', 'stackTransfer', 'loadPacket', 'blackjackDeal',
+    'collectHand', 'splitPair', 'payStack', 'receiveStack']) {
     assert.deepEqual(handPaths.validatePath(handPaths.PATHS[name]), [], name);
   }
 });

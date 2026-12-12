@@ -3,6 +3,7 @@
   const C = globalThis.CASINO;
   const { betSpots, settlementSpots } = await import('../roulette-map.js');
   const { planPlayerCard, planDealerCard, planInitialDeal } = await import('../blackjack-live.js');
+  const { cutRemaining } = await import('../blackjack-rules.js');
   const canvas = document.querySelector('#stage');
   const status = document.querySelector('#status');
   const run = document.querySelector('#run');
@@ -49,7 +50,8 @@
     // Each preset sets a minimum distance and a width to keep in frame
     // on portrait screens. Focus on the active end of the roulette rail.
     const presets = {
-      bank: [-1.52, 0.93, -0.47, 0.38, 0.76, 1.02, 0.84],
+      bank: blackjack ? [0, 0.91, 0.32, 0.08, 0.86, 1.05, 0.87]
+        : [-1.52, 0.93, -0.47, 0.38, 0.76, 1.02, 0.84],
       wheel: [-2.35, 0.95, 0, 0.09, 1.18, 2.45, 1.65],
       shoe: [0.62, 0.91, blackjack ? 0.24 : -0.40, -0.58, 0.59, 0.67, 0.63],
       hands: roulette ? [-2.23, 1.08, -0.30, 0.15, 0.54, 2.77, 1.83]
@@ -156,7 +158,8 @@
     document.querySelectorAll('[data-game]').forEach(button =>
       button.setAttribute('aria-pressed', String(button.dataset.game === game)));
     for (const control of [speed, shuffle, collect, pay]) control.hidden = game === 'roulette';
-    result.hidden = document.querySelector('#wheel').hidden = document.querySelector('#bank').hidden = game !== 'roulette';
+    result.hidden = document.querySelector('#wheel').hidden = game !== 'roulette';
+    document.querySelector('#bank').hidden = game === 'baccarat';
     document.querySelector('#shoe').hidden = game === 'roulette';
     run.textContent = game === 'roulette' ? 'Spin & settle' : 'Deal';
     status.textContent = C.app.REDUCED ? 'Ready · Reduced motion' : 'Ready · Drag to orbit, scroll or pinch to zoom';
@@ -188,7 +191,7 @@
   async function gatherCards() {
     if (!cards.length) return;
     status.textContent = 'Gathering cards for the discard tray…';
-    await C.tableMotion.collect(C.app, table, cards, C.layouts[game]);
+    await C.tableMotion.collect(C.app, table, cards, C.layouts[game], undefined, Number(speed.value));
     clearCards();
     status.textContent = 'Cards collected';
   }
@@ -199,7 +202,10 @@
     const board = table.userData.bac;
     board?.setShuffling(true);
     try {
-      await C.tableMotion.shuffle(C.app, table, C.layouts[game], { status: text => { status.textContent = text; } });
+      await C.tableMotion.shuffle(C.app, table, C.layouts[game], {
+        cutRemaining: game === 'blackjack' ? cutRemaining(table.userData.shoe.userData.capacity) : null,
+        status: text => { status.textContent = text; },
+      });
       board?.resetBoard();
       status.textContent = 'Shuffle complete · Shoe loaded';
     } finally { board?.setShuffling(false); }
@@ -219,12 +225,13 @@
       const seat = { ...layout.seat, angle: table.userData.bj.seatAngle(seatIndex), feltY: layout.feltY };
       const shoe = [{ r: 9, s: 0 }, { r: 6, s: 1 }, { r: 7, s: 2 }];
       steps = planInitialDeal([seatIndex]).map(({ seat: index, card }, i) => ({
-        card: shoe[i], ...(index === null ? planDealerCard(layout, card) : planPlayerCard(seat, { card })),
+        seat: index, card: shoe[i], ...(index === null ? planDealerCard(layout, card) : planPlayerCard(seat, { card })),
       }));
     }
     for (const [i, step] of steps.entries()) {
       status.textContent = 'Dealing card ' + (i + 1) + ' of ' + steps.length;
       const mesh = C.cards.makeCard(step.card, 'red');
+      if (!round) mesh.userData.seat = step.seat;
       cards.push(mesh);
       if (round) await C.baccaratMotion.deal(C.app, table, mesh, step, options);
       else await C.tableMotion.pitch(C.app, table, mesh, step.pos, { ...options, spin: step.spin });
@@ -250,22 +257,24 @@
     };
     const stacks = C.chips.createBetStacks(C.app, {
       table, layout, getSpotPos: spot, dealerPos: world(layout.rackPos),
+      durationScale: Number(speed.value),
       source: world(bj ? [-0.4, 0.92, 1.69] : [0, 0.92, 0.94]),
     });
     const losing = bj ? 'perfectPair' : 'player', winning = bj ? 'main' : 'banker';
-    const profit = bj ? 200 : 190;
+    const profit = bj ? 175 : 190;
     try {
-      setView('overhead', true);
+      if (view !== 'bank') setView(bj ? 'hands' : 'overhead', true);
       status.textContent = 'Placing demonstration chips…';
-      for (const chip of [25, 25]) stacks.add(losing, chip);
-      for (const chip of [100, 50, 25, 25]) stacks.add(winning, chip);
+      for (const chip of bj ? [50, 100, 50] : [25, 25]) stacks.add(losing, chip);
+      for (const chip of bj ? [100, 50, 25] : [100, 50, 25, 25]) stacks.add(winning, chip);
       // Let the 340 ms player-side slides settle before the dealer reaches.
       if (!C.app.REDUCED) await new Promise(resolve => setTimeout(resolve, 650));
       status.textContent = 'Collecting the losing stack…';
       await stacks.settle(losing, 'lose');
       status.textContent = 'Paying ' + profit + ' beside the winning stake…';
       await stacks.settle(winning, 'win', profit);
-      status.textContent = 'Collected 50 · Returned the 200 stake plus ' + profit;
+      status.textContent = bj ? 'Collected 200 · Returned the 175 stake plus 175'
+        : 'Collected 50 · Returned the 200 stake plus ' + profit;
     } finally { stacks.disposeAll(); }
   }
 

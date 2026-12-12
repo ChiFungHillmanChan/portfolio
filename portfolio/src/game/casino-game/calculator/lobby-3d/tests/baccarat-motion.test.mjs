@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 await import('../src/logic/layouts.js');
+await import('../src/logic/ik.js');
 await import('../src/logic/hand-paths.js');
 await import('../src/engine/table-motion.js');
 await import('../src/floor/baccarat-motion.js');
@@ -78,19 +79,23 @@ function sceneHarness() {
 
 test('baccarat collection carries one packet to the rotated table discard and detaches its cards', async () => {
   const h = sceneHarness(), dealt = [];
-  for (let i = 0; i < 6; i++) { const card = new h.T.Group(); card.position.set(i * 0.1, 0.823, 0); h.app.scene.add(card); dealt.push(card); }
-  let carried = 0;
-  C.cards = {
-    async dealCardTo(app, mesh, from, to) { mesh.position.set(...to); },
-    async dealCardWithDealer(app, rig, packet, from, to, opts) {
-      assert.equal(opts.action, 'loadPacket');
-      await new Promise(resolve => setImmediate(resolve));
-      assert.equal(packet.children.length, 6);
-      carried++; packet.position.set(...to);
-    },
+  const { playerSlots, bankerSlots } = C.layouts.baccarat;
+  for (const pos of [...playerSlots, ...bankerSlots]) {
+    const card = new h.T.Group();
+    card.position.copy(h.table.localToWorld(new h.T.Vector3(...pos)));
+    h.app.scene.add(card);
+    dealt.push(card);
+  }
+  h.table.userData.dealerRig.play = async (app, name, opts) => {
+    h.played.push(name);
+    if (name !== 'discardPacket') return;
+    const packet = h.table.getObjectByName('discard-packet');
+    assert.equal(packet.children.length, 6);
+    opts.onProgress(0.76);
+    assert.ok(packet.position.y > C.layouts.baccarat.feltY + 0.08);
+    opts.onProgress(1);
   };
   await C.baccaratMotion.collect(h.app, h.table, dealt);
-  assert.equal(carried, 1);
   const destination = h.table.localToWorld(new h.T.Vector3(...C.layouts.baccarat.discardPos));
   for (const card of dealt) {
     assert.equal(card.parent, h.app.scene);
@@ -98,18 +103,22 @@ test('baccarat collection carries one packet to the rotated table discard and de
     assert.ok(Math.abs(card.position.z - destination.z) < 1e-7);
   }
   assert.equal(h.app.scene.children.length, 7, 'temporary packet removed');
-  assert.deepEqual(h.played, ['squareRows', 'baccaratRest']);
+  assert.deepEqual(h.played, ['collectRow', 'discardPacket', 'baccaratRest']);
 });
 
 test('room cancellation during collection does not restore old cards or start another pose', async () => {
   const h = sceneHarness(), card = new h.T.Group(); h.app.scene.add(card);
-  C.cards = {
-    async dealCardTo(app, mesh, from, to) { mesh.position.set(...to); },
-    async dealCardWithDealer(app) { await new Promise(resolve => setImmediate(resolve)); app.roomGen++; },
+  h.table.userData.dealerRig.play = async (app, name, opts) => {
+    h.played.push(name);
+    if (name !== 'discardPacket') return;
+    await new Promise(resolve => setImmediate(resolve));
+    app.roomGen++;
+    opts.onProgress(1);
   };
   await C.baccaratMotion.collect(h.app, h.table, [card]);
   assert.notEqual(card.parent, h.app.scene, 'old card is not resurrected in scene');
-  assert.deepEqual(h.played, ['drawRake']);
+  assert.deepEqual(h.played, ['collectHand', 'discardPacket']);
+  assert.equal(h.table.getObjectByName('discard-packet'), undefined);
   assert.equal(h.app.scene.children.length, 1);
 });
 
@@ -124,11 +133,71 @@ test('baccarat Banker payout accounts for commission and cancels without a later
   const paid = await C.baccaratMotion.settle(h.app, h.table, stake, true, 475);
   assert.equal(paid.children.reduce((sum, chip) => sum + chip.userData.value, 0), 475);
   assert.ok(Math.abs(paid.position.x - 0.565) < 1e-7);
-  assert.deepEqual(h.played, ['stackTransfer']);
+  assert.deepEqual(h.played, ['payStack']);
   assert.equal(stake.position.x, 0.5, 'original stake remains in place');
   h.played.length = 0;
   h.table.userData.dealerRig.play = async (app, name) => { h.played.push(name); app.roomGen++; };
   assert.equal(await C.baccaratMotion.settle(h.app, h.table, stake, false, 0), null);
-  assert.deepEqual(h.played, ['drawRake'], 'no bank transfer after cancelled pickup');
+  assert.deepEqual(h.played, ['receiveStack'], 'no bank transfer after cancelled pickup');
   assert.equal(h.table.getObjectByName('collection-rake'), undefined);
+});
+
+test('blackjack separates a pair by touch, then collects each fan and the dealer row independently', async () => {
+  const { T, app, table, played } = sceneHarness(), L = C.layouts.blackjack;
+  const at = (seat, offset, index = 0) => {
+    const angle = (L.seat.angleStart - L.seat.angleStep * seat) * Math.PI / 180;
+    const [x, z] = L.seatPoint(angle, L.seat.cardsR - index * L.seat.stackDr, offset);
+    return [x, L.cardY + 0.0015 * index, z];
+  };
+  const world = p => table.localToWorld(new T.Vector3(...p));
+  const card = (seat, pos) => {
+    const mesh = new T.Group();
+    mesh.position.copy(world(pos));
+    mesh.userData = { seat, card: { r: 8, s: 0 } };
+    app.scene.add(mesh);
+    return mesh;
+  };
+  const pair = [card(3, at(3, 0)), card(3, at(3, 0, 1))];
+  const plans = pair.map((mesh, index) => ({ mesh, pos: at(3, index ? -L.seat.splitDx : L.seat.splitDx) }));
+  const rig = table.userData.dealerRig;
+  rig.play = async (a, name, { onProgress }) => {
+    assert.equal(name, 'splitPair');
+    onProgress(0.25);
+    assert.ok(pair[1].position.distanceTo(world(at(3, 0, 1))) < 1e-7);
+    onProgress(0.48);
+    assert.ok(pair[1].position.distanceTo(world(plans[1].pos)) < 1e-7);
+    assert.ok(pair[0].position.distanceTo(world(at(3, 0))) < 1e-7);
+    onProgress(1);
+  };
+  await C.tableMotion.split(app, table, plans);
+  assert.ok(pair[0].position.distanceTo(world(plans[0].pos)) < 1e-7);
+  const hands = [
+    [pair[0], card(3, at(3, L.seat.splitDx, 1))],
+    [pair[1], card(3, at(3, -L.seat.splitDx, 1))],
+    [card(0, at(0, 0)), card(0, at(0, 0, 1))],
+    L.dealerSlots.map(pos => card(null, pos)),
+  ];
+  const cards = hands.flat();
+  rig.play = async (a, name, { onProgress }) => {
+    const active = hands[played.length];
+    played.push(name);
+    if (name === 'discardPacket') {
+      assert.equal(table.getObjectByName('discard-packet').children.length, cards.length);
+      onProgress(1);
+      return;
+    }
+    assert.equal(name, 'collectHand');
+    const starts = cards.map(mesh => mesh.position.clone());
+    onProgress(0.38);
+    assert.ok(cards.every((mesh, i) => mesh.position.equals(starts[i])), 'waits until the fingers reach the felt');
+    onProgress(0.73);
+    cards.forEach((mesh, i) => assert.equal(mesh.position.distanceTo(starts[i]) > 1e-6, active.includes(mesh)));
+    assert.equal(table.getObjectByName('collection-rake'), undefined);
+  };
+  table.userData.discard = { userData: { count: 7, setCount(n) { this.count = n; } } };
+  await C.tableMotion.collect(app, table, cards, L);
+  assert.equal(played.length, hands.length + 1);
+  assert.equal(played.at(-1), 'discardPacket');
+  assert.equal(table.userData.discard.userData.count, 7 + cards.length);
+  assert.ok(cards.every(mesh => mesh.parent === app.scene));
 });

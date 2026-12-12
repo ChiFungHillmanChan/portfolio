@@ -6,7 +6,7 @@
 // the engine (globalThis.CASINO) for cards, chips and camera. European deal:
 // player, dealer up-card, player — no hole card; dealer draws after actions.
 import {
-  makeShoe, handValue, isBlackjack, canSplit,
+  makeShoe, cutRemaining, handValue, isBlackjack, canSplit, validateSeats,
   settleMain, perfectPairReturn, twentyOnePlus3Return, validateBets, chipRack, defaultChip,
 } from './blackjack-rules.js';
 import { getTable } from '../js/wallet/table-config.js';
@@ -28,9 +28,13 @@ export function planInitialDeal(occupiedSeats) {
 // ---------- pure layout planners (node-tested) ----------
 // Player cards stack TOWARD the dealer (radius shrinks per card) with the
 // newest physically on top; split hands sit at ±splitDx along the tangent.
-export function planPlayerCard(seat, { hand = 0, hands = 1, card = 0, sideways = false } = {}) {
+export function planPlayerCard(seat, { hand = 0, hands = 1, card = 0, count = card + 1, sideways = false } = {}) {
   const tangent = hands === 1 ? 0 : (hand === 0 ? seat.splitDx : -seat.splitDx);
-  const radius = seat.cardsR - card * seat.stackDr;
+  // Compress a long fan evenly before it reaches the dealer's equipment
+  // or another player's split. Keep the newest card fully exposed.
+  const depth = hands === 1 ? seat.fanDepth : seat.splitFanDepth;
+  const step = Math.min(seat.stackDr, (depth ?? Infinity) / Math.max(1, count - 1));
+  const radius = seat.cardsR - card * step;
   const a = seat.angle;
   const x = Math.cos(a) * radius - Math.sin(a) * tangent;
   const z = Math.sin(a) * radius + Math.cos(a) * tangent;
@@ -38,12 +42,15 @@ export function planPlayerCard(seat, { hand = 0, hands = 1, card = 0, sideways =
   return { pos: [x, seat.feltY + 0.003 + card * 0.0015, z], spin };
 }
 
-// Dealer cards run HORIZONTALLY: the two painted boxes, then fanDx per card.
+// The two painted boxes, then a horizontal fan. Tighten unusually long
+// dealer rows before they reach the shoe.
 export function planDealerCard(L, i) {
   const s = L.dealerSlots;
+  const extra = i - s.length + 1;
+  const dx = Math.min(extra, 2) * L.fanDx + Math.max(0, extra - 2) * L.fanDx * 0.24;
   const base = i < s.length
     ? s[i]
-    : [s[s.length - 1][0] + (i - s.length + 1) * L.fanDx, s[1][1], s[1][2]];
+    : [s[s.length - 1][0] + dx, s[1][1], s[1][2]];
   return { pos: [base[0], base[1] + i * 0.0012, base[2]], spin: 0 };
 }
 
@@ -53,7 +60,7 @@ export function planDealerCard(L, i) {
 export function settleTitle(hands, rets, dealerCards) {
   const stakeSum = hands.reduce((a, h) => a + h.stake, 0);
   const retSum = rets.reduce((a, b) => a + b, 0);
-  if (hands.some((h) => isBlackjack(h.cards) && !h.isSplit) && rets[0] > hands[0].stake) return 'BLACKJACK!';
+  if (hands.length === 1 && isBlackjack(hands[0].cards) && !hands[0].isSplit && retSum > stakeSum) return 'BLACKJACK!';
   if (hands.every((h) => handValue(h.cards).total > 21)) return 'BUST';
   if (retSum > stakeSum) return 'YOU WIN';
   if (retSum === stakeSum && retSum > 0) return 'PUSH';
@@ -67,7 +74,7 @@ export function blackjackHit(bj, seatIdx, x, z) {
   }) || null;
 }
 
-// Gold inlays mark just the three areas that belong to the seated player.
+// Gold inlays indicate which seat the betting controls currently target.
 // They follow the same local coordinates as the ink and the pointer hits.
 function markSeat(table, layout, seat) {
   const guide = new THREE.Group();
@@ -102,10 +109,14 @@ function markSeat(table, layout, seat) {
     }
   }
   table.add(guide);
-  return () => {
-    guide.removeFromParent();
-    guide.children.forEach(o => o.geometry.dispose());
-    gold.dispose();
+  return {
+    select(i) { if (bj) guide.rotation.y = bj.seatAngle(seat) - bj.seatAngle(i); },
+    show(on) { guide.visible = on; },
+    dispose() {
+      guide.removeFromParent();
+      guide.children.forEach(o => o.geometry.dispose());
+      gold.dispose();
+    },
   };
 }
 
@@ -167,6 +178,7 @@ export function openCardLive({ table, walletClient, onClosed, game = 'blackjack'
   // Only this tab may close an abandoned blackjack hand. A different
   // table might still be playing the wallet's open round in another tab.
   const handKey = getUserId() && `cg3d:hand:${table.gameId}:${getUserId()}`;
+  const allocationKey = !baccarat && handKey && handKey + ':seats';
   let roundId = null;
   const spotNames = baccarat ? baccaratSpots : { twentyOnePlus3: '21 + 3', main: 'Main', perfectPair: 'Perfect Pair' };
   const rack = baccarat
@@ -174,38 +186,38 @@ export function openCardLive({ table, walletClient, onClosed, game = 'blackjack'
     : chipRack(cfg.betTypes);
   const validate = baccarat ? validateBaccarat : validateBets;
   const toWorld = p => rig.localToWorld(new THREE.Vector3(...p)).toArray();
-  const player = rig.worldToLocal(new THREE.Vector3(C.app.player.x, 0, C.app.player.z));
-  const seatIdx = baccarat ? (player.x < 0 ? 3 : 2) : bj.freeSeats
-    .map(i => {
-      const [x, z] = bj.seatPoint(bj.seatAngle(i), bj.seat.stoolR);
-      return { i, d: Math.hypot(player.x - x, player.z - z) };
-    }).sort((a, b) => a.d - b.d)[0].i;
-  const angle = bj?.seatAngle(seatIdx);
-  const removeSeatGuide = markSeat(rig, L, seatIdx);
-  const seat = bj && { ...bj.seat, angle, feltY: bj.feltY };
-  const seatLocal = (radius, tangent = 0, y = L.feltY) => {
-    const [x, z] = bj.seatPoint(angle, radius, tangent);
-    return [x, y, z];
-  };
+  const seats = baccarat
+    ? [rig.worldToLocal(new THREE.Vector3(C.app.player.x, 0, C.app.player.z)).x < 0 ? 3 : 2]
+    : bj.freeSeats;
+  const middle = seats[Math.floor((seats.length - 1) / 2)];
+  let seatIdx = middle;
+  const guide = markSeat(rig, L, middle);
+  const stackId = (i, id) => baccarat ? id : i + ':' + id;
   const spotLocal = id => {
-    if (!baccarat) return bj.spotLocal(seatIdx, id);
+    if (!baccarat) {
+      const [i, spot] = id.split(':');
+      return bj.spotLocal(Number(i), spot);
+    }
     const [x, z] = L.seatSpot(seatIdx, id);
     return [x, L.feltY + 0.004, z];
   };
-  const seated = baccarat ? [0, 0, 1.81] : seatLocal(2.41);
+  const seated = [0, 0, baccarat ? 1.81 : 2.41];
   const poses = {
-    seated: { pos: toWorld(seated), look: toWorld(baccarat ? [0, 0.85, 0.13] : seatLocal(0.67, 0, 0.69)) },
-    dealer: { pos: toWorld(baccarat ? seated : seatLocal(2.18)), look: toWorld([0, 0.94, 0.29]) },
+    seated: { pos: toWorld(seated), look: toWorld(baccarat ? [0, 0.85, 0.13] : [0, 0.69, 0.67]) },
+    dealer: { pos: toWorld([0, 0, 1.68]), look: toWorld([0, 0.75, 0.42]) },
   };
   const eyeY = baccarat ? 1.96 : 1.98;
   const createStacks = () => C.chips.createBetStacks(C.app, {
     getSpotPos: id => toWorld(spotLocal(id)), table: rig, layout: L,
-    source: toWorld(baccarat ? [0, 0.92, 0.94] : seatLocal(1.72, 0, bj.feltY + 0.08)),
+    source: toWorld(baccarat ? [0, 0.92, 0.94] : [0, bj.feltY + 0.08, 1.72]),
     dealerPos: toWorld(L.rackPos),
   });
   let stacks = createStacks();
-  const bets = Object.fromEntries(Object.keys(spotNames).map(key => [key, 0]));
-  const placed = Object.fromEntries(Object.keys(spotNames).map(key => [key, []]));
+  const types = Object.keys(spotNames);
+  const board = Object.fromEntries(seats.map(i => [i, Object.fromEntries(types.map(key => [key, 0]))]));
+  const checkBoard = balance => baccarat
+    ? { ...validateBaccarat(board[middle], cfg.betTypes, balance, cfg.maxTotalBet), amounts: board[middle] }
+    : validateSeats(board, cfg, balance);
   const history = [];
   const bacSession = baccarat && baccaratSession(C, rig);
   let selectedDenom = baccarat ? rack.find(v => v >= cfg.betTypes.player.min) : defaultChip(cfg.betTypes);
@@ -215,10 +227,14 @@ export function openCardLive({ table, walletClient, onClosed, game = 'blackjack'
   const wrap = document.createElement('div');
   wrap.id = 'bjLive';
   wrap.classList.add('bj3-preparing');
+  if (!baccarat) wrap.classList.add('bj3-blackjack');
   wrap.innerHTML = `
     <div class="bj3-bar">
-      <span>${table.tierName} ${baccarat ? 'Baccarat' : 'Blackjack'} · Seat ${seatIdx + 1}</span>
+      <span class="bj3-table">${table.tierName} ${baccarat ? 'Baccarat · Seat ' + (middle + 1) : 'Blackjack'}</span>
       <span class="bj3-limits">${table.limitsText || ''}</span>
+      ${baccarat ? '' : `<div class="bj3-seats" role="group" aria-label="Select a betting seat">
+        Seat ${seats.map(i => `<button type="button" data-seat="${i}">${i + 1}</button>`).join('')}
+      </div>`}
       <span class="bj3-status" aria-live="polite">Preparing the table…</span>
       <button type="button" class="bj3-leave">Leave table</button>
     </div>
@@ -276,32 +292,71 @@ export function openCardLive({ table, walletClient, onClosed, game = 'blackjack'
   });
 
   const canEdit = () => ready && !roundInFlight && !panel.inert && !circles.inert && payouts.currentUser();
-  const canReplay = round => round?.pending && Object.keys(round.bets).every(key => Object.hasOwn(bets, key))
+  const canReplay = round => round && (round.pending || savedAllocation(round))
+    && Object.keys(round.bets).every(key => Object.hasOwn(spotNames, key))
     && validate(round.bets, cfg.betTypes, Infinity, cfg.maxTotalBet).ok;
-  const matchesBoard = amounts => Object.keys(bets).every(id => bets[id] === (amounts[id] ?? 0));
+  const sameAmounts = (a, b) => types.every(id => (a[id] ?? 0) === (b[id] ?? 0));
+  const matchesBoard = amounts => {
+    const v = checkBoard(Infinity);
+    return v.ok && sameAmounts(v.amounts, amounts);
+  };
 
-  // A lost response replays the wallet's original stake. Restore that
-  // selection on screen and on the cloth, with only Retry and Leave active.
-  function restoreBets(amounts) {
-    if (matchesBoard(amounts)) return;
-    stacks.clear();
+  function clearBoard() {
+    for (const i of seats) for (const id of types) board[i][id] = 0;
     history.length = 0;
-    for (const id of Object.keys(bets)) {
-      bets[id] = amounts[id] ?? 0;
-      placed[id] = C.layouts.chipBreakdown(bets[id]);
-      for (const chip of placed[id]) { history.push(id); stacks.add(id, chip); }
-    }
   }
 
+  // A wallet reload can confirm a previously pending debit. Resume only
+  // this tab's undealt round with exactly the same per-type amounts.
+  function savedAllocation(round) {
+    if (!allocationKey || !round.roundId) return null;
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(allocationKey));
+      if (saved?.roundId !== round.roundId || sessionStorage.getItem(handKey) === round.roundId
+        || !Object.keys(saved.board).every(i => Object.hasOwn(board, i))) return null;
+      const check = validateSeats(saved.board, cfg, Infinity);
+      if (check.ok && sameAmounts(check.amounts, round.bets)) return saved.board;
+    } catch { /* Storage unavailable or corrupt. */ }
+    return null;
+  }
+
+  function restoreBets(round) {
+    if (matchesBoard(round.bets)) return;
+    const allocation = savedAllocation(round) || { [middle]: round.bets };
+    stacks.clear();
+    clearBoard();
+    for (const i of seats) for (const key of types) {
+      board[i][key] = allocation[i]?.[key] ?? 0;
+      for (const chip of C.layouts.chipBreakdown(board[i][key])) {
+        history.push({ seat: i, id: key, chip });
+        stacks.add(stackId(i, key), chip);
+      }
+    }
+    seatIdx = history[0]?.seat ?? middle;
+  }
+
+  const seatButtons = wrap.querySelectorAll('[data-seat]');
   function refreshBoard() {
     panel.inert = !ready || roundInFlight;
     if (!ready || roundInFlight) return;
     const existing = openRound();
     const retry = payouts.currentUser() && canReplay(existing);
-    if (retry) restoreBets(existing.bets);
+    if (retry) restoreBets(existing);
     rackEl.inert = circles.inert = !!existing;
     undoBtn.disabled = clearBtn.disabled = !!existing || !history.length;
-    dealBtn.textContent = retry ? 'Retry' : 'Deal';
+    dealBtn.textContent = retry ? (existing.pending ? 'Retry' : 'Resume') : 'Deal';
+    guide.show(true);
+    guide.select(seatIdx);
+    seatButtons.forEach(el => {
+      const i = Number(el.dataset.seat);
+      const amount = Object.values(board[i]).reduce((a, b) => a + b, 0);
+      const label = 'Seat ' + (i + 1) + (amount ? ' · ' + amount.toLocaleString() + ' chips' : '');
+      el.title = label;
+      el.setAttribute('aria-label', label);
+      el.setAttribute('aria-pressed', String(i === seatIdx));
+      el.classList.toggle('has-stake', !!amount);
+      el.disabled = !!existing;
+    });
     if (!payouts.currentUser() || (existing && !retry)) {
       panel.inert = dealBtn.disabled = true;
       statusEl.textContent = payouts.pending() ? 'Waiting for payout confirmation…'
@@ -309,74 +364,83 @@ export function openCardLive({ table, walletClient, onClosed, game = 'blackjack'
       return;
     }
     wrap.querySelectorAll('.bj3-spot').forEach(el => {
-      const amt = bets[el.dataset.spot];
+      const amt = board[seatIdx][el.dataset.spot];
       el.querySelector('strong').textContent = amt.toLocaleString();
       el.classList.toggle('has-stake', !!amt);
     });
     if (retry) {
       dealBtn.disabled = false;
-      statusEl.textContent = 'Retry the original wager to confirm it.';
+      statusEl.textContent = existing.pending ? 'Retry the original wager to confirm it.' : 'Wager confirmed · Ready to deal';
       return;
     }
-    const v = validate(bets, cfg.betTypes, walletClient.getBalance() ?? 0, cfg.maxTotalBet);
+    const v = checkBoard(walletClient.getBalance() ?? 0);
     dealBtn.disabled = !v.ok;
-    statusEl.textContent = !history.length ? 'Tap the felt or choose a bet' :
-      v.ok ? 'Total ' + v.total.toLocaleString() : REASON_COPY[v.reason];
+    const prefix = v.seat != null ? 'Seat ' + (v.seat + 1) + ' · ' : '';
+    const hands = v.count > 1 ? v.count + ' hands · ' : '';
+    statusEl.textContent = !history.length ? (baccarat ? 'Tap the felt or choose a bet' : 'Bet on one or more seats') :
+      v.ok ? hands + 'Total ' + v.total.toLocaleString() : prefix + REASON_COPY[v.reason];
     statusEl.classList.toggle('bj3-err', !!history.length && !v.ok);
   }
 
-  function place(id) {
+  function place(id, seat = seatIdx) {
     if (!canEdit()) return;
     const limit = cfg.betTypes[id].max;
-    if (bets[id] + selectedDenom > limit) {
-      statusEl.textContent = spotNames[id] + ' maximum ' + limit.toLocaleString(); return;
+    const sum = seats.reduce((total, i) => total + board[i][id], 0);
+    if (sum + selectedDenom > limit) {
+      statusEl.textContent = spotNames[id] + ' maximum ' + limit.toLocaleString() + (baccarat ? '' : ' across all seats');
+      return;
     }
-    bets[id] += selectedDenom;
-    placed[id].push(selectedDenom);
-    history.push(id);
-    stacks.add(id, selectedDenom);
+    seatIdx = seat;
+    board[seat][id] += selectedDenom;
+    history.push({ seat, id, chip: selectedDenom });
+    stacks.add(stackId(seat, id), selectedDenom);
     refreshBoard();
   }
+  seatButtons.forEach(el => el.addEventListener('click', () => {
+    if (!canEdit()) return;
+    seatIdx = Number(el.dataset.seat);
+    refreshBoard();
+  }));
   wrap.querySelectorAll('.bj3-spot').forEach(el => {
     el.addEventListener('click', () => place(el.dataset.spot));
   });
   const unbind = bindFelt(C.app, rig, L.feltY, (x, z) => {
     if (!canEdit()) return null;
-    const id = baccarat ? baccaratHit(L, seatIdx, x, z) : blackjackHit(bj, seatIdx, x, z);
-    return id && { id, label: spotNames[id] + '  + ' + selectedDenom.toLocaleString() };
-  }, ({ id }) => place(id), wrap);
+    for (const seat of seats) {
+      const id = baccarat ? baccaratHit(L, seat, x, z) : blackjackHit(bj, seat, x, z);
+      const prefix = baccarat ? '' : 'Seat ' + (seat + 1) + ' · ';
+      if (id) return { id, seat, label: prefix + spotNames[id] + '  + ' + selectedDenom.toLocaleString() };
+    }
+    return null;
+  }, ({ id, seat }) => place(id, seat), wrap);
   undoBtn.addEventListener('click', () => {
-    if (!canEdit()) return;
-    const id = history.pop();
-    if (!id) return;
-    bets[id] -= placed[id].pop();
-    stacks.removeTop(id);
+    if (!canEdit() || !history.length) return;
+    const { seat, id, chip } = history.pop();
+    seatIdx = seat;
+    board[seat][id] -= chip;
+    stacks.removeTop(stackId(seat, id));
     refreshBoard();
   });
   clearBtn.addEventListener('click', () => {
     if (!canEdit()) return;
-    for (const id of Object.keys(bets)) { bets[id] = 0; placed[id].length = 0; }
-    history.length = 0;
     stacks.clear();
+    clearBoard();
     refreshBoard();
   });
-  const resetBetsAfterRound = () => {   // 3D stacks were consumed by settle()
-    for (const id of Object.keys(bets)) { bets[id] = 0; placed[id].length = 0; }
-    history.length = 0;
-    refreshBoard();
-  };
   refreshBoard();
 
   // ---- session lifecycle ----
   let closed = false;
-  let pendingHandResolve = null;   // resolves the in-flight playOneHand promise, if any
+  let pendingHandResolve = null;
+  let shoe, marker;
   const dealt = [];        // card meshes on the felt this round
-  const markers = [];      // split-hand highlight decals
+  let handGuide;
 
   function clearTableMeshes() {
-    [...dealt, ...markers].forEach(C.cards.disposeProp);
+    dealt.forEach(C.cards.disposeProp);
     dealt.length = 0;
-    markers.length = 0;
+    if (handGuide) C.cards.disposeProp(handGuide);
+    handGuide = null;
   }
 
   let payoutRetryTimer = null;
@@ -400,7 +464,7 @@ export function openCardLive({ table, walletClient, onClosed, game = 'blackjack'
     closed = true;
     clearTimeout(payoutRetryTimer);
     pendingHandResolve?.();
-    unsubBalance(); unbind(); removeSeatGuide();
+    unsubBalance(); unbind(); guide.dispose();
     rig.userData.setSeated?.(false);
     C.shoeMotion.cancel(rig);
     if (ready || !baccarat) rig.userData.dealerRig?.stop('arms');
@@ -436,7 +500,8 @@ export function openCardLive({ table, walletClient, onClosed, game = 'blackjack'
       stacks = createStacks();
       roundInFlight = false;
       wrap.classList.remove('bj3-away'); wrap.inert = false;
-      resetBetsAfterRound();
+      clearBoard();
+      refreshBoard();
     });
   });
 
@@ -444,8 +509,9 @@ export function openCardLive({ table, walletClient, onClosed, game = 'blackjack'
   const errCode = (err) => (err && (err.code || err.message)) || 'error';
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-  function makeFlatCard(card, plan) {
+  function makeFlatCard(card, plan, seat) {
     const mesh = C.cards.makeCard(card, 'red');
+    mesh.userData.seat = seat;
     mesh.rotation.set(-Math.PI / 2, 0, plan.spin);
     dealt.push(mesh);
     return mesh;
@@ -457,6 +523,7 @@ export function openCardLive({ table, walletClient, onClosed, game = 'blackjack'
     if (!el) {
       el = document.createElement('div');
       el.id = 'bjActions';
+      el.setAttribute('aria-live', 'polite');
       document.body.appendChild(el);
     }
     return el;
@@ -467,19 +534,32 @@ export function openCardLive({ table, walletClient, onClosed, game = 'blackjack'
     if (!payouts.currentUser() || (existing && (!canReplay(existing) || !matchesBoard(existing.bets)))) {
       refreshBoard(); return;
     }
-    const v = validate(bets, cfg.betTypes, existing ? Infinity : walletClient.getBalance() ?? 0, cfg.maxTotalBet);
+    const v = checkBoard(existing ? Infinity : walletClient.getBalance() ?? 0);
     if (!v.ok) { refreshBoard(); return; }
     // Freeze the stake and lock the board BEFORE the network round-trip —
     // spot/UNDO/CLEAR clicks during the await would make the played stake
     // differ from the debited one (free-chips race / lost-stake CLEAR).
     roundInFlight = true;
+    guide.show(false);
     wrap.classList.add('bj3-away');
     wrap.inert = true;
-    const roundBets = { ...bets };
+    const roundBets = { ...v.amounts };
     let betRes = null;
     try {
-      betRes = await walletClient.bet(table.gameId, Object.fromEntries(
-        Object.entries(roundBets).filter(([, amount]) => amount > 0)));
+      if (existing && !existing.pending) {
+        betRes = existing;
+      } else {
+        const request = walletClient.bet(table.gameId, Object.fromEntries(
+          Object.entries(roundBets).filter(([, amount]) => amount > 0)));
+        // The wallet writes its pending id synchronously before posting.
+        try {
+          const pending = openRound();
+          if (allocationKey && pending?.pending) {
+            sessionStorage.setItem(allocationKey, JSON.stringify({ roundId: pending.roundId, board }));
+          }
+        } catch { /* The live board still supports an in-session retry. */ }
+        betRes = await request;
+      }
     } catch (err) {
       if (closed) return;
       roundInFlight = false;
@@ -498,8 +578,8 @@ export function openCardLive({ table, walletClient, onClosed, game = 'blackjack'
     // A replayed retry may carry the round's ORIGINAL bets — the hand must
     // play the stake the server actually debited, not what's on the board.
     if (betRes?.bets) {
-      if (Object.keys(betRes.bets).some(key => !Object.hasOwn(bets, key))) throw new Error('unsupported-wager');
-      restoreBets(betRes.bets);
+      if (Object.keys(betRes.bets).some(key => !Object.hasOwn(spotNames, key))) throw new Error('unsupported-wager');
+      restoreBets(betRes);
       for (const key of Object.keys(roundBets)) roundBets[key] = betRes.bets[key] || 0;
     }
     if (baccarat) {
@@ -519,221 +599,233 @@ export function openCardLive({ table, walletClient, onClosed, game = 'blackjack'
       return;
     }
 
-    try { if (handKey) sessionStorage.setItem(handKey, roundId); } catch { /* private mode */ }
-    if (rig.userData.shoe?.userData.remaining < 40) {
-      await C.tableMotion.shuffle(C.app, rig, L, {
-        alive: () => !closed, sound: true, status: text => { actionBar().textContent = text; },
-      });
-      if (closed) return;
-    }
-    const shoe = makeShoe(L.decks);
-    // hands: [{cards, stake, isSplit, doubled, meshes}]
-    const hands = [{ cards: [], stake: roundBets.main, isSplit: false, doubled: false, meshes: [] }];
+    try {
+      if (allocationKey) sessionStorage.removeItem(allocationKey);
+      if (handKey) sessionStorage.setItem(handKey, roundId);
+    } catch { /* private mode */ }
+    const occupied = seats.filter(i => board[i].main).sort((a, b) => b - a);
+    const hands = occupied.map(seat => ({
+      seat, stake: board[seat].main, cards: [], meshes: [], isSplit: false, part: 0,
+    }));
     const dealerCards = [];
-    const dealerMeshes = [];
-
-    const dealPlayer = async (hand, handIdx, handCount, { sideways = false } = {}) => {
-      const card = shoe.pop();
-      hand.cards.push(card);
-      const plan = planPlayerCard(seat, { hand: handIdx, hands: handCount, card: hand.cards.length - 1, sideways });
-      const mesh = makeFlatCard(card, plan);
-      hand.meshes.push(mesh);
-      await dealTo(mesh, plan);
-      return card;
-    };
     const dealDealer = async () => {
       const card = shoe.pop();
+      const plan = planDealerCard(bj, dealerCards.length);
       dealerCards.push(card);
-      const plan = planDealerCard({ dealerSlots: bj.dealerSlots, fanDx: bj.fanDx }, dealerCards.length - 1);
-      const mesh = makeFlatCard(card, plan);
-      dealerMeshes.push(mesh);
-      await dealTo(mesh, plan);
-      return card;
+      await dealTo(makeFlatCard(card, plan, null), plan);
     };
-
-    // One card per occupied seat on each pass; this session owns one seat.
-    // Preserve the configured European no-hole-card rules and payout math.
-    for (const step of planInitialDeal([seatIdx])) {
+    for (const step of planInitialDeal(occupied)) {
       if (step.seat === null) await dealDealer();
-      else await dealPlayer(hands[0], 0, 1);
+      else await dealPlayer(hands.find(h => h.seat === step.seat));
       if (closed) return;
     }
 
-    // Side bets resolve off the initial deal, paid/taken immediately.
+    // Side bets use the two original cards, even on a later split.
+    await restDealer();
     let sideRet = 0;
-    await bj.dealerRig?.play(C.app, 'baccaratRest', { ms: 340 });
-    if (closed) return;
-    if (roundBets.perfectPair) {
-      const r = perfectPairReturn(roundBets.perfectPair, hands[0].cards);
-      sideRet += r;
-      await stacks.settle('perfectPair',
-        r === 0 ? 'lose' : 'win', Math.max(0, r - roundBets.perfectPair));
+    for (const { seat, cards } of hands) {
+      const bets = board[seat];
+      for (const id of ['perfectPair', 'twentyOnePlus3']) {
+        if (closed) return;
+        if (!bets[id]) continue;
+        const paid = id === 'perfectPair' ? perfectPairReturn(bets[id], cards)
+          : twentyOnePlus3Return(bets[id], cards[0], cards[1], dealerCards[0]);
+        sideRet += paid;
+        // A side-bet animation runs before decisions. A missing visual
+        // must never interrupt a debited hand or change its return.
+        try {
+          await stacks.settle(stackId(seat, id), paid ? 'win' : 'lose', Math.max(0, paid - bets[id]));
+        } catch (error) {
+          console.error('[card-table] visual side bet', error);
+        }
+      }
     }
-    if (roundBets.twentyOnePlus3) {
-      const r = twentyOnePlus3Return(roundBets.twentyOnePlus3, hands[0].cards[0], hands[0].cards[1], dealerCards[0]);
-      sideRet += r;
-      await stacks.settle('twentyOnePlus3',
-        r === 0 ? 'lose' : 'win', Math.max(0, r - roundBets.twentyOnePlus3));
-    }
-    if (closed) return;
 
-    if (isBlackjack(hands[0].cards)) {
-      await runDealerAndSettle(hands, dealerCards, dealDealer, roundBets, sideRet);
-      return;
+    for (let i = 0; i < hands.length && !closed; i++) {
+      const hand = hands[i];
+      // The second split hand draws only when it becomes active.
+      if (hand.cards.length === 1) await dealPlayer(hand);
+      if (closed) return;
+      await playHand(hands, i, dealerCards);
+      if (closed) return;
+      if (handGuide) handGuide.visible = false;
+      document.getElementById('bjActions')?.remove();
     }
-    await playHands(hands, dealPlayer, roundBets, sideRet, dealerCards, dealDealer);
-  }
-
-  async function playHands(hands, dealPlayer, roundBets, sideRet, dealerCards, dealDealer) {
-    for (let hi = 0; hi < hands.length; hi++) {
-      // Complete the first split hand before dealing the next hand's second
-      // card, so a player cannot act with advance knowledge of that draw.
-      if (hands[hi].cards.length === 1) {
-        await dealPlayer(hands[hi], hi, hands.length);
+    if (closed) return;
+    const anyLive = hands.some(h => handValue(h.cards).total <= 21);
+    if (anyLive) {
+      await C.app.glideTo(poses.dealer.pos, poses.dealer.look, 640, { eyeY: 1.77 });
+      if (closed) return;
+      bj.dealerRig?.lookAt(C.app, toWorld([0, 0.95, 0.16]));
+      // Left-to-right order on the felt, including the A/B split lanes.
+      const scores = actionBar();
+      scores.classList.add('bj3-scores');
+      const display = [...hands].sort((a, b) => a.seat - b.seat || a.part - b.part);
+      scores.innerHTML = `<span><small>Dealer</small><strong>${handValue(dealerCards).total}</strong></span>`
+        + display.map(h => `<span><small>${handLabel(h)}</small>${handValue(h.cards).total}</span>`).join('');
+      while (handValue(dealerCards).total < 17) {
+        await dealDealer();
+        if (closed) return;
+        scores.querySelector('strong').textContent = handValue(dealerCards).total;
+        await wait(260);
         if (closed) return;
       }
-      await playOneHand(hands, hi, dealPlayer, roundBets, dealerCards);
-      if (closed) return;
     }
-    document.getElementById('bjActions')?.remove();
-    const anyLive = hands.some((h) => handValue(h.cards).total <= 21);
-    if (anyLive) await runDealerAndSettle(hands, dealerCards, dealDealer, roundBets, sideRet);
-    else await settleRound(hands, dealerCards, roundBets, sideRet);
+    const rets = hands.map(h => settleMain(h, dealerCards));
+    const returns = hands.map((h, index) => ({ stake: h.stake, paid: rets[index], id: handStack(h) }));
+    // Show all the played seats again during the chip collection.
+    atSeat(620);
+    await finishRound(settleTitle(hands, rets, dealerCards), returns, sideRet,
+      roundBets.perfectPair + roundBets.twentyOnePlus3);
   }
 
-  function playOneHand(hands, hi, dealPlayer, roundBets, dealerCards) {
-    return new Promise((resolve, reject) => {
-      const hand = hands[hi];
+  const restDealer = () => bj.dealerRig?.play(C.app, 'baccaratRest', { ms: 340 });
+  const handStack = h => stackId(h.seat, h.part ? 'main2' : 'main');
+  const handLabel = h => 'Seat ' + (h.seat + 1) + (h.isSplit ? (h.part ? 'B' : 'A') : '');
+  const cardPlan = (hand, card, sideways = false) => planPlayerCard(
+    { ...bj.seat, angle: bj.seatAngle(hand.seat), feltY: bj.feltY },
+    { hand: hand.part, hands: hand.isSplit ? 2 : 1, card, count: hand.cards.length, sideways },
+  );
+
+  async function dealPlayer(hand, sideways = false) {
+    const card = shoe.pop();
+    hand.cards.push(card);
+    const plan = cardPlan(hand, hand.cards.length - 1, sideways);
+    const depth = hand.isSplit ? bj.seat.splitFanDepth : bj.seat.fanDepth;
+    if ((hand.cards.length - 1) * bj.seat.stackDr > depth) {
+      hand.meshes.forEach((mesh, index) => {
+        const [x, y, z] = toWorld(cardPlan(hand, index).pos);
+        if (C.app.REDUCED) mesh.position.set(x, y, z);
+        else C.tween.to(mesh.position, { x, y, z }, 260);
+      });
+    }
+    const mesh = makeFlatCard(card, plan, hand.seat);
+    hand.meshes.push(mesh);
+    await dealTo(mesh, plan);
+  }
+
+  // Frame the fan on its own bearing, including the lateral split offset.
+  // The card box follows the active hand without covering any indices.
+  function focusHand(hand, moveCamera) {
+    const { pos: [x, , z], spin } = cardPlan(hand, (hand.cards.length - 1) / 2);
+    const along = distance => [x + Math.sin(spin) * distance, 0, z + Math.cos(spin) * distance];
+    const look = along(-0.04);
+    look[1] = bj.feltY - 0.06;
+    if (!handGuide) {
+      handGuide = C.cards.makeCardBoxDecal();
+      rig.add(handGuide);
+    }
+    handGuide.visible = true;
+    handGuide.position.set(x, bj.feltY + 0.0015, z);
+    handGuide.rotation.z = spin;
+    const [x0, , z0] = cardPlan(hand, 0).pos;
+    handGuide.scale.y = 1 + 2 * Math.hypot(x0 - x, z0 - z) / (C.layouts.CARD_H + 0.024);
+    if (!moveCamera) return;
+    bj.dealerRig?.lookAt(C.app, toWorld([x, bj.feltY, z]));
+    return C.app.glideTo(toWorld(along(0.61)), toWorld(look), 510, { eyeY: bj.feltY + 0.72 });
+  }
+
+  // Resolve and remove the entire row on the first click. Old buttons
+  // cannot submit a second action while a card or top-up is in flight.
+  function chooseAction(hand, dealerCards) {
+    return new Promise(resolve => {
       const el = actionBar();
-      let acting = false;
-      // Retire controls synchronously. A second split hand can take over
-      // a second to arrive and must never revive the preceding hand.
-      const finish = error => {
+      const finish = choice => {
         if (pendingHandResolve !== finish) return;
         pendingHandResolve = null;
-        acting = true;
         el.remove();
-        if (error) reject(error);
-        else resolve();
+        resolve(choice);
       };
       pendingHandResolve = finish;
-      const render = () => {
-        if (closed || pendingHandResolve !== finish) return;
-        acting = false;
-        const hv = handValue(hand.cards);
-        bj.dealerRig?.lookAt(C.app, toWorld(bj.spotLocal(seatIdx, hi === 0 ? 'main' : 'main2')));
-        const label = hands.length > 1 ? `HAND ${hi + 1}/${hands.length}` : 'YOU';
-        const dv = handValue(dealerCards).total;
-        el.innerHTML = `<span class="bj3-total">${label}: ${hv.total}${hv.soft ? ' (soft)' : ''} · DEALER: ${dv}</span>`;
-        const mk = (txt, cls, fn, disabled = false) => {
-          const b = document.createElement('button');
-          b.type = 'button'; b.className = cls; b.textContent = txt; b.disabled = disabled;
-          b.addEventListener('click', async () => {
-            if (acting || closed || pendingHandResolve !== finish || !b.isConnected) return;
-            acting = true;
-            try { await fn(); } catch (err) { finish(err); }
-          });
-          el.appendChild(b);
-          return b;
-        };
-        mk('HIT', 'bj3-gold', onHit);
-        mk('STAND', 'bj3-dim', finish);
-        const bal = walletClient.getBalance() ?? 0;
-        if (hand.cards.length === 2 && !hand.isSplit && !hand.doubled)
-          mk('DOUBLE', 'bj3-dim', onDouble, bal < roundBets.main);
-        if (hand.cards.length === 2 && !hand.isSplit && hands.length === 1 && canSplit(hand.cards))
-          mk('SPLIT', 'bj3-dim', onSplit, bal < roundBets.main);
-      };
-
-      const onHit = async () => {
-        await dealPlayer(hand, hi, hands.length);
-        if (closed) return finish();
-        if (handValue(hand.cards).total > 21) return finish();
-        render();
-      };
-
-      const onDouble = async () => {
-        if (!payouts.owns(roundId)) throw new Error('round-changed');
-        try {
-          await walletClient.topUp(table.gameId, { main: roundBets.main });
-        } catch (err) {
-          if (closed) return;
-          C.app.banner('Double unavailable', REASON_COPY[errCode(err)] || 'Try hit or stand.', 2000);
-          render();
-          return;
-        }
-        if (closed) return finish();
-        hand.doubled = true;
-        hand.stake += roundBets.main;
-        // double is only offered on the unsplit hand, so the spot is 'main';
-        // board bet totals intentionally stay as-placed (wallet + 3D change)
-        placed.main.forEach((v) => stacks.add('main', v));
-        await dealPlayer(hand, hi, hands.length, { sideways: true });
-        finish();                                               // double = exactly one card
-      };
-
-      const onSplit = async () => {
-        if (!payouts.owns(roundId)) throw new Error('round-changed');
-        try {
-          await walletClient.topUp(table.gameId, { main: roundBets.main });
-        } catch (err) {
-          if (closed) return;
-          C.app.banner('Split unavailable', REASON_COPY[errCode(err)] || 'Try hit or stand.', 2000);
-          render();
-          return;
-        }
-        if (closed) return finish();
-        // second hand takes the second card; re-home both card meshes
-        const moved = hand.cards.pop();
-        const movedMesh = hand.meshes.pop();
-        hands.push({ cards: [moved], stake: roundBets.main, isSplit: true, doubled: false, meshes: [movedMesh] });
-        hand.isSplit = true;
-        const p0 = planPlayerCard(seat, { hand: 0, hands: 2, card: 0 });
-        const p1 = planPlayerCard(seat, { hand: 1, hands: 2, card: 0 });
-        C.tween.to(hand.meshes[0].position, { x: toWorld(p0.pos)[0], z: toWorld(p0.pos)[2] }, 320, 'outCubic');
-        C.tween.to(movedMesh.position, { x: toWorld(p1.pos)[0], z: toWorld(p1.pos)[2] }, 320, 'outCubic');
-        placed.main.forEach((v) => stacks.add('main2', v));     // second hand's equal bet
-        await wait(380);
-        if (closed) return finish();
-        // Deal and play this hand first; playHands supplies the next hand's
-        // second card only after this hand stands or busts.
-        await dealPlayer(hand, 0, 2);
-        if (closed) return finish();
-        render();
-      };
-
-      render();
+      const { total, soft } = handValue(hand.cards);
+      const stand = total > 17;
+      el.innerHTML = `<span class="bj3-total">${handLabel(hand)} · <strong>${total}${soft ? ' soft' : ''}</strong>
+        <small>Dealer ${handValue(dealerCards).total} · Bet ${hand.stake.toLocaleString()}</small></span>`;
+      function button(name, primary, disabled = false) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.className = primary ? 'bj3-gold' : 'bj3-dim';
+        b.textContent = name;
+        b.disabled = disabled;
+        b.addEventListener('click', () => finish(name));
+        el.appendChild(b);
+        return b;
+      }
+      button('HIT', !stand);
+      const stay = button('STAND', stand);
+      if (stand) {
+        const hint = document.createElement('small');
+        hint.textContent = 'Suggested';
+        stay.appendChild(hint);
+      }
+      if (!hand.isSplit && hand.cards.length === 2) {
+        const short = (walletClient.getBalance() ?? 0) < hand.stake;
+        button('DOUBLE', false, short);
+        if (canSplit(hand.cards)) button('SPLIT', false, short);
+      }
     });
   }
 
-  async function runDealerAndSettle(hands, dealerCards, dealDealer, roundBets, sideRet) {
-    await C.app.glideTo(poses.dealer.pos, poses.dealer.look, 700);
-    if (closed) return;
-    bj.dealerRig?.lookAt(C.app, toWorld([0, 0.95, 0.16]));
-    // live points readout while the dealer draws (no buttons)
-    const yourTotals = hands.map(h => handValue(h.cards).total).join(' / ');
-    const showTotals = () => {
-      actionBar().innerHTML = `<span class="bj3-total">YOU: ${yourTotals} · DEALER: ${handValue(dealerCards).total}</span>`;
-    };
-    showTotals();
-    // European: dealer completes the hand now (draws to 17, stands on all 17s)
-    while (handValue(dealerCards).total < 17) {
-      // eslint-disable-next-line no-await-in-loop
-      await dealDealer();
+  async function playHand(hands, index, dealerCards) {
+    const hand = hands[index];
+    let focused = false;
+    while (!closed) {
+      const total = handValue(hand.cards).total;
+      if (total >= 21) {
+        const result = total > 21 ? 'Bust' : !hand.isSplit && isBlackjack(hand.cards) ? 'Blackjack' : '21 · Auto stand';
+        actionBar().textContent = handLabel(hand) + ' · ' + result;
+        await wait(560);
+        return;
+      }
+      await focusHand(hand, !focused);
       if (closed) return;
-      showTotals();
-      // eslint-disable-next-line no-await-in-loop
-      await wait(260);
-      if (closed) return;   // sign-out during the pause — don't deal onto a cleared felt
-    }
-    await settleRound(hands, dealerCards, roundBets, sideRet);
-  }
+      focused = true;
+      const choice = await chooseAction(hand, dealerCards);
+      if (closed || choice === 'STAND') return;
+      if (choice === 'HIT') {
+        await dealPlayer(hand);
+        if (closed) return;
+        await restDealer();
+        continue;
+      }
 
-  async function settleRound(hands, dealerCards, roundBets, sideRet) {
-    const rets = hands.map((h) => settleMain(h, dealerCards));
-    const returns = hands.map(({ stake }, index) => ({ stake, paid: rets[index], id: index ? 'main2' : 'main' }));
-    return finishRound(settleTitle(hands, rets, dealerCards), returns, sideRet,
-      roundBets.perfectPair + roundBets.twentyOnePlus3);
+      if (!payouts.owns(roundId)) throw new Error('round-changed');
+      try {
+        await walletClient.topUp(table.gameId, { main: hand.stake });
+      } catch (err) {
+        if (closed) return;
+        C.app.banner(choice === 'DOUBLE' ? 'Double unavailable' : 'Split unavailable',
+          REASON_COPY[errCode(err)] || 'Try hit or stand.', 2000);
+        continue;
+      }
+      if (closed) return;
+      if (!payouts.owns(roundId)) throw new Error('round-changed');
+      const topUp = stackId(hand.seat, choice === 'DOUBLE' ? 'main' : 'main2');
+      for (const chip of C.layouts.chipBreakdown(hand.stake)) stacks.add(topUp, chip);
+      if (choice === 'DOUBLE') {
+        hand.stake *= 2;
+        await dealPlayer(hand, true);
+        return;
+      }
+
+      // Insert the second hand immediately after this one, ahead of other
+      // seats. A split never changes another seat's stakes or eligibility.
+      hand.isSplit = true;
+      const second = {
+        seat: hand.seat, stake: hand.stake, isSplit: true, part: 1,
+        cards: [hand.cards.pop()], meshes: [hand.meshes.pop()],
+      };
+      hands.splice(index + 1, 0, second);
+      handGuide.visible = false;
+      await C.tableMotion.split(C.app, rig, [hand, second].map(h => ({
+        mesh: h.meshes[0], pos: cardPlan(h, 0).pos,
+      })), () => !closed);
+      if (closed) return;
+      await dealPlayer(hand);
+      if (closed) return;
+      await restDealer();
+      focused = false;
+    }
   }
 
   async function finishRound(title, returns, sideRet, sideStake = 0) {
@@ -772,10 +864,15 @@ export function openCardLive({ table, walletClient, onClosed, game = 'blackjack'
       if (!closed) { stacks.disposeAll(); stacks = createStacks(); }
     });
     document.getElementById('bjActions')?.remove();
-    const sub = payoutFailed
-      ? 'Payout retry pending — it will be re-sent automatically.'
-      : gross > 0 ? `Returned ${gross.toLocaleString()} chips` : 'No return';
     const stake = returns.reduce((total, item) => total + item.stake, sideStake);
+    const summary = !baccarat && (returns.length > 1 || sideStake > 0);
+    if (summary) {
+      const net = Math.abs(gross - stake).toLocaleString();
+      title = gross === stake ? 'Break even' : (gross > stake ? 'Won ' : 'Lost ') + net + ' chips';
+    }
+    const sub = payoutFailed ? 'Payout retry pending — it will be re-sent automatically.'
+      : summary ? `Staked ${stake.toLocaleString()} · Returned ${gross.toLocaleString()}`
+      : gross > 0 ? `Returned ${gross.toLocaleString()} chips` : 'No return';
     C.sound?.play(gross > stake ? 'win' : gross === stake ? 'push' : 'lose');
     await C.app.banner(title, sub, 2600);
     await settlement;
@@ -787,11 +884,15 @@ export function openCardLive({ table, walletClient, onClosed, game = 'blackjack'
     await C.tableMotion.collect(C.app, rig, dealt, L, () => !closed);
     if (closed) return;
     clearTableMeshes();
-    await C.app.glideTo(poses.seated.pos, poses.seated.look, 730, { eyeY });
+    if (baccarat) await atSeat(730);
     if (closed) return;
     roundInFlight = false;
-    resetBetsAfterRound();
+    clearBoard();
     wrap.classList.remove('bj3-away'); wrap.inert = false;
+    if (!baccarat && shoe.length <= marker) {
+      statusEl.textContent = 'Cut card reached · New shoe';
+      await prepare();
+    } else refreshBoard();
   }
 
   C.app.tableBusy = () => !ready || roundInFlight;
@@ -808,26 +909,38 @@ export function openCardLive({ table, walletClient, onClosed, game = 'blackjack'
   const distance = Math.max(1.19, 1.79 / (2 * aspect * Math.tan(C.app.camera.fov * Math.PI / 360)));
   const closeUp = !C.app.REDUCED && distance < 2.28;
   const atSeat = ms => C.app.glideTo(poses.seated.pos, poses.seated.look, ms, { eyeY });
-  const arrival = closeUp
-    ? C.app.glideTo(toWorld([0.075, 0, focus + 0.76 * distance]), toWorld([0, 0.76, focus]), 1050,
-      { eyeY: 0.93 + 0.65 * distance })
-    : atSeat(1050);
-  const prepare = async () => {
-    await Promise.all([arrival, bac?.claim?.()]);
-    if (closed) return;
-    statusEl.textContent = 'Shuffling…';
-    await C.tableMotion.shuffle(C.app, rig, L, {
-      sound: true, alive: () => !closed, status: text => { statusEl.textContent = text; },
-    });
-  };
-  prepare().catch(error => console.error('[card-table] shuffle', error)).finally(async () => {
+  async function prepare() {
+    ready = false;
+    wrap.classList.add('bj3-preparing');
+    guide.show(false);
+    const arrival = closeUp
+      ? C.app.glideTo(toWorld([0.075, 0, focus + 0.76 * distance]), toWorld([0, 0.76, focus]), 1050,
+        { eyeY: 0.93 + 0.65 * distance })
+      : atSeat(1050);
+    try {
+      await Promise.all([arrival, bac?.claim?.()]);
+      if (closed) return;
+      if (!baccarat) {
+        shoe = makeShoe(L.decks);
+        marker = cutRemaining(shoe.length);
+      }
+      statusEl.textContent = 'Shuffling…';
+      await C.tableMotion.shuffle(C.app, rig, L, {
+        cutRemaining: marker, sound: true, alive: () => !closed, status: text => { statusEl.textContent = text; },
+      });
+    } catch (error) {
+      console.error('[card-table] shuffle', error);
+      statusEl.textContent = 'Could not prepare the shoe. Leave and rejoin the table.';
+      return;
+    }
     if (closed) return;
     if (closeUp) {
       statusEl.textContent = 'Taking your seat…';
       await atSeat(850);
     }
     if (!closed) { wrap.classList.remove('bj3-preparing'); ready = true; refreshBoard(); }
-  });
+  }
+  prepare();
 
   const existing = openRound();
   if (existing && !existing.pending) {

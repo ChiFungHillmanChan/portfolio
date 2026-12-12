@@ -19,6 +19,16 @@ export function makeShoe(decks = 6, rand = defaultRand) {
   return cards;
 }
 
+// Count real cards behind the separator. Leave at least 40% in reserve:
+// even twelve split hands and a dealer cannot exhaust the six-deck shoe.
+// With only 24 of each rank, the cheapest 125 cards already total 390,
+// more than 12 hands drawing on 20 and the dealer drawing on 16 can use.
+export function cutRemaining(capacity, rand = defaultRand) {
+  const first = Math.ceil(capacity * 0.2);
+  const last = Math.floor(capacity * 0.6);
+  return capacity - first - rand(last - first + 1);
+}
+
 export function handValue(cards) {
   let total = 0, aces = 0;
   for (const c of cards) {
@@ -89,7 +99,7 @@ export function validateBets(bets, betTypes, balance, maxTotalBet = Infinity) {
   const main = bets.main || 0;
   const pp = bets.perfectPair || 0;
   const tpt = bets.twentyOnePlus3 || 0;
-  const inR = (a, t) => a >= t.min && a <= t.max;
+  const inR = (a, t) => Number.isSafeInteger(a) && a >= t.min && a <= t.max;
   if (!inR(main, betTypes.main)) return { ok: false, reason: 'main-range' };
   if (pp !== 0 && !inR(pp, betTypes.perfectPair)) return { ok: false, reason: 'side-range' };
   if (tpt !== 0 && !inR(tpt, betTypes.twentyOnePlus3)) return { ok: false, reason: 'side-range' };
@@ -97,6 +107,22 @@ export function validateBets(bets, betTypes, balance, maxTotalBet = Infinity) {
   if (total > maxTotalBet) return { ok: false, reason: 'table-max' };
   if (total > balance) return { ok: false, reason: 'balance' };
   return { ok: true, total };
+}
+
+// The wallet accepts one amount per bet type. Each occupied position must
+// also be independently playable (a side bet needs a main at that seat).
+export function validateSeats(board, cfg, balance) {
+  const amounts = { main: 0, perfectPair: 0, twentyOnePlus3: 0 };
+  let count = 0;
+  for (const [seat, bets] of Object.entries(board)) {
+    if (!Object.values(bets).some(Boolean)) continue;
+    const check = validateBets(bets, cfg.betTypes, Infinity);
+    if (!check.ok) return { ...check, seat: Number(seat) };
+    for (const key of Object.keys(amounts)) amounts[key] += bets[key] || 0;
+    count++;
+  }
+  const check = validateBets(amounts, cfg.betTypes, balance, cfg.maxTotalBet);
+  return { ...check, amounts, count };
 }
 
 // Chip rack denominations for the tier (chip meshes exist for all of these).

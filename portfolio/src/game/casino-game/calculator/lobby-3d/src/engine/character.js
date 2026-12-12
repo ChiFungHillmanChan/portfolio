@@ -525,7 +525,7 @@
         const pose = bone.quaternion.clone();
         if (digit === 4 && joint === 0) {
           // Oppose the thumb to the working finger for each grip.
-          const opposition = { ball: 0.50, chip: 0.34, marker: 0.43, rake: 0.23, service: 0.32, card: 0.47, open: 0.39,
+          const opposition = { ball: 0.50, chip: 0.34, chipEdge: 0.34, marker: 0.43, rake: 0.23, service: 0.32, card: 0.47, open: 0.39,
             pinch: 0.47, press: 0.38 };
           pose.multiply(_q1.setFromAxisAngle(oppose, opposition[name] || 0.08));
         }
@@ -542,6 +542,7 @@
         for (const { bone, poses, current } of fingers[side]) {
           const weight = grip === 'relaxed' ? 1 : hand?.pressure ?? (grip === 'marker' ? 1 : walkWeight);
           _q1.copy(poses.open).slerp(poses[grip] || poses.open, weight);
+          if (hand?.chain.rackPose) _q1.slerp(poses.chipEdge, hand.chain.rackPose.weight * weight);
           const deal = hand?.chain.deal;
           if (deal) _q1.copy(poses.open).slerp(poses.press, deal.press).slerp(poses.pinch, deal.pinch);
           const snap = grip === 'ball' && activePath?.wheelPose?.snap;
@@ -628,9 +629,10 @@
       } else if (ch.wheelPitch) {
         fingers.multiplyScalar(Math.cos(ch.wheelPitch));
         fingers.y = -Math.sin(ch.wheelPitch);
-      } else if (ch.deal) {
-        const { pitch, weight } = ch.deal;
-        const ahead = _v2.set(0, -Math.sin(pitch), Math.cos(pitch)).applyQuaternion(group.getWorldQuaternion(_q1));
+      } else if (ch.deal || ch.rackPose) {
+        const { pitch, weight, yaw = 0 } = ch.deal || ch.rackPose;
+        const ahead = _v2.set(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch))
+          .applyQuaternion(group.getWorldQuaternion(_q1));
         fingers.lerp(ahead, weight).normalize();
       } else if (ch.twinned) {
         // As the hands meet at the middle of a packet, straighten both
@@ -926,6 +928,10 @@
           local.add(_v1.copy(prev?.pos || h.start).lerp(wp.pos, (at - start) / (wp.at - start)));
         }
         group.worldToLocal(local.divideScalar(hands.length));
+        if (path.feltLean) {
+          keys.push({ at, ...path.feltLean(local, hands[0].side) });
+          continue;
+        }
         // A marker has to reach the exact cell. Hinge at the waist and
         // rotate the left shoulder forward as the target gets farther.
         if (path.markerReach) {
@@ -1031,7 +1037,7 @@
         }
         const span = Math.max(1e-4, cur.at - prevAt);
         const st = Math.min(1, (t - prevAt) / span);
-        const e = ap.path.deal || ap.path.markerReach ? C.ik.smooth(st) : cur.ease(st);
+        const e = ap.path.deal || ap.path.markerReach || ap.path.feltLean ? C.ik.smooth(st) : cur.ease(st);
         const pos = _v1.copy(prevPos).lerp(cur.pos, e);
         if (cur.radius) C.handPaths.wheelArc(pos, prevPos, cur.pos, e, cur.radius);
         pos.y += cur.arc * 4 * st * (1 - st);
@@ -1050,6 +1056,16 @@
       }
       appliedPathLean = leanAt(ap.leanKeys, t);
       applyLean(appliedPathLean);
+      if (ap.path.feltLean) {
+        const hand = ap.hands[0];
+        const shoulder = bones['shoulder' + hand.side];
+        const reach = Math.hypot(appliedPathLean.fwd, appliedPathLean.side);
+        const shift = 0.065 * C.ik.smooth((reach - 0.47) / 0.48);
+        _v1.set(appliedPathLean.side, 0, appliedPathLean.fwd).multiplyScalar(shift)
+          .applyQuaternion(group.getWorldQuaternion(_q1))
+          .applyQuaternion(shoulder.parent.getWorldQuaternion(_q2).invert());
+        shoulder.position.add(_v1);
+      }
       if (ap.path.markerReach) {
         // Protract the reaching shoulder for the far row. Keep this
         // horizontal even as the chest bends down over the layout.
@@ -1059,7 +1075,16 @@
           .applyQuaternion(shoulder.parent.getWorldQuaternion(_q2).invert());
         shoulder.position.add(_v1);
       }
-      if (ap.freeArm) applyPalmIK(ap.freeArm.side, freeTarget, 1);
+      if (ap.freeArm) {
+        if (ap.path.feltLean) {
+          // Rest the free hand beside the tray as the torso moves over
+          // the felt. A fixed idle wrist would fold under the chest.
+          const brace = C.ik.smooth((appliedPathLean.fwd - 0.46) / 0.38);
+          const across = ap.freeArm.side === 'L' ? 0.36 : -0.36;
+          freeTarget.lerp(group.localToWorld(_v1.set(across, 0.97, 0.46)), brace);
+        }
+        applyPalmIK(ap.freeArm.side, freeTarget, 1);
+      }
       // pass 2: IK solve + events against the leaned torso
       const proximity = ap.hands.length === 2 && ap.path.grip === 'card'
         ? C.ik.smooth((0.29 - ap.hands[0]._pathPos.distanceTo(ap.hands[1]._pathPos)) / 0.15) : 0;
@@ -1067,9 +1092,11 @@
         // Raise the wrist as the fingertips curl around a small object.
         // Keep the object contact itself on the authored trajectory.
         const offset = h.chain.pinch[h.grip];
+        if (ap.path.rackPose) h.chain.rackPose = ap.path.rackPose(h.side, t);
         if (ap.wheelPose && h.side === 'L') h.chain.wheelPitch = 0.47 * ap.wheelPose.drive;
-        if (ap.path.deal) {
-          const deal = h.chain.deal = C.handPaths.cardPose(h.side, t);
+        if (ap.path.deal || ap.path.discard) {
+          const pose = ap.path.discard ? C.handPaths.discardPose : C.handPaths.cardPose;
+          const deal = h.chain.deal = pose(h.side, t);
           h.chain.gripOffset.copy(h.chain.pinch.press).multiplyScalar(deal.press)
             .lerp(h.chain.pinch.pinch, deal.pinch);
           // The fingertip sweeps an arc as the two distal joints close.
@@ -1155,6 +1182,7 @@
         chain.gripOffset.set(0, 0, 0);
         chain.twinned = 0;
         chain.deal = null;
+        chain.rackPose = null;
         chain.wheelPitch = 0;
       }
       applyNeutralArms();
