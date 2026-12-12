@@ -490,7 +490,7 @@
       const direction = nextDirection;
       const action = direction === 1 ? 'rouletteLaunch' : 'rouletteLaunchReverse';
       const path = C.handPaths?.PATHS[action];
-      const launchAngle = -Math.PI / 2 + direction * 0.35;
+      const launchAngle = -Math.PI / 2 + direction * (C.handPaths?.launchAngle ?? 0.35);
       const launch = at(W.trackRadius, launchAngle, W.trackFloor + W.ballRadius);
       const withHands = dealerRig && path && !C.app.REDUCED;
       const ms = withHands ? path.dur : 620;
@@ -549,7 +549,7 @@
       if (withHands) {
         const ref = v => mount.localToWorld(v.clone()).toArray();
         // Match the left palm's arc to the solved drive distance.
-        const band = angle => ref(at(0.501, angle, W.numberFloor + 0.014));
+        const band = angle => ref(at(C.handPaths.bandRadius, angle, W.numberFloor + 0.008));
         const start = -1.04 + direction * 0.21;
         await dealerRig.play(C.app, action, {
           ms, refs: { shoe: ref(pickup), rim: ref(launch), target: band(start),
@@ -1007,12 +1007,12 @@
       const actor = dealer?.children[0] || dealer;
       return actor ? g.worldToLocal(actor.getWorldPosition(new THREE.Vector3())) : new THREE.Vector3(...DEALER_HOME);
     };
-    const walkDealer = async (destination, ms, carry) => {
+    const walkDealer = async (destination, ms, carry, grip) => {
       if (!dealerRig?.walkTo || C.app.REDUCED) return false;
       const foot = dealerFoot();
       const distance = Math.hypot(destination[0] - foot.x, destination[2] - foot.z);
       if (distance < 0.025) return true;
-      await dealerRig.walkTo(C.app, toW(destination), { ms: ms || Math.max(340, distance / 1.22 * 1000), carry });
+      await dealerRig.walkTo(C.app, toW(destination), { ms: ms || Math.max(340, distance / 1.22 * 1000), carry, grip });
       return true;
     };
 
@@ -1202,7 +1202,9 @@
     // the brass joint, so it always passes through the dealer's hand.
     const rake = new THREE.Group();
     rake.name = 'roulette-rake';
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.009, 1.45, 10), A.woodMaterial('#51331e'));
+    // A fixed long handle also reaches the outside bets on a diagonal.
+    const shaftLength = 1.76;
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.009, shaftLength, 10), A.woodMaterial('#51331e'));
     shaft.name = 'roulette-rake-shaft';
     const crossbar = new THREE.Mesh(new THREE.BoxGeometry(0.228, 0.024, 0.025), brass);
     crossbar.position.y = 0.012;
@@ -1224,23 +1226,34 @@
       rake.position.set(x, y, z);
       rake.rotation.y = yaw;
       const axis = grip.clone().sub(rake.position).applyAxisAngle(up, -yaw).sub(joint.position).normalize();
-      shaft.position.copy(joint.position).addScaledVector(axis, 0.725);
+      shaft.position.copy(joint.position).addScaledVector(axis, shaftLength / 2);
       shaft.quaternion.setFromUnitVectors(up, axis);
     }
 
-    // Pull the losses bordering the dolly first. Where a winner lies
-    // between a loss and the rail, ease the loss sideways into a free
-    // lane before drawing it back. Never infer a win from proximity.
-    function planSweeps(stacks, winners) {
+    // Splits and corners on the same line can differ by rounding.
+    const byFile = (a, b) => {
+      const dx = b.position.x - a.position.x;
+      return Math.abs(dx) < 0.001 ? a.position.z - b.position.z : dx;
+    };
+
+    // Use the tip for precision work only. Clear the ring around the
+    // dolly and any losses trapped behind a paid bet. Leave the open
+    // layout untouched for one broad pass back to the machine.
+    function precisionPulls(stacks, protectedSpots) {
       const cellW = FELT.numberCenter(4)[0] - FELT.numberCenter(1)[0];
-      const cellH = FELT.ROW_H * FELT.FD / FELT.H;
-      const protectedSpots = dolly.visible ? [...winners, dolly.position] : winners;
+      const gridBottom = FELT.numberCenter(1)[1] + FELT.ROW_H * FELT.FD / (2 * FELT.H);
       const strokes = [];
-      for (const stack of stacks.sort((a, b) => a.position.x - b.position.x)) {
+      const ordered = stacks.slice().sort(byFile).reverse();
+      const singleFile = ordered.length > 1 && ordered.at(-1).position.x - ordered[0].position.x < 0.001;
+      for (const stack of ordered) {
         const { x, z } = stack.position;
-        const careful = dolly.visible && Math.abs(x - dolly.position.x) <= cellW + 0.01
-          && Math.abs(z - dolly.position.z) <= cellH + 0.01;
+        // Include the full depth of both flanks. The tip needs a clear
+        // path beside the dolly even when it sits on the back row.
+        const careful = dolly.visible && Math.abs(x - dolly.position.x) <= cellW + 0.01 && z <= gridBottom;
         const ahead = protectedSpots.filter(p => p.z <= z + 0.075);
+        // When all losses fit behind a single blade, draw that whole
+        // file straight back. Otherwise don't pre-rake open columns.
+        if (!singleFile && !careful && !ahead.some(p => Math.abs(p.x - x) < 0.08)) continue;
         // The rake's inside edges are 20 cm apart. Use just one end
         // beside the dolly so the other end faces away from the winners.
         const lanes = [x, ...ahead.flatMap(p => [p.x - 0.084, p.x + 0.084])]
@@ -1262,14 +1275,18 @@
         const shift = lane - x;
         const prev = strokes.at(-1);
         // Adjacent rows can share a pull only if the whole rake still fits.
-        if (!shift && prev && !prev.shift && prev.careful === careful
+        if (prev && Math.abs(shift - prev.shift) < 0.001
+            && (prev.careful === careful || Math.abs(prev.stacks.at(-1).position.x - x) < 0.001)
             && prev.right >= left && prev.left <= right) {
+          prev.careful ||= careful;
           prev.left = Math.max(prev.left, left);
           prev.right = Math.min(prev.right, right);
           prev.stacks.push(stack);
         } else strokes.push({ left, right, shift, careful, stacks: [stack] });
       }
-      return strokes.sort((a, b) => Number(b.careful) - Number(a.careful));
+      // Open the flanks before edging trapped chips into those lanes.
+      return strokes.sort((a, b) => Number(b.careful) - Number(a.careful)
+        || Math.abs(a.shift) - Math.abs(b.shift));
     }
 
     // Only start moving each row when the blade, or a stack already
@@ -1285,18 +1302,28 @@
         }
       });
       const farZ = rows[0].start.z;
-      const finishZ = -0.67 + Math.max(...rows.map(row => row.gap));
+      // Leave room behind previously cleared chips in the same lane.
+      let finishZ = -0.67 + Math.max(...rows.map(row => row.gap));
+      for (const { position } of betLayer.children) {
+        if (position.z > -0.4) continue;
+        for (const row of rows) {
+          if (Math.abs(position.x - row.start.x - shift) < PITCH)
+            finishZ = Math.max(finishZ, position.z + PITCH + row.gap);
+        }
+      }
       const stop = () => { rake.visible = false; if (activeRakeStop === stop) activeRakeStop = null; };
       activeRakeStop = stop;
       const stroke = t => {
         if (!active() || activeRakeStop !== stop) return;
         const sideways = shift ? C.ik.smooth((t - 0.33) / 0.12) : 0;
         const travel = shift ? C.ik.smooth((t - 0.45) / 0.31) : C.ik.smooth((t - 0.33) / 0.43);
-        const reach = Math.min(C.ik.smooth((t - 0.12) / 0.21), C.ik.smooth((0.90 - t) / 0.14));
+        // Reach over the dolly before dropping the blade behind a loss.
+        const reach = Math.min(C.ik.smooth((t - 0.12) / 0.14), C.ik.smooth((0.90 - t) / 0.14));
+        const lower = Math.min(C.ik.smooth((t - 0.26) / 0.07), C.ik.smooth((0.90 - t) / 0.14));
         const z = farZ + (finishZ - farZ) * travel;
         const grip = palm('R');
         if (grip && t >= 0.12 && t < 0.90) {
-          poseRake(grip, x - shift * (1 - sideways), cloth + (1 - reach) * 0.19,
+          poseRake(grip, x - shift * (1 - sideways), cloth + (1 - lower) * 0.21,
             finishZ + (z - finishZ) * reach + edge);
         } else rake.visible = false;
         if (t < 0.33) return;
@@ -1313,31 +1340,83 @@
       } finally { stop(); }
     }
 
-    // One uninterrupted pass down the apron. The leading chips enter
-    // the machine first, while those beyond the blade stay where they are.
-    async function feedSeparator(stacks, active) {
-      const rows = stacks.map(stack => ({ stack, start: stack.position.clone() }))
-        .sort((a, b) => b.start.x - a.start.x);
-      const right = rows[0].start.x;
+    // Turn the rake sideways and sweep the open layout on the walk
+    // back. The toe reaches out to the next group as the preceding one
+    // slides into the apron. Shorten the draw before a protected bet.
+    async function feedSeparator(stacks, protectedSpots, active) {
+      const files = [];
+      for (const stack of stacks.slice().sort(byFile)) {
+        const { x, z } = stack.position;
+        let file = files.at(-1);
+        if (!file || file.rows.length === 3 || x < file.x - 0.001) {
+          const gap = Math.min(files.length * PITCH, 1.54 - x);
+          file = { x, z, gap, rows: [], draw: Math.min(0.37, x - inletX) };
+          files.push(file);
+        }
+        // Keep the nearest, middle and outside stakes in that order.
+        // Pull the column at the same speed so its chips never cross.
+        file.rows.push({ stack, z, lane: inletZ + (file.rows.length - 1) * PITCH });
+        file.z = z;
+        for (const p of protectedSpots) {
+          if (p.x < x && p.z <= z + 0.07) file.draw = Math.min(file.draw, Math.max(0.01, x - p.x - 0.07));
+        }
+      }
+      const right = Math.max(...files.map(file => file.x + file.gap));
+      // During a long side-step toward the wheel, the left arm faces
+      // the table. Keep the short apron pass in the precision hand.
+      const side = files.some(file => file.z > -0.40) ? 'L' : 'R';
       await walkDealer([Math.min(1.49, right + 0.15), 0, BANK[2]]);
       if (!active()) return;
       const from = dealerFoot().x;
+      // Pace the stroke by distance along the curve. This slows its
+      // sideways travel when drawing the rake around winning bets.
+      const path = [{ x: right, z: inletZ, distance: 0 }];
+      const steps = Math.max(1, Math.ceil((right - inletX) / 0.018));
+      for (let i = 0; i <= steps; i++) {
+        const blade = right + (inletX - right) * i / steps;
+        let toe = inletZ;
+        for (const file of files) {
+          const travel = file.x - blade + file.gap;
+          const gather = C.ik.smooth(travel / file.draw);
+          const reach = C.ik.smooth((travel + 0.42) / 0.31) * (1 - gather);
+          toe = Math.max(toe, inletZ + (file.z - inletZ - 0.045) * reach);
+        }
+        for (const p of protectedSpots) {
+          const clearance = C.ik.smooth((Math.abs(blade + edge - p.x) - 0.09) / 0.19);
+          toe = Math.min(toe, p.z - 0.16 + clearance * 1.3);
+        }
+        const last = path.at(-1);
+        path.push({ x: blade, z: toe, distance: last.distance + Math.hypot(last.x - blade, last.z - toe) });
+      }
+      const length = path.at(-1).distance;
+      let segment = 1, contacted = false;
       const guide = () => {
         if (!active()) return;
         const progress = Math.min(1, Math.max(0, (from - dealerFoot().x) / (from - BANK[0])));
-        const blade = right + (inletX - right) * progress;
-        rows.forEach(({ stack, start }, i) => {
-          const x = Math.max(inletX, Math.min(start.x, blade - Math.floor(i / 3) * PITCH));
-          const gather = C.ik.smooth((start.x - x) / 0.16);
-          const lane = inletZ + (i % 3 - 1) * PITCH;
-          const funnel = C.ik.smooth((x - inletX) / 0.17);
-          stack.position.x = x;
-          stack.position.z = inletZ + (start.z - inletZ + (lane - start.z) * gather) * funnel;
-          if (x <= inletX + 0.001) stack.visible = false;
-        });
+        const distance = progress * length;
+        while (segment < path.length - 1 && distance >= path[segment].distance) segment++;
+        const a = path[segment - 1], b = path[segment];
+        const t = a.distance === b.distance ? 1 : (distance - a.distance) / (b.distance - a.distance);
+        const blade = a.x + (b.x - a.x) * t;
+        const toe = a.z + (b.z - a.z) * t;
+        const grip = palm(side);
+        const lift = segment === 1 ? 0.16 * (1 - C.ik.smooth(t)) : 0;
+        if (grip) poseRake(grip, blade + edge, cloth + lift, toe, Math.PI / 2);
+        if (segment === 1) return;
+        if (!contacted) { contacted = true; C.sound?.play?.('chipSweep'); }
+        for (const file of files) {
+          const travel = file.x - blade + file.gap;
+          if (travel < 0) continue;
+          const gather = C.ik.smooth(travel / file.draw);
+          const x = Math.max(inletX, blade - file.gap);
+          const funnel = C.ik.smooth((x - inletX) / 0.10);
+          for (const { stack, z, lane } of file.rows) {
+            stack.position.x = x;
+            stack.position.z = inletZ + (z - inletZ + (lane - z) * gather) * funnel;
+            if (x <= inletX + 0.001) stack.visible = false;
+          }
+        }
         feeder.rotation.y = progress * Math.PI * 4;
-        const grip = palm('R');
-        if (grip) poseRake(grip, blade + edge, cloth, inletZ, Math.PI / 2);
       };
       const stop = () => {
         C.app.offFrame(guide); rake.visible = false;
@@ -1345,8 +1424,7 @@
       };
       activeRakeStop = stop;
       try {
-        C.sound?.play?.('chipSweep');
-        const walk = walkDealer(BANK, undefined, 'R');
+        const walk = walkDealer(BANK, Math.max(740, (from - BANK[0]) * 950, length * 480), side, 'rake');
         C.app.onFrame(guide);
         await walk;
         if (!active()) return;
@@ -1457,7 +1535,11 @@
         for (const stack of losses.slice()) {
           if (stack.children.length > 12) losses.push(splitCut(stack));
         }
-        const strokes = planSweeps(losses, winningSpots);
+        const protectedSpots = dolly.visible ? [...winningSpots, dolly.position] : [...winningSpots];
+        for (const { x, z } of winningSpots) {
+          if (stackNear(x, z)?.children.length > 12) protectedSpots.push({ x: x + PITCH, z });
+        }
+        const strokes = precisionPulls(losses, protectedSpots);
         for (const stroke of strokes) {
           const x = (stroke.left + stroke.right) / 2;
           // Use the arm's reach for neighbouring pulls instead of making
@@ -1469,7 +1551,7 @@
           await sweep(stroke, x, active, ms);
           if (!active()) return;
         }
-        if (losses.length) await feedSeparator(losses, active);
+        if (losses.length) await feedSeparator(losses, protectedSpots, active);
         else if (winningSpots.length) await walkDealer(BANK);
         if (!active()) return;
         if (winningSpots.length) onBank?.();

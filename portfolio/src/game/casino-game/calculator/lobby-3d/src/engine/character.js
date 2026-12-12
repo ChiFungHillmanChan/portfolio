@@ -494,7 +494,7 @@
         // Small objects sit between the thumb and opposing fingertips,
         // further from the wrist than a flat card under the palm.
         pinch: Object.fromEntries(Object.entries({
-          chip: [0.082, 0.046, 0.015], ball: [0.065, 0.066, 0.022], rake: [0.042, 0.067, 0],
+          chip: [0.082, 0.046, 0.015], ball: [0.060, 0.068, 0.012], rake: [0.042, 0.067, 0],
           press: [0.133, 0.029, 0.022], pinch: [0.065, 0.044, 0.026], curl: [0, 0.013, 0],
         }).map(([name, [reach, depth, inset]]) => [name,
           bindFingers.clone().multiplyScalar(reach).addScaledVector(bindPalm, depth)
@@ -522,7 +522,7 @@
       for (const [name, angles] of Object.entries(C.ik.grips)) {
         const pose = bone.quaternion.clone();
         if (digit === 4 && joint === 0) {
-          // Swing the thumb across the palm to meet the bent index.
+          // Oppose the thumb to the working finger for each grip.
           const opposition = { ball: 0.50, chip: 0.34, rake: 0.46, service: 0.32, card: 0.47, open: 0.39,
             pinch: 0.47, press: 0.38 };
           pose.multiply(_q1.setFromAxisAngle(oppose, opposition[name] || 0.08));
@@ -536,15 +536,17 @@
       const ease = 1 - Math.exp(-Math.max(0, dt) * 32);
       for (const side of ['L', 'R']) {
         const hand = activePath?.hands.find(h => h.side === side);
-        const grip = hand && !hand.resting ? hand.grip : carrySide === side ? 'chip' : 'relaxed';
+        const grip = hand && !hand.resting ? hand.grip : carrySide === side ? carryGrip : 'relaxed';
         for (const { bone, poses, current } of fingers[side]) {
           _q1.copy(poses.open).slerp(poses[grip] || poses.open, grip === 'relaxed' ? 1 : hand?.pressure ?? walkWeight);
           const deal = hand?.chain.deal;
           if (deal) _q1.copy(poses.open).slerp(poses.press, deal.press).slerp(poses.pinch, deal.pinch);
+          const snap = grip === 'ball' && activePath?.wheelPose?.snap;
+          if (snap) _q1.slerp(poses.snap, snap);
           // A service prop may stay attached through several paths or be
           // cancelled instantly. Its pressure curve already supplies the
           // blend and must be exact at the attach and release boundaries.
-          if (deal || grip === 'service' || grip === 'relaxed' || hand?.pressure === 1) current.copy(_q1);
+          if (deal || snap || grip === 'service' || grip === 'relaxed' || hand?.pressure === 1) current.copy(_q1);
           else current.slerp(_q1, ease);
           bone.quaternion.copy(current);
         }
@@ -612,7 +614,10 @@
       if (horizontal > 1e-4) {
         fingers.set(fingers.x / horizontal, 0, fingers.z / horizontal);
       }
-      if (ch.deal) {
+      if (ch.wheelPitch) {
+        fingers.multiplyScalar(Math.cos(ch.wheelPitch));
+        fingers.y = -Math.sin(ch.wheelPitch);
+      } else if (ch.deal) {
         const { pitch, weight } = ch.deal;
         const ahead = _v2.set(0, -Math.sin(pitch), Math.cos(pitch)).applyQuaternion(group.getWorldQuaternion(_q1));
         fingers.lerp(ahead, weight).normalize();
@@ -676,6 +681,13 @@
 
     function applyNeutralArms() {
       if (!idleAction || mocapArmsToken !== null || (walkWeight === 1 && !carrySide)) return;
+      // Keep the stride in the direction of travel, but turn the upper
+      // body toward the cloth and close the carrying hand on the shaft.
+      if (carrySide && carryGrip === 'rake') {
+        applyLean({ yaw: 0.46 * walkWeight, fwd: 0.12 * walkWeight, side: 0.05 * walkWeight });
+        bones.neck.rotation.y += 0.38 * walkWeight;
+        bones.neck.rotation.x += 0.26 * walkWeight;
+      }
       // Relax the wrists inward. Slightly stagger the two hands and let
       // the resting forearms breathe with the torso instead of pinning
       // them to a symmetrical pair of world points.
@@ -689,6 +701,10 @@
           (built.observer ? 0.173 : 0.225) - 0.02 * sign + 0.008 * sway));
         const ch = armChains[side];
         if (carrySide === side) target.y += 0.10 * walkWeight;
+        if (carrySide === side && carryGrip === 'rake') {
+          target.addScaledVector(_v1.set(0.15, -0.045, -0.085).applyQuaternion(group.getWorldQuaternion(_q1)), walkWeight);
+          ch.gripOffset.copy(ch.pinch.rake).multiplyScalar(walkWeight);
+        }
         const moving = walkWeight > 0 && carrySide !== side ? [ch.upper, ch.fore, ch.hand].map(b => [b, b.quaternion.clone()]) : null;
         applyArmIK(side, target, 1);
         applyHandOrient(side, 1);
@@ -774,13 +790,14 @@
       const hands = Object.entries(handsDef).map(([side, wps]) => ({
         side,
         chain: armChains[side],
-        // The wheel-driving palm stays open while the other holds the ball.
-        grip: path.grip === 'ball' && !wps.some(w => w.event === 'grab') ? 'open' : path.grip || 'open',
+        // Only the extended fingertip pads bear on the rotor.
+        grip: path.wheel && side === 'L' ? 'press' : path.grip || 'open',
         // Continue from the last displayed pose, including held contacts.
         start: path.anchor === 'palm' ? handContactWorld(side)
           : armChains[side]?.hand.getWorldPosition(new THREE.Vector3()),
         wps: wps.map((w) => ({
-          at: w.at, ease: C.tween.easings[w.ease || 'inOutCubic'],
+          at: w.at, radius: w.radius,
+          ease: path.wheel && !w.ease ? C.ik.smooth : C.tween.easings[w.ease || 'inOutCubic'],
           arc: w.arc || 0, event: w.event || null, fired: false,
           rest: !!w.rest,
           pos: resolveWaypointPos(w, refs, side, _q1),
@@ -824,6 +841,15 @@
     // that would otherwise pitch the entire torso back and forth.
     function makeLeanKeys(hands, path) {
       const keys = [{ at: 0, ...appliedPathLean }];
+      if (path.wheel) {
+        // Shift over the pocket once. Avoid making the shoulders chase
+        // the much quicker hand movements on the race and number ring.
+        return [...keys, { at: 0.27, fwd: 0.32, yaw: 0.09, side: -0.06 },
+          { at: 0.48, fwd: 0.31, yaw: -0.06, side: -0.04 },
+          { at: 0.70, fwd: 0.17, yaw: 0.04, side: path.wheel > 0 ? -0.02 : -0.11 },
+          { at: 0.80, fwd: 0.17, yaw: 0.04, side: path.wheel > 0 ? -0.02 : -0.11 },
+          { at: 1, fwd: 0, yaw: 0, side: 0 }];
+      }
       const times = [...new Set(hands.flatMap(h => h.wps.map(w => w.at)))].sort((a, b) => a - b);
       for (const at of times) {
         if (at === 1 && hands.every(h => h.wps[h.wps.length - 1].rest)) {
@@ -916,6 +942,7 @@
       recovery = null;
       const now = performance.now();
       const t = Math.min(1, (now - ap.t0) / ap.dur);
+      if (ap.path.wheel) ap.wheelPose = C.handPaths.wheelPose(t);
       const w = ap.path.continuous || idleAction ? 1 : Math.min(1, (now - ap.t0) / RAMP)
         * (ap.path.cycle || ap.holdAtEnd ? 1 : Math.min(1, ((1 - t) * ap.dur) / RAMP + 0.001));
       // pass 1: resolve each hand's current path position. Split from the
@@ -944,6 +971,7 @@
         const st = Math.min(1, (t - prevAt) / span);
         const e = ap.path.deal || ap.path.markerReach ? C.ik.smooth(st) : cur.ease(st);
         const pos = _v1.copy(prevPos).lerp(cur.pos, e);
+        if (cur.radius) C.handPaths.wheelArc(pos, prevPos, cur.pos, e, cur.radius);
         pos.y += cur.arc * 4 * st * (1 - st);
         if (ap.path.deal && h.side === 'L') pos.y -= C.handPaths.drawDrop(t);
         if (ap.pitchVelocity && h.side === 'R') pos.addScaledVector(ap.pitchVelocity, C.handPaths.flick(t));
@@ -968,6 +996,7 @@
         // Raise the wrist as the fingertips curl around a small object.
         // Keep the object contact itself on the authored trajectory.
         const offset = h.chain.pinch[h.grip];
+        if (ap.wheelPose && h.side === 'L') h.chain.wheelPitch = 0.47 * ap.wheelPose.drive;
         if (ap.path.deal) {
           const deal = h.chain.deal = C.handPaths.cardPose(h.side, t);
           h.chain.gripOffset.copy(h.chain.pinch.press).multiplyScalar(deal.press)
@@ -1054,6 +1083,7 @@
         chain.gripOffset.set(0, 0, 0);
         chain.twinned = 0;
         chain.deal = null;
+        chain.wheelPitch = 0;
       }
       applyNeutralArms();
       applyArmPath(dt);
@@ -1092,6 +1122,10 @@
         yaw = Math.max(-0.49, Math.min(0.49, Math.atan2(p.x, Math.max(0.25, p.z)) * 0.61 - appliedPathLean.yaw));
         pitch = Math.max(-0.12, Math.min(0.44,
           Math.atan2(1.40 - p.y, Math.hypot(p.x, p.z)) * 0.63 - appliedPathLean.fwd * 0.67));
+        if (activePath.wheelPose) {
+          yaw += (0.56 - yaw) * activePath.wheelPose.layout;
+          pitch += (0.19 - pitch) * activePath.wheelPose.layout;
+        }
       }
       const ease = 1 - Math.exp(-dt * (activePath ? 10 : 6));
       look.yaw += (yaw - look.yaw) * ease;
@@ -1150,7 +1184,7 @@
     // moves back 0.049 local metres per 50 ms. Match that measured speed
     // even when table scripts override the duration or the frame rate dips.
     const WALK_SPEED = 0.98;
-    let travelFinish = null, advanceWalk = null, walkWeight = 0, carrySide = null;
+    let travelFinish = null, advanceWalk = null, walkWeight = 0, carrySide = null, carryGrip = 'chip';
     function walkIn(enterWorld) {
       if (app.REDUCED || !idleAction) return Promise.resolve();
       travelFinish?.();
@@ -1162,15 +1196,15 @@
       return travel(post, Math.hypot(dx, dz) / 1.12 * 1000, true);
     }
 
-    function walkTo(_app, worldTarget, { ms, carry } = {}) {
+    function walkTo(_app, worldTarget, { ms, carry, grip } = {}) {
       travelFinish?.();
       const destination = new THREE.Vector3(...worldTarget);
       if (group.parent) group.parent.worldToLocal(destination);
       const distance = group.position.distanceTo(destination);
-      return travel(destination, ms || Math.max(350, distance / 0.9 * 1000), false, carry);
+      return travel(destination, ms || Math.max(350, distance / 0.9 * 1000), false, carry, grip);
     }
 
-    function travel(destination, duration, entering, carry = null) {
+    function travel(destination, duration, entering, carry = null, grip = 'chip') {
       activePath?.finish();
       recovery = null;
       const start = group.position.clone(), facing = group.quaternion.clone();
@@ -1190,6 +1224,7 @@
       const release = acquireDrive();
       walking = true;
       carrySide = carry;
+      carryGrip = grip;
       const t0 = performance.now();
       return new Promise(resolve => {
         let done = false;

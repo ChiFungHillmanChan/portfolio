@@ -78,7 +78,7 @@ test('roulette dealer grips the ball, drives the rotor and releases at the guide
   const spin = table.userData.spinTo(11, { onLaunch() { launches++; } });
   await Promise.resolve();
   const duration = C.handPaths.PATHS.rouletteLaunch.dur;
-  let previousX, previousSpeed = 0;
+  let previousX, previousSpeed = 0, loadedX;
   for (const t of [0.15, 0.29, 0.4, 0.48, 0.56, 0.61, 0.66, 0.70, 0.72, 0.74, 0.76, 0.77]) {
     tick(t * duration);
     const hand = ball.parent.worldToLocal(rig.handContactWorld('R'));
@@ -86,7 +86,13 @@ test('roulette dealer grips the ball, drives the rotor and releases at the guide
     else assert.ok(hand.distanceTo(ball.position) < 0.012, 'palm miss at ' + t + ': ' + hand.distanceTo(ball.position));
     if (t <= 0.48) assert.equal(rotor.rotation.y, startY);
     else assert.ok(rotor.rotation.y > startY);
+    if (t >= 0.48 && t <= 0.61) {
+      const push = ball.parent.worldToLocal(rig.handContactWorld('L'));
+      assert.ok(Math.abs(Math.hypot(push.x, push.z) - 0.501) < 0.003, 'driving fingers track the rotating band');
+    }
+    if (t === 0.70) loadedX = ball.position.x;
     if (t > 0.70) {
+      assert.ok(Math.abs(Math.hypot(ball.position.x, ball.position.z) - W.trackRadius) < 0.003, 'follow the rail');
       const speed = (ball.position.x - previousX) * 1000 / ((t === 0.77 ? 0.01 : 0.02) * duration);
       assert.ok(speed > previousSpeed, 'ball gains speed while still in the pinch');
       previousSpeed = speed;
@@ -94,7 +100,8 @@ test('roulette dealer grips the ball, drives the rotor and releases at the guide
     previousX = ball.position.x;
     if (t < 0.77) assert.equal(launches, 0);
   }
-  assert.ok(previousSpeed > 3, 'accelerate through the flick');
+  assert.ok(previousSpeed > 0.8, 'accelerate through the flick');
+  assert.ok(ball.position.x - loadedX < 0.115, 'short stroke, without swinging across the bowl');
   assert.equal(launches, 1);
   assert.ok(Math.abs(Math.hypot(ball.position.x, ball.position.z) - W.trackRadius) < 1e-8);
   tick(duration); await Promise.resolve();
@@ -427,6 +434,10 @@ test('clear around 17 first, protect the split and corner, then sweep once along
     }
     if (!paid && (left.position.z !== losingSpots[0].z || right.position.z !== losingSpots[3].z)) {
       assert.ok(below.position.z < -0.4 && above.position.z < -0.4, 'both nearby losses came off first');
+      if (left.visible || right.visible) {
+        assert.ok(rake.visible && rake.rotation.y === Math.PI / 2,
+          'outer wagers leave the print on the broad pass, without individual pulls');
+      }
     }
     const guiding = rake.visible && rake.rotation.y === Math.PI / 2;
     if (guiding && !moving) passes++;
@@ -443,6 +454,47 @@ test('clear around 17 first, protect the split and corner, then sweep once along
       if (a !== b) assert.ok(a.position.distanceTo(b.position) >= 2 * C.chips.CHIP_RADIUS);
     }
   }
+  assert.equal(hooks.size, rest);
+});
+
+test('scattered bets leave the layout in one continuous sweep, even with every row covered', async () => {
+  const { C, table, hooks, tick } = setup(true);
+  const rest = hooks.size;
+  const felt = C.floor.ROULETTE_FELT;
+  const losses = betSpots({ straight: Object.fromEntries(
+    Array.from({ length: 36 }, (_, i) => [i + 1, 10])) }, felt);
+  table.userData.setBets(losses);
+  const bets = table.getObjectByName('roulette-bets');
+  const rake = table.getObjectByName('roulette-rake');
+  const separator = table.getObjectByName('roulette-separator-contents');
+  const shaft = table.getObjectByName('roulette-rake-shaft');
+  const stacks = [...bets.children];
+  let done = false, passes = 0, sounds = 0, engaged = false, simultaneous = 0;
+  C.sound = { play: name => { if (name === 'chipSweep') sounds++; } };
+  const sequence = table.userData.settleBets({ losingSpots: losses }).then(() => { done = true; });
+  for (let ms = 20; !done && ms <= 9000; ms += 20) {
+    const before = stacks.map(stack => stack.position.clone());
+    tick(ms);
+    if (rake.visible && !engaged) passes++;
+    engaged = rake.visible;
+    if (engaged) {
+      const grip = shaft.worldToLocal(table.userData.dealerRig.handContactWorld('L'));
+      assert.ok(Math.hypot(grip.x, grip.z) < 0.001 && Math.abs(grip.y) < shaft.geometry.parameters.height / 2,
+        'the table-side hand stays on the handle for the entire pass');
+    }
+    const moving = stacks.filter((s, i) => s.visible && before[i].distanceTo(s.position) > 1e-5);
+    if (moving.length) assert.ok(engaged, 'the rake stays down during collection');
+    simultaneous = Math.max(simultaneous, moving.filter(s => s.position.z > -0.45).length);
+    await Promise.resolve();
+  }
+  assert.ok(done, 'collection time depends on table length, not the number of betting spots');
+  await sequence;
+  assert.equal(passes, 1);
+  assert.equal(sounds, 1);
+  assert.ok(simultaneous >= 4, 'multiple columns move together before reaching the apron');
+  assert.equal(separator.children.length, stacks.length);
+  assert.ok(stacks.every(s => s.parent === separator && !s.visible));
+  assert.equal(rake.visible, false);
   assert.equal(hooks.size, rest);
 });
 

@@ -22,30 +22,57 @@
       { at: 1, rest: true, arc: 0.045 },
     ] },
   });
-  // The right hand lifts clear, winds the ball back over the track, then
-  // snaps through release. The left hand sets the rotor moving first.
-  // Reverse the strokes, keeping the pickup hand on its side of the body.
+  // The pickup is always in the dealer's right hand. Carry the ball
+  // straight out to the race, settle against it, then roll the last
+  // 9 cm tangentially while the middle finger loads against the thumb.
+  const launchAngle = 0.35, bandRadius = 0.501;
+  const raceOffset = (direction, radians, height) => {
+    const r = C.roulettePhysics.GEOMETRY.trackRadius;
+    return [direction * r * (Math.sin(launchAngle + radians) - Math.sin(launchAngle)), height,
+      r * (Math.cos(launchAngle) - Math.cos(launchAngle + radians))];
+  };
+  // Both hands move on circles, in opposite directions. Evaluate the
+  // short arc between the two resolved contacts in the table's XZ plane.
+  // Its angular easing matches the integrated torque in wheelDrive.
+  function wheelArc(pos, a, b, u, radius) {
+    const dx = b.x - a.x, dz = b.z - a.z;
+    const half = Math.asin(Math.min(1, Math.hypot(dx, dz) / (2 * Math.abs(radius)))) * Math.sign(radius);
+    if (Math.abs(half) < 1e-6) return;
+    const angle = (2 * u - 1) * half;
+    const along = 0.5 + Math.sin(angle) / (2 * Math.sin(half));
+    const out = (Math.cos(angle) - Math.cos(half)) / (2 * Math.sin(half));
+    pos.x = a.x + along * dx + out * dz;
+    pos.z = a.z + along * dz - out * dx;
+  }
+  // Let the digits pass one another once the ball is free. Keep the
+  // shoulder steady through that short impulse and look back at the bets.
+  function wheelPose(t) {
+    const ramp = (a, b) => C.ik.smooth((t - a) / (b - a));
+    return {
+      snap: ramp(0.777, 0.799) * (1 - ramp(0.807, 0.866)),
+      drive: ramp(0.22, 0.46) * (1 - ramp(0.63, 0.81)),
+      layout: ramp(0.52, 0.72),
+    };
+  }
   const wheelLaunch = direction => ({
-    dur: 2250, continuous: true, grip: 'ball', anchor: 'palm', hands: {
+    dur: 2250, continuous: true, grip: 'ball', anchor: 'palm', wheel: direction, hands: {
       R: [
-        { at: 0.16, ref: 'shoe', offset: [0, 0.135, -0.045] },
+        { at: 0.16, ref: 'shoe', offset: [-0.012, 0.128, -0.050], arc: 0.033 },
         { at: 0.29, ref: 'shoe', event: 'grab' },
-        { at: 0.43, ref: 'shoe', offset: [-0.018, 0.21, -0.065] },
-        { at: 0.55, ref: 'rim', offset: [-direction * 0.087, 0.144, 0.022] },
-        { at: 0.67, ref: 'rim', offset: [-direction * 0.298, 0.055, -0.038] },
-        { at: 0.70, ref: 'rim', offset: [-direction * 0.285, 0.009, -0.037] },
-        { at: 0.77, ref: 'rim', ease: 'accelerate', event: 'release' },
-        { at: 0.82, ref: 'rim', offset: [direction * 0.129, 0.034, 0.035], ease: 'outCubic' },
-        { at: 0.90, ref: 'rim', offset: [direction * 0.134, 0.107, 0.095] },
-        { at: 1, rest: true },
+        { at: 0.32, ref: 'shoe' },
+        { at: 0.45, ref: 'shoe', offset: [-0.033, 0.150, -0.044] },
+        { at: 0.70, ref: 'rim', get offset() { return raceOffset(direction, -0.14, 0); }, arc: 0.061 },
+        { at: 0.77, ref: 'rim', ease: 'accelerate', event: 'release',
+          get radius() { return direction * C.roulettePhysics.GEOMETRY.trackRadius; } },
+        { at: 0.83, ref: 'rim', get offset() { return raceOffset(direction, 0.040, 0.046); }, ease: 'outCubic' },
+        { at: 1, rest: true, arc: 0.058 },
       ],
       L: [
-        { at: 0.32, ref: 'target', offset: [direction * 0.056, 0.18, -0.055] },
-        { at: 0.44, ref: 'target', offset: [direction * 0.01, 0.022, 0] },
+        { at: 0.30, ref: 'target', offset: [0.091, 0.155, -0.030] },
         { at: 0.48, ref: 'target', event: 'contact' },
-        { at: 0.61, ref: 'rack', ease: 'accelerate' },
-        { at: 0.68, ref: 'rack', offset: [-direction * 0.065, 0.031, -direction * 0.034], ease: 'outCubic' },
-        { at: 0.79, ref: 'target', offset: [0.068, 0.185, -0.095] },
+        { at: 0.61, ref: 'rack', ease: 'accelerate', radius: -direction * bandRadius },
+        { at: 0.67, ref: 'rack', offset: [-direction * 0.050, 0.055, -direction * 0.024], ease: 'outCubic' },
+        { at: 0.83, ref: 'target', offset: [0.115, 0.160, -0.032], arc: 0.035 },
         { at: 1, rest: true },
       ],
     },
@@ -362,5 +389,6 @@
     return errs;
   }
 
-  C.handPaths = { PATHS, REFS, EVENTS, validatePath, deal, cardPose, packetPose, drawDrop, flick };
+  C.handPaths = { PATHS, REFS, EVENTS, validatePath, deal, cardPose, packetPose, drawDrop, flick,
+    wheelArc, wheelPose, launchAngle, bandRadius };
 })();

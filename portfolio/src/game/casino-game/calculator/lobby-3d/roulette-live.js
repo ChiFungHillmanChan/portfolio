@@ -50,6 +50,7 @@ export function openRouletteLive({ table }) {
   }
 
   C.music?.duck(true);   // live session: music sits back behind the dealer
+  C.sound?.preloadDealer?.();
 
   const toWorld = (x, y, z) => rig.localToWorld(new THREE.Vector3(x, y, z)).toArray();
   // The westmost table's player side runs close to the wall — keep camera
@@ -268,6 +269,7 @@ export function openRouletteLive({ table }) {
   function close() {
     if (closed) return;
     closed = true;
+    C.sound?.stopVoice?.();
     rig.userData.cancelSpin?.();
     window.removeEventListener('message', onMsg);
     unbind();

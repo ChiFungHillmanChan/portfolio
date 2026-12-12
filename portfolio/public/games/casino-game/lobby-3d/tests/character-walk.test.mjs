@@ -234,6 +234,28 @@ test('distance drives the formal walk so the planted foot holds while the other 
   }
 });
 
+test('the broad sweep keeps the closed hand over the cloth while the dealer walks toward the bank', async () => {
+  const app = makeTickApp();
+  let dealer;
+  CTX_CASINO.character.attach(app, new CTX_THREE.Group(), { seed: 'audit-size-5' }, value => { dealer = value; });
+  mockNow = 0;
+  dealer.setIdle(app);
+  const middle = dealer.group.getObjectByName('middle_02_l');
+  const rest = middle.quaternion.clone();
+  const walk = dealer.walkTo(app, [-2.4, 0, 0], { ms: 2400, carry: 'L', grip: 'rake' });
+  for (let frame = 1; frame <= 150; frame++) {
+    mockNow = frame * 16;
+    app.tick(0.016);
+    if (frame < 36 || frame > 114) continue;
+    const grip = dealer.handContactWorld('L');
+    assert.ok(grip.z > 0.30 && grip.y > 0.98, 'handle stays on the table side of the hips');
+    assert.ok(rest.angleTo(middle.quaternion) > 0.70, 'finger wraps around the rake');
+  }
+  await walk;
+  assert.ok(rest.angleTo(middle.quaternion) < 0.05);
+  dealer.dispose();
+});
+
 test('the carrying arm stays above rail height throughout the marker walk', async () => {
   const app = makeTickApp();
   let dealer;

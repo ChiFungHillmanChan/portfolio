@@ -6647,7 +6647,8 @@ function parallelTraverse( a, b, callback ) {
 THREE.SkeletonUtils = { clone };
 })();
 </script>
-<script>
+<script>(globalThis.CASINO ??= {}).rouletteVoice = {"No more bets":[0,1.420583],"Not enough money.":[1.420583,1.48675],"zero, green":[2.907333,1.540792],"one, red, odd":[4.448125,1.796375],"two, black, even":[6.2445,1.816208],"three, red, odd":[8.060708,1.824417],"four, black, even":[9.885125,1.864417],"five, red, odd":[11.749542,1.871458],"six, black, even":[13.621,1.786667],"seven, red, odd":[15.407667,1.946292],"eight, black, even":[17.353958,1.766625],"nine, red, odd":[19.120583,1.848333],"ten, black, even":[20.968917,1.860667],"eleven, black, odd":[22.829583,1.895417],"twelve, red, even":[24.725,1.953458],"thirteen, black, odd":[26.678458,2.027875],"fourteen, red, even":[28.706333,2.1485],"fifteen, black, odd":[30.854833,2.0205],"sixteen, red, even":[32.875333,2.126833],"seventeen, black, odd":[35.002167,2.16975],"eighteen, red, even":[37.171917,2.086958],"nineteen, red, odd":[39.258875,2.149125],"twenty, black, even":[41.408,2.076083],"twenty-one, red, odd":[43.484083,2.169917],"twenty-two, black, even":[45.654,2.239167],"twenty-three, red, odd":[47.893167,2.254833],"twenty-four, black, even":[50.148,2.245542],"twenty-five, red, odd":[52.393542,2.307208],"twenty-six, black, even":[54.70075,2.243583],"twenty-seven, red, odd":[56.944333,2.304708],"twenty-eight, black, even":[59.249042,2.1825],"twenty-nine, black, odd":[61.431542,2.145708],"thirty, red, even":[63.57725,2.0495],"thirty-one, black, odd":[65.62675,2.08375],"thirty-two, red, even":[67.7105,2.315708],"thirty-three, black, odd":[70.026208,2.149542],"thirty-four, red, even":[72.17575,2.365458],"thirty-five, black, odd":[74.541208,2.195833],"thirty-six, red, even":[76.737042,2.337792]};
+
 // ===== src/engine/tween.js =====
 (() => {
   const C = (globalThis.CASINO ??= {});
@@ -6687,9 +6688,8 @@ THREE.SkeletonUtils = { clone };
 // ===== src/engine/sound.js =====
 (() => {
   const C = (globalThis.CASINO ??= {});
-  // sound.js — procedural casino audio + dealer voice. Zero asset files: every
-  // effect is synthesised with the Web Audio API (same philosophy as the
-  // canvas-drawn textures) and the dealer voice uses the browser TTS.
+  // Procedural effects and recorded dealer calls share the Web Audio mix.
+  // Browser speech covers missing recordings or unsupported audio devices.
   // Autoplay policy: nothing can start before a user gesture, so everything
   // no-ops until unlock() runs from the ENTER button. Also import-safe in
   // node (tests) — no browser API is touched at module load.
@@ -6832,15 +6832,90 @@ THREE.SkeletonUtils = { clone };
     if (ambienceWanted) startAmbience(); else stopAmbience();
   }
 
-  function say(text, { lang = 'en-US', rate = 0.95 } = {}) {
-    if (muted || !TTS) return;
+  let dealerBuffer = null, speaking = null;
+
+  // Fetch the whole reel once, never a request revealing the next number.
+  function preloadDealer() {
+    if (!ready() || !C.rouletteVoice || typeof fetch !== 'function') return null;
+    dealerBuffer ??= fetch('./audio/roulette-dealer.mp3')
+      .then(async response => response.ok ? ctx.decodeAudioData(await response.arrayBuffer()) : null)
+      .catch(() => null);
+    return dealerBuffer;
+  }
+
+  function stopVoice() {
+    const line = speaking;
+    speaking = null;  // also invalidates a call waiting for its recording
+    try { line?.stop?.(); } catch { /* already ended */ }
+  }
+
+  function playRecording(buffer, [offset, length], line, done) {
+    if (!buffer || !Number.isFinite(offset) || !Number.isFinite(length) ||
+        offset < 0 || length < 0.05 || offset + length > buffer.duration + 0.025) return false;
+    const src = ctx.createBufferSource();
+    const g = ctx.createGain();
+    const start = ctx.currentTime + 0.015;
+    src.buffer = buffer;
+    src.connect(g).connect(master);
+    // Headroom for the wheel and chips. Ramp at both cuts in the recording.
+    g.gain.setValueAtTime(0, start);
+    g.gain.linearRampToValueAtTime(0.72, start + 0.008);
+    g.gain.setValueAtTime(0.72, start + length - 0.022);
+    g.gain.linearRampToValueAtTime(0, start + length);
+    src.onended = done;
+    src.start(start, offset, length);
+    line.stop = () => {
+      const now = ctx.currentTime;
+      // Before the scheduled start, AudioParam.value still has its default
+      // of 1. Cancelling the attack must keep that upcoming cue silent.
+      const level = now <= start ? 0 : g.gain.value;
+      g.gain.cancelScheduledValues(now);
+      g.gain.setValueAtTime(level, now);
+      g.gain.linearRampToValueAtTime(0, now + 0.015);
+      src.stop(now + 0.015);
+    };
+    return true;
+  }
+
+  function englishVoice(lang) {
+    const voices = (TTS.getVoices?.() || []).filter(v => /^en([-_]|$)/i.test(v.lang));
+    const score = v => (v.localService ? 8 : 0)
+      + (v.lang.replace('_', '-').toLowerCase() === lang.toLowerCase() ? 4 : 0)
+      + (/premium|enhanced|natural|neural/i.test(v.name) ? 2 : 0) + (v.default ? 1 : 0);
+    return voices.sort((a, b) => score(b) - score(a))[0];
+  }
+
+  async function say(text, { lang = 'en-GB', rate = 0.95 } = {}) {
+    if (muted || !text || speaking?.text === text || globalThis.document?.hidden) return;
+    // Browser utterances have no gain control. Let a previous one finish
+    // through its native queue rather than chopping it off mid-syllable.
+    const queued = speaking?.browser;
+    if (!queued) stopVoice();
+    const line = speaking = { text };
+    const done = () => { if (speaking === line) speaking = null; };
+    const cue = C.rouletteVoice?.[text];
+    const pack = !queued && Array.isArray(cue) && preloadDealer();
+    if (pack) {
+      // A cold download must not delay the call until after the spin.
+      let timer;
+      const deadline = new Promise(resolve => { timer = setTimeout(() => resolve(null), 650); });
+      const buffer = await Promise.race([pack, deadline]);
+      clearTimeout(timer);
+      if (speaking !== line) return;
+      try { if (playRecording(buffer, cue, line, done)) return; } catch { /* use device speech */ }
+    }
+    if (!TTS) return done();
     try {
-      TTS.cancel();
       const u = new SpeechSynthesisUtterance(text);
-      u.lang = lang;
+      const voice = /^en/i.test(lang) && englishVoice(lang);
+      if (voice) u.voice = voice;
+      u.lang = voice?.lang || lang;
       u.rate = rate;
+      u.onend = u.onerror = done;
+      line.browser = true;
+      line.stop = () => TTS.cancel();
       TTS.speak(u);
-    } catch { /* TTS is best-effort */ }
+    } catch { done(); }
   }
   const sayResult = (num, color, parity) => say([num, color, parity].filter(Boolean).join(', '));
   const sayNoMoreBets = () => say('No more bets');
@@ -6861,7 +6936,7 @@ THREE.SkeletonUtils = { clone };
     if (!visibilityHooked && typeof document !== 'undefined') {
       visibilityHooked = true;
       document.addEventListener('visibilitychange', () => {
-        if (document.hidden) stopAmbience();
+        if (document.hidden) { stopAmbience(); stopVoice(); }
         else if (ambienceWanted) startAmbience();
       });
     }
@@ -6874,7 +6949,7 @@ THREE.SkeletonUtils = { clone };
     if (LS) { try { LS.setItem(KEY, muted ? '1' : '0'); } catch { /* private mode */ } }
     if (muted) {
       stopAmbience();
-      if (TTS) { try { TTS.cancel(); } catch { /* best-effort */ } }
+      stopVoice();
     } else if (ambienceWanted) startAmbience();
     C.music?.setMuted(muted);
   }
@@ -6883,7 +6958,7 @@ THREE.SkeletonUtils = { clone };
   const bus = () => (ctx ? { ctx, master } : null);
 
   C.sound = {
-    unlock, play, say, sayResult, sayNoMoreBets, ballSpin, ambience, setMuted, bus,
+    unlock, play, say, sayResult, sayNoMoreBets, preloadDealer, stopVoice, ballSpin, ambience, setMuted, bus,
     get muted() { return muted; },
   };
 })();
@@ -9942,7 +10017,7 @@ THREE.SkeletonUtils = { clone };
     let activePathHook = null;
     let serviceLean = 0, serviceSide = 0, serviceYaw = 0;
     const gripOffset = { L: new THREE.Vector3(), R: new THREE.Vector3() };
-    const pinch = { ball: [0.024, -0.010, 0.019], chip: [0.021, -0.007, 0.022], rake: [0.005, -0.021, 0.022] };
+    const pinch = { ball: [0.024, -0.029, 0.021], chip: [0.021, -0.007, 0.022], rake: [0.005, -0.021, 0.022] };
     const pressOffset = new THREE.Vector3(0.027, -0.010, 0.058);
     const edgeOffset = new THREE.Vector3(0.027, -0.014, 0.029);
     let neutralLook = null;
@@ -9954,13 +10029,14 @@ THREE.SkeletonUtils = { clone };
       if (neutralLook) neck.rotation.copy(neutralLook);
       neutralLook = null;
     }
-    function poseDigits(side, grip = 'relaxed', pressure = 1, ease = 1, deal) {
+    function poseDigits(side, grip = 'relaxed', pressure = 1, ease = 1, deal, snap = 0) {
       const { grips } = C.ik;
       const shape = grips[grip] || grips.open;
       digits[side].forEach((joints, digit) => {
         joints.forEach((joint, i) => {
           const open = grips.open[digit][i];
           let angle = open + (shape[digit][i] - open) * pressure;
+          if (snap) angle += (grips.snap[digit][i] - angle) * snap;
           if (deal) {
             const draw = open + (grips.press[digit][i] - open) * deal.press;
             const bend = grips.pinch[digit][i] + (digit < 2 && i === 0 ? 0.18 : 0);
@@ -9989,7 +10065,7 @@ THREE.SkeletonUtils = { clone };
       return wrist.localToWorld(new THREE.Vector3(0, -0.017, 0.068).add(gripOffset[side]));
     }
 
-    function poseArm(side, target, palmAnchor, proximity = 0, deal) {
+    function poseArm(side, target, palmAnchor, proximity = 0, deal, wheelPitch = 0) {
       const shoulder = joints['shoulder' + side], elbow = joints['elbow' + side], wrist = joints['wrist' + side];
       const rootQ = group.getWorldQuaternion(new THREE.Quaternion());
       const scale = group.getWorldScale(new THREE.Vector3()).x;
@@ -10014,6 +10090,10 @@ THREE.SkeletonUtils = { clone };
         forward.y = 0;
         if (forward.lengthSq() < 1e-6) forward.set(0, 0, 1).applyQuaternion(rootQ);
         forward.normalize();
+        if (wheelPitch) {
+          forward.multiplyScalar(Math.cos(wheelPitch));
+          forward.y = -Math.sin(wheelPitch);
+        }
         if (deal) {
           const ahead = new THREE.Vector3(0, -Math.sin(deal.pitch), Math.cos(deal.pitch)).applyQuaternion(rootQ);
           forward.lerp(ahead, deal.weight).normalize();
@@ -10053,7 +10133,7 @@ THREE.SkeletonUtils = { clone };
         hands = { L: hands.R.map(w => w.offset ? { ...w, offset: [-w.offset[0], w.offset[1], w.offset[2]] } : w) };
       }
       const tracks = Object.entries(hands).map(([side, waypoints]) => ({
-        grip: path.grip === 'ball' && !waypoints.some(w => w.event === 'grab') ? 'open' : path.grip || 'open',
+        grip: path.wheel && side === 'L' ? 'press' : path.grip || 'open',
         side, start: path.anchor === 'palm' ? handContactWorld(side)
           : joints['wrist' + side].getWorldPosition(new THREE.Vector3()),
         waypoints: waypoints.map(w => {
@@ -10073,6 +10153,7 @@ THREE.SkeletonUtils = { clone };
         const hook = (dt = 1 / 60) => {
           if (tokens.arms !== token || app.roomGen !== gen) { hook.cancel(); return; }
           const t = app.REDUCED ? 1 : Math.min(1, (performance.now() - t0) / duration);
+          const wheel = path.wheel && C.handPaths.wheelPose(t);
           gaze.set(0, 0, 0);
           for (const track of tracks) {
             let previousAt = 0, previous = track.start;
@@ -10082,8 +10163,11 @@ THREE.SkeletonUtils = { clone };
               previousAt = waypoint.at; previous = waypoint.pos;
             }
             const portion = Math.min(1, Math.max(0, (t - previousAt) / (current.at - previousAt)));
-            const ease = path.deal || path.markerReach ? C.ik.smooth : C.tween.easings[current.ease || 'inOutCubic'];
-            const position = previous.clone().lerp(current.pos, ease(portion));
+            const ease = path.deal || path.markerReach || (wheel && !current.ease)
+              ? C.ik.smooth : C.tween.easings[current.ease || 'inOutCubic'];
+            const u = ease(portion);
+            const position = previous.clone().lerp(current.pos, u);
+            if (current.radius) C.handPaths.wheelArc(position, previous, current.pos, u, current.radius);
             position.y += (current.arc || 0) * 4 * portion * (1 - portion);
             if (path.deal && track.side === 'L') position.y -= C.handPaths.drawDrop(t);
             if (incoming.pitchVelocity && track.side === 'R') {
@@ -10110,6 +10194,10 @@ THREE.SkeletonUtils = { clone };
           const pitch = Math.atan2(1.4 - gaze.y, Math.hypot(gaze.x, gaze.z)) * 0.55 - lean * 0.6;
           neck.rotation.y = startLook.y + (angle * 0.50 - startLook.y) * blend * weight;
           neck.rotation.x = startLook.x + (pitch - startLook.x) * blend * weight;
+          if (wheel) {
+            neck.rotation.y += (0.56 - neck.rotation.y) * wheel.layout * weight;
+            neck.rotation.x += (0.19 - neck.rotation.x) * wheel.layout * weight;
+          }
           const proximity = tracks.length === 2 && path.grip === 'card'
             ? C.ik.smooth((0.29 - tracks[0].position.distanceTo(tracks[1].position)) / 0.15) : 0;
           if (free) {
@@ -10130,8 +10218,11 @@ THREE.SkeletonUtils = { clone };
               if (path.markerReach) offset.z += 0.025 * reach;
               if (track.side === 'L') offset.x *= -1;
             }
-            poseArm(track.side, track.position, path.anchor === 'palm', proximity, deal);
-            poseDigits(track.side, track.grip, pressure, deal || pressure === 1 ? 1 : 1 - Math.exp(-32 * dt), deal);
+            const driving = wheel && track.side === 'L';
+            if (driving) offset.copy(pressOffset).multiplyScalar(wheel.drive);
+            const snap = wheel && track.side === 'R' ? wheel.snap : 0;
+            poseArm(track.side, track.position, path.anchor === 'palm', proximity, deal, driving ? 0.47 * wheel.drive : 0);
+            poseDigits(track.side, track.grip, pressure, deal || snap || pressure === 1 ? 1 : 1 - Math.exp(-32 * dt), deal, snap);
           }
           for (const track of tracks) {
             for (const wp of track.waypoints) {
@@ -10167,7 +10258,7 @@ THREE.SkeletonUtils = { clone };
     }
 
     let travelCancel = null;
-    function walkTo(app, worldTarget, { ms, carry } = {}) {
+    function walkTo(app, worldTarget, { ms, carry, grip = 'chip' } = {}) {
       travelCancel?.(); activePathHook?.cancel(); clearLean();
       group.updateWorldMatrix(true, true);
       const destination = new THREE.Vector3(...worldTarget);
@@ -10187,6 +10278,10 @@ THREE.SkeletonUtils = { clone };
           const weight = C.ik.smooth(Math.min(t, 1 - t) / 0.18);
           group.position.lerpVectors(start, destination, progress);
           group.quaternion.slerpQuaternions(facing, travelQ, weight);
+          if (grip === 'rake') {
+            spine.rotation.y += 0.46 * weight - serviceYaw;
+            serviceYaw = 0.46 * weight;
+          }
           // Alternate stance and swing on a distance clock. In stance the
           // ankle travels backwards relative to the hips exactly as fast
           // as the body advances. Solve both knees against the same pelvis.
@@ -10213,8 +10308,13 @@ THREE.SkeletonUtils = { clone };
               if (carry === side) {
                 const held = joints['wrist' + side].userData.basePalmPos.clone();
                 held.y += 0.08 * weight;
+                if (grip === 'rake') {
+                  held.x += 0.15 * weight;
+                  held.z -= 0.085 * weight;
+                  gripOffset[side].set(...pinch.rake).multiplyScalar(weight);
+                }
                 poseArm(side, group.localToWorld(held), true);
-                poseDigits(side, 'chip', weight);
+                poseDigits(side, grip, weight);
               } else arm.rotation.x += (0.26 + sign * 0.19 * Math.cos(phase * Math.PI * 2)) * weight;
             }
           }
@@ -10222,6 +10322,10 @@ THREE.SkeletonUtils = { clone };
         };
         hook.cancel = () => {
           app.offFrame(hook); group.quaternion.copy(facing);
+          if (grip === 'rake' && !activePathHook) {
+            clearLean();
+            if (carry) gripOffset[carry].set(0, 0, 0);
+          }
           spine.position.y = HIP_Y;
           for (const side of ['L', 'R']) {
             joints['hip' + side].position.y = HIP_Y;
@@ -10871,7 +10975,7 @@ THREE.SkeletonUtils = { clone };
         // Small objects sit between the thumb and opposing fingertips,
         // further from the wrist than a flat card under the palm.
         pinch: Object.fromEntries(Object.entries({
-          chip: [0.082, 0.046, 0.015], ball: [0.065, 0.066, 0.022], rake: [0.042, 0.067, 0],
+          chip: [0.082, 0.046, 0.015], ball: [0.060, 0.068, 0.012], rake: [0.042, 0.067, 0],
           press: [0.133, 0.029, 0.022], pinch: [0.065, 0.044, 0.026], curl: [0, 0.013, 0],
         }).map(([name, [reach, depth, inset]]) => [name,
           bindFingers.clone().multiplyScalar(reach).addScaledVector(bindPalm, depth)
@@ -10899,7 +11003,7 @@ THREE.SkeletonUtils = { clone };
       for (const [name, angles] of Object.entries(C.ik.grips)) {
         const pose = bone.quaternion.clone();
         if (digit === 4 && joint === 0) {
-          // Swing the thumb across the palm to meet the bent index.
+          // Oppose the thumb to the working finger for each grip.
           const opposition = { ball: 0.50, chip: 0.34, rake: 0.46, service: 0.32, card: 0.47, open: 0.39,
             pinch: 0.47, press: 0.38 };
           pose.multiply(_q1.setFromAxisAngle(oppose, opposition[name] || 0.08));
@@ -10913,15 +11017,17 @@ THREE.SkeletonUtils = { clone };
       const ease = 1 - Math.exp(-Math.max(0, dt) * 32);
       for (const side of ['L', 'R']) {
         const hand = activePath?.hands.find(h => h.side === side);
-        const grip = hand && !hand.resting ? hand.grip : carrySide === side ? 'chip' : 'relaxed';
+        const grip = hand && !hand.resting ? hand.grip : carrySide === side ? carryGrip : 'relaxed';
         for (const { bone, poses, current } of fingers[side]) {
           _q1.copy(poses.open).slerp(poses[grip] || poses.open, grip === 'relaxed' ? 1 : hand?.pressure ?? walkWeight);
           const deal = hand?.chain.deal;
           if (deal) _q1.copy(poses.open).slerp(poses.press, deal.press).slerp(poses.pinch, deal.pinch);
+          const snap = grip === 'ball' && activePath?.wheelPose?.snap;
+          if (snap) _q1.slerp(poses.snap, snap);
           // A service prop may stay attached through several paths or be
           // cancelled instantly. Its pressure curve already supplies the
           // blend and must be exact at the attach and release boundaries.
-          if (deal || grip === 'service' || grip === 'relaxed' || hand?.pressure === 1) current.copy(_q1);
+          if (deal || snap || grip === 'service' || grip === 'relaxed' || hand?.pressure === 1) current.copy(_q1);
           else current.slerp(_q1, ease);
           bone.quaternion.copy(current);
         }
@@ -10989,7 +11095,10 @@ THREE.SkeletonUtils = { clone };
       if (horizontal > 1e-4) {
         fingers.set(fingers.x / horizontal, 0, fingers.z / horizontal);
       }
-      if (ch.deal) {
+      if (ch.wheelPitch) {
+        fingers.multiplyScalar(Math.cos(ch.wheelPitch));
+        fingers.y = -Math.sin(ch.wheelPitch);
+      } else if (ch.deal) {
         const { pitch, weight } = ch.deal;
         const ahead = _v2.set(0, -Math.sin(pitch), Math.cos(pitch)).applyQuaternion(group.getWorldQuaternion(_q1));
         fingers.lerp(ahead, weight).normalize();
@@ -11053,6 +11162,13 @@ THREE.SkeletonUtils = { clone };
 
     function applyNeutralArms() {
       if (!idleAction || mocapArmsToken !== null || (walkWeight === 1 && !carrySide)) return;
+      // Keep the stride in the direction of travel, but turn the upper
+      // body toward the cloth and close the carrying hand on the shaft.
+      if (carrySide && carryGrip === 'rake') {
+        applyLean({ yaw: 0.46 * walkWeight, fwd: 0.12 * walkWeight, side: 0.05 * walkWeight });
+        bones.neck.rotation.y += 0.38 * walkWeight;
+        bones.neck.rotation.x += 0.26 * walkWeight;
+      }
       // Relax the wrists inward. Slightly stagger the two hands and let
       // the resting forearms breathe with the torso instead of pinning
       // them to a symmetrical pair of world points.
@@ -11066,6 +11182,10 @@ THREE.SkeletonUtils = { clone };
           (built.observer ? 0.173 : 0.225) - 0.02 * sign + 0.008 * sway));
         const ch = armChains[side];
         if (carrySide === side) target.y += 0.10 * walkWeight;
+        if (carrySide === side && carryGrip === 'rake') {
+          target.addScaledVector(_v1.set(0.15, -0.045, -0.085).applyQuaternion(group.getWorldQuaternion(_q1)), walkWeight);
+          ch.gripOffset.copy(ch.pinch.rake).multiplyScalar(walkWeight);
+        }
         const moving = walkWeight > 0 && carrySide !== side ? [ch.upper, ch.fore, ch.hand].map(b => [b, b.quaternion.clone()]) : null;
         applyArmIK(side, target, 1);
         applyHandOrient(side, 1);
@@ -11151,13 +11271,14 @@ THREE.SkeletonUtils = { clone };
       const hands = Object.entries(handsDef).map(([side, wps]) => ({
         side,
         chain: armChains[side],
-        // The wheel-driving palm stays open while the other holds the ball.
-        grip: path.grip === 'ball' && !wps.some(w => w.event === 'grab') ? 'open' : path.grip || 'open',
+        // Only the extended fingertip pads bear on the rotor.
+        grip: path.wheel && side === 'L' ? 'press' : path.grip || 'open',
         // Continue from the last displayed pose, including held contacts.
         start: path.anchor === 'palm' ? handContactWorld(side)
           : armChains[side]?.hand.getWorldPosition(new THREE.Vector3()),
         wps: wps.map((w) => ({
-          at: w.at, ease: C.tween.easings[w.ease || 'inOutCubic'],
+          at: w.at, radius: w.radius,
+          ease: path.wheel && !w.ease ? C.ik.smooth : C.tween.easings[w.ease || 'inOutCubic'],
           arc: w.arc || 0, event: w.event || null, fired: false,
           rest: !!w.rest,
           pos: resolveWaypointPos(w, refs, side, _q1),
@@ -11201,6 +11322,15 @@ THREE.SkeletonUtils = { clone };
     // that would otherwise pitch the entire torso back and forth.
     function makeLeanKeys(hands, path) {
       const keys = [{ at: 0, ...appliedPathLean }];
+      if (path.wheel) {
+        // Shift over the pocket once. Avoid making the shoulders chase
+        // the much quicker hand movements on the race and number ring.
+        return [...keys, { at: 0.27, fwd: 0.32, yaw: 0.09, side: -0.06 },
+          { at: 0.48, fwd: 0.31, yaw: -0.06, side: -0.04 },
+          { at: 0.70, fwd: 0.17, yaw: 0.04, side: path.wheel > 0 ? -0.02 : -0.11 },
+          { at: 0.80, fwd: 0.17, yaw: 0.04, side: path.wheel > 0 ? -0.02 : -0.11 },
+          { at: 1, fwd: 0, yaw: 0, side: 0 }];
+      }
       const times = [...new Set(hands.flatMap(h => h.wps.map(w => w.at)))].sort((a, b) => a - b);
       for (const at of times) {
         if (at === 1 && hands.every(h => h.wps[h.wps.length - 1].rest)) {
@@ -11293,6 +11423,7 @@ THREE.SkeletonUtils = { clone };
       recovery = null;
       const now = performance.now();
       const t = Math.min(1, (now - ap.t0) / ap.dur);
+      if (ap.path.wheel) ap.wheelPose = C.handPaths.wheelPose(t);
       const w = ap.path.continuous || idleAction ? 1 : Math.min(1, (now - ap.t0) / RAMP)
         * (ap.path.cycle || ap.holdAtEnd ? 1 : Math.min(1, ((1 - t) * ap.dur) / RAMP + 0.001));
       // pass 1: resolve each hand's current path position. Split from the
@@ -11321,6 +11452,7 @@ THREE.SkeletonUtils = { clone };
         const st = Math.min(1, (t - prevAt) / span);
         const e = ap.path.deal || ap.path.markerReach ? C.ik.smooth(st) : cur.ease(st);
         const pos = _v1.copy(prevPos).lerp(cur.pos, e);
+        if (cur.radius) C.handPaths.wheelArc(pos, prevPos, cur.pos, e, cur.radius);
         pos.y += cur.arc * 4 * st * (1 - st);
         if (ap.path.deal && h.side === 'L') pos.y -= C.handPaths.drawDrop(t);
         if (ap.pitchVelocity && h.side === 'R') pos.addScaledVector(ap.pitchVelocity, C.handPaths.flick(t));
@@ -11345,6 +11477,7 @@ THREE.SkeletonUtils = { clone };
         // Raise the wrist as the fingertips curl around a small object.
         // Keep the object contact itself on the authored trajectory.
         const offset = h.chain.pinch[h.grip];
+        if (ap.wheelPose && h.side === 'L') h.chain.wheelPitch = 0.47 * ap.wheelPose.drive;
         if (ap.path.deal) {
           const deal = h.chain.deal = C.handPaths.cardPose(h.side, t);
           h.chain.gripOffset.copy(h.chain.pinch.press).multiplyScalar(deal.press)
@@ -11431,6 +11564,7 @@ THREE.SkeletonUtils = { clone };
         chain.gripOffset.set(0, 0, 0);
         chain.twinned = 0;
         chain.deal = null;
+        chain.wheelPitch = 0;
       }
       applyNeutralArms();
       applyArmPath(dt);
@@ -11469,6 +11603,10 @@ THREE.SkeletonUtils = { clone };
         yaw = Math.max(-0.49, Math.min(0.49, Math.atan2(p.x, Math.max(0.25, p.z)) * 0.61 - appliedPathLean.yaw));
         pitch = Math.max(-0.12, Math.min(0.44,
           Math.atan2(1.40 - p.y, Math.hypot(p.x, p.z)) * 0.63 - appliedPathLean.fwd * 0.67));
+        if (activePath.wheelPose) {
+          yaw += (0.56 - yaw) * activePath.wheelPose.layout;
+          pitch += (0.19 - pitch) * activePath.wheelPose.layout;
+        }
       }
       const ease = 1 - Math.exp(-dt * (activePath ? 10 : 6));
       look.yaw += (yaw - look.yaw) * ease;
@@ -11527,7 +11665,7 @@ THREE.SkeletonUtils = { clone };
     // moves back 0.049 local metres per 50 ms. Match that measured speed
     // even when table scripts override the duration or the frame rate dips.
     const WALK_SPEED = 0.98;
-    let travelFinish = null, advanceWalk = null, walkWeight = 0, carrySide = null;
+    let travelFinish = null, advanceWalk = null, walkWeight = 0, carrySide = null, carryGrip = 'chip';
     function walkIn(enterWorld) {
       if (app.REDUCED || !idleAction) return Promise.resolve();
       travelFinish?.();
@@ -11539,15 +11677,15 @@ THREE.SkeletonUtils = { clone };
       return travel(post, Math.hypot(dx, dz) / 1.12 * 1000, true);
     }
 
-    function walkTo(_app, worldTarget, { ms, carry } = {}) {
+    function walkTo(_app, worldTarget, { ms, carry, grip } = {}) {
       travelFinish?.();
       const destination = new THREE.Vector3(...worldTarget);
       if (group.parent) group.parent.worldToLocal(destination);
       const distance = group.position.distanceTo(destination);
-      return travel(destination, ms || Math.max(350, distance / 0.9 * 1000), false, carry);
+      return travel(destination, ms || Math.max(350, distance / 0.9 * 1000), false, carry, grip);
     }
 
-    function travel(destination, duration, entering, carry = null) {
+    function travel(destination, duration, entering, carry = null, grip = 'chip') {
       activePath?.finish();
       recovery = null;
       const start = group.position.clone(), facing = group.quaternion.clone();
@@ -11567,6 +11705,7 @@ THREE.SkeletonUtils = { clone };
       const release = acquireDrive();
       walking = true;
       carrySide = carry;
+      carryGrip = grip;
       const t0 = performance.now();
       return new Promise(resolve => {
         let done = false;
@@ -12152,7 +12291,8 @@ THREE.SkeletonUtils = { clone };
     press: [[.18,.19,.13], [.05,.25,.10], [.08,.38,.20], [.13,.50,.35], [-.62,.09,.04]],
     pinch: [[-.08,1.36,.95], [-.09,1.39,.93], [.08,.74,.86], [.20,.70,.72], [-.18,.12,.02]],
     chip: [[.32,.44,.21], [.14,.76,.35], [.26,.40,.19], [.30,.37,.18], [-.37,.235,.17]],
-    ball: [[.36,.85,.42], [.32,.72,.35], [.35,.66,.35], [.38,.64,.32], [-.14,.24,.22]],
+    ball: [[.27,.65,.32], [.43,.90,.46], [.39,.79,.38], [.42,.70,.35], [-.14,.24,.22]],
+    snap: [[.20,.36,.16], [.70,1.44,.85], [.48,.96,.48], [.50,.89,.42], [-.51,.10,.08]],
     rake: [[.52,.98,.54], [.58,1.04,.60], [.63,1.05,.62], [.69,1.02,.58], [-.09,.32,.24]],
     service: [[.24,.45,.25], [.30,.50,.28], [.34,.58,.30], [.38,.62,.32], [-.18,.28,.17]],
   };
@@ -12196,30 +12336,57 @@ THREE.SkeletonUtils = { clone };
       { at: 1, rest: true, arc: 0.045 },
     ] },
   });
-  // The right hand lifts clear, winds the ball back over the track, then
-  // snaps through release. The left hand sets the rotor moving first.
-  // Reverse the strokes, keeping the pickup hand on its side of the body.
+  // The pickup is always in the dealer's right hand. Carry the ball
+  // straight out to the race, settle against it, then roll the last
+  // 9 cm tangentially while the middle finger loads against the thumb.
+  const launchAngle = 0.35, bandRadius = 0.501;
+  const raceOffset = (direction, radians, height) => {
+    const r = C.roulettePhysics.GEOMETRY.trackRadius;
+    return [direction * r * (Math.sin(launchAngle + radians) - Math.sin(launchAngle)), height,
+      r * (Math.cos(launchAngle) - Math.cos(launchAngle + radians))];
+  };
+  // Both hands move on circles, in opposite directions. Evaluate the
+  // short arc between the two resolved contacts in the table's XZ plane.
+  // Its angular easing matches the integrated torque in wheelDrive.
+  function wheelArc(pos, a, b, u, radius) {
+    const dx = b.x - a.x, dz = b.z - a.z;
+    const half = Math.asin(Math.min(1, Math.hypot(dx, dz) / (2 * Math.abs(radius)))) * Math.sign(radius);
+    if (Math.abs(half) < 1e-6) return;
+    const angle = (2 * u - 1) * half;
+    const along = 0.5 + Math.sin(angle) / (2 * Math.sin(half));
+    const out = (Math.cos(angle) - Math.cos(half)) / (2 * Math.sin(half));
+    pos.x = a.x + along * dx + out * dz;
+    pos.z = a.z + along * dz - out * dx;
+  }
+  // Let the digits pass one another once the ball is free. Keep the
+  // shoulder steady through that short impulse and look back at the bets.
+  function wheelPose(t) {
+    const ramp = (a, b) => C.ik.smooth((t - a) / (b - a));
+    return {
+      snap: ramp(0.777, 0.799) * (1 - ramp(0.807, 0.866)),
+      drive: ramp(0.22, 0.46) * (1 - ramp(0.63, 0.81)),
+      layout: ramp(0.52, 0.72),
+    };
+  }
   const wheelLaunch = direction => ({
-    dur: 2250, continuous: true, grip: 'ball', anchor: 'palm', hands: {
+    dur: 2250, continuous: true, grip: 'ball', anchor: 'palm', wheel: direction, hands: {
       R: [
-        { at: 0.16, ref: 'shoe', offset: [0, 0.135, -0.045] },
+        { at: 0.16, ref: 'shoe', offset: [-0.012, 0.128, -0.050], arc: 0.033 },
         { at: 0.29, ref: 'shoe', event: 'grab' },
-        { at: 0.43, ref: 'shoe', offset: [-0.018, 0.21, -0.065] },
-        { at: 0.55, ref: 'rim', offset: [-direction * 0.087, 0.144, 0.022] },
-        { at: 0.67, ref: 'rim', offset: [-direction * 0.298, 0.055, -0.038] },
-        { at: 0.70, ref: 'rim', offset: [-direction * 0.285, 0.009, -0.037] },
-        { at: 0.77, ref: 'rim', ease: 'accelerate', event: 'release' },
-        { at: 0.82, ref: 'rim', offset: [direction * 0.129, 0.034, 0.035], ease: 'outCubic' },
-        { at: 0.90, ref: 'rim', offset: [direction * 0.134, 0.107, 0.095] },
-        { at: 1, rest: true },
+        { at: 0.32, ref: 'shoe' },
+        { at: 0.45, ref: 'shoe', offset: [-0.033, 0.150, -0.044] },
+        { at: 0.70, ref: 'rim', get offset() { return raceOffset(direction, -0.14, 0); }, arc: 0.061 },
+        { at: 0.77, ref: 'rim', ease: 'accelerate', event: 'release',
+          get radius() { return direction * C.roulettePhysics.GEOMETRY.trackRadius; } },
+        { at: 0.83, ref: 'rim', get offset() { return raceOffset(direction, 0.040, 0.046); }, ease: 'outCubic' },
+        { at: 1, rest: true, arc: 0.058 },
       ],
       L: [
-        { at: 0.32, ref: 'target', offset: [direction * 0.056, 0.18, -0.055] },
-        { at: 0.44, ref: 'target', offset: [direction * 0.01, 0.022, 0] },
+        { at: 0.30, ref: 'target', offset: [0.091, 0.155, -0.030] },
         { at: 0.48, ref: 'target', event: 'contact' },
-        { at: 0.61, ref: 'rack', ease: 'accelerate' },
-        { at: 0.68, ref: 'rack', offset: [-direction * 0.065, 0.031, -direction * 0.034], ease: 'outCubic' },
-        { at: 0.79, ref: 'target', offset: [0.068, 0.185, -0.095] },
+        { at: 0.61, ref: 'rack', ease: 'accelerate', radius: -direction * bandRadius },
+        { at: 0.67, ref: 'rack', offset: [-direction * 0.050, 0.055, -direction * 0.024], ease: 'outCubic' },
+        { at: 0.83, ref: 'target', offset: [0.115, 0.160, -0.032], arc: 0.035 },
         { at: 1, rest: true },
       ],
     },
@@ -12536,7 +12703,8 @@ THREE.SkeletonUtils = { clone };
     return errs;
   }
 
-  C.handPaths = { PATHS, REFS, EVENTS, validatePath, deal, cardPose, packetPose, drawDrop, flick };
+  C.handPaths = { PATHS, REFS, EVENTS, validatePath, deal, cardPose, packetPose, drawDrop, flick,
+    wheelArc, wheelPose, launchAngle, bandRadius };
 })();
 
 
@@ -13933,7 +14101,7 @@ THREE.SkeletonUtils = { clone };
       const direction = nextDirection;
       const action = direction === 1 ? 'rouletteLaunch' : 'rouletteLaunchReverse';
       const path = C.handPaths?.PATHS[action];
-      const launchAngle = -Math.PI / 2 + direction * 0.35;
+      const launchAngle = -Math.PI / 2 + direction * (C.handPaths?.launchAngle ?? 0.35);
       const launch = at(W.trackRadius, launchAngle, W.trackFloor + W.ballRadius);
       const withHands = dealerRig && path && !C.app.REDUCED;
       const ms = withHands ? path.dur : 620;
@@ -13992,7 +14160,7 @@ THREE.SkeletonUtils = { clone };
       if (withHands) {
         const ref = v => mount.localToWorld(v.clone()).toArray();
         // Match the left palm's arc to the solved drive distance.
-        const band = angle => ref(at(0.501, angle, W.numberFloor + 0.014));
+        const band = angle => ref(at(C.handPaths.bandRadius, angle, W.numberFloor + 0.008));
         const start = -1.04 + direction * 0.21;
         await dealerRig.play(C.app, action, {
           ms, refs: { shoe: ref(pickup), rim: ref(launch), target: band(start),
@@ -14450,12 +14618,12 @@ THREE.SkeletonUtils = { clone };
       const actor = dealer?.children[0] || dealer;
       return actor ? g.worldToLocal(actor.getWorldPosition(new THREE.Vector3())) : new THREE.Vector3(...DEALER_HOME);
     };
-    const walkDealer = async (destination, ms, carry) => {
+    const walkDealer = async (destination, ms, carry, grip) => {
       if (!dealerRig?.walkTo || C.app.REDUCED) return false;
       const foot = dealerFoot();
       const distance = Math.hypot(destination[0] - foot.x, destination[2] - foot.z);
       if (distance < 0.025) return true;
-      await dealerRig.walkTo(C.app, toW(destination), { ms: ms || Math.max(340, distance / 1.22 * 1000), carry });
+      await dealerRig.walkTo(C.app, toW(destination), { ms: ms || Math.max(340, distance / 1.22 * 1000), carry, grip });
       return true;
     };
 
@@ -14645,7 +14813,9 @@ THREE.SkeletonUtils = { clone };
     // the brass joint, so it always passes through the dealer's hand.
     const rake = new THREE.Group();
     rake.name = 'roulette-rake';
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.009, 1.45, 10), A.woodMaterial('#51331e'));
+    // A fixed long handle also reaches the outside bets on a diagonal.
+    const shaftLength = 1.76;
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.009, shaftLength, 10), A.woodMaterial('#51331e'));
     shaft.name = 'roulette-rake-shaft';
     const crossbar = new THREE.Mesh(new THREE.BoxGeometry(0.228, 0.024, 0.025), brass);
     crossbar.position.y = 0.012;
@@ -14667,23 +14837,34 @@ THREE.SkeletonUtils = { clone };
       rake.position.set(x, y, z);
       rake.rotation.y = yaw;
       const axis = grip.clone().sub(rake.position).applyAxisAngle(up, -yaw).sub(joint.position).normalize();
-      shaft.position.copy(joint.position).addScaledVector(axis, 0.725);
+      shaft.position.copy(joint.position).addScaledVector(axis, shaftLength / 2);
       shaft.quaternion.setFromUnitVectors(up, axis);
     }
 
-    // Pull the losses bordering the dolly first. Where a winner lies
-    // between a loss and the rail, ease the loss sideways into a free
-    // lane before drawing it back. Never infer a win from proximity.
-    function planSweeps(stacks, winners) {
+    // Splits and corners on the same line can differ by rounding.
+    const byFile = (a, b) => {
+      const dx = b.position.x - a.position.x;
+      return Math.abs(dx) < 0.001 ? a.position.z - b.position.z : dx;
+    };
+
+    // Use the tip for precision work only. Clear the ring around the
+    // dolly and any losses trapped behind a paid bet. Leave the open
+    // layout untouched for one broad pass back to the machine.
+    function precisionPulls(stacks, protectedSpots) {
       const cellW = FELT.numberCenter(4)[0] - FELT.numberCenter(1)[0];
-      const cellH = FELT.ROW_H * FELT.FD / FELT.H;
-      const protectedSpots = dolly.visible ? [...winners, dolly.position] : winners;
+      const gridBottom = FELT.numberCenter(1)[1] + FELT.ROW_H * FELT.FD / (2 * FELT.H);
       const strokes = [];
-      for (const stack of stacks.sort((a, b) => a.position.x - b.position.x)) {
+      const ordered = stacks.slice().sort(byFile).reverse();
+      const singleFile = ordered.length > 1 && ordered.at(-1).position.x - ordered[0].position.x < 0.001;
+      for (const stack of ordered) {
         const { x, z } = stack.position;
-        const careful = dolly.visible && Math.abs(x - dolly.position.x) <= cellW + 0.01
-          && Math.abs(z - dolly.position.z) <= cellH + 0.01;
+        // Include the full depth of both flanks. The tip needs a clear
+        // path beside the dolly even when it sits on the back row.
+        const careful = dolly.visible && Math.abs(x - dolly.position.x) <= cellW + 0.01 && z <= gridBottom;
         const ahead = protectedSpots.filter(p => p.z <= z + 0.075);
+        // When all losses fit behind a single blade, draw that whole
+        // file straight back. Otherwise don't pre-rake open columns.
+        if (!singleFile && !careful && !ahead.some(p => Math.abs(p.x - x) < 0.08)) continue;
         // The rake's inside edges are 20 cm apart. Use just one end
         // beside the dolly so the other end faces away from the winners.
         const lanes = [x, ...ahead.flatMap(p => [p.x - 0.084, p.x + 0.084])]
@@ -14705,14 +14886,18 @@ THREE.SkeletonUtils = { clone };
         const shift = lane - x;
         const prev = strokes.at(-1);
         // Adjacent rows can share a pull only if the whole rake still fits.
-        if (!shift && prev && !prev.shift && prev.careful === careful
+        if (prev && Math.abs(shift - prev.shift) < 0.001
+            && (prev.careful === careful || Math.abs(prev.stacks.at(-1).position.x - x) < 0.001)
             && prev.right >= left && prev.left <= right) {
+          prev.careful ||= careful;
           prev.left = Math.max(prev.left, left);
           prev.right = Math.min(prev.right, right);
           prev.stacks.push(stack);
         } else strokes.push({ left, right, shift, careful, stacks: [stack] });
       }
-      return strokes.sort((a, b) => Number(b.careful) - Number(a.careful));
+      // Open the flanks before edging trapped chips into those lanes.
+      return strokes.sort((a, b) => Number(b.careful) - Number(a.careful)
+        || Math.abs(a.shift) - Math.abs(b.shift));
     }
 
     // Only start moving each row when the blade, or a stack already
@@ -14728,18 +14913,28 @@ THREE.SkeletonUtils = { clone };
         }
       });
       const farZ = rows[0].start.z;
-      const finishZ = -0.67 + Math.max(...rows.map(row => row.gap));
+      // Leave room behind previously cleared chips in the same lane.
+      let finishZ = -0.67 + Math.max(...rows.map(row => row.gap));
+      for (const { position } of betLayer.children) {
+        if (position.z > -0.4) continue;
+        for (const row of rows) {
+          if (Math.abs(position.x - row.start.x - shift) < PITCH)
+            finishZ = Math.max(finishZ, position.z + PITCH + row.gap);
+        }
+      }
       const stop = () => { rake.visible = false; if (activeRakeStop === stop) activeRakeStop = null; };
       activeRakeStop = stop;
       const stroke = t => {
         if (!active() || activeRakeStop !== stop) return;
         const sideways = shift ? C.ik.smooth((t - 0.33) / 0.12) : 0;
         const travel = shift ? C.ik.smooth((t - 0.45) / 0.31) : C.ik.smooth((t - 0.33) / 0.43);
-        const reach = Math.min(C.ik.smooth((t - 0.12) / 0.21), C.ik.smooth((0.90 - t) / 0.14));
+        // Reach over the dolly before dropping the blade behind a loss.
+        const reach = Math.min(C.ik.smooth((t - 0.12) / 0.14), C.ik.smooth((0.90 - t) / 0.14));
+        const lower = Math.min(C.ik.smooth((t - 0.26) / 0.07), C.ik.smooth((0.90 - t) / 0.14));
         const z = farZ + (finishZ - farZ) * travel;
         const grip = palm('R');
         if (grip && t >= 0.12 && t < 0.90) {
-          poseRake(grip, x - shift * (1 - sideways), cloth + (1 - reach) * 0.19,
+          poseRake(grip, x - shift * (1 - sideways), cloth + (1 - lower) * 0.21,
             finishZ + (z - finishZ) * reach + edge);
         } else rake.visible = false;
         if (t < 0.33) return;
@@ -14756,31 +14951,83 @@ THREE.SkeletonUtils = { clone };
       } finally { stop(); }
     }
 
-    // One uninterrupted pass down the apron. The leading chips enter
-    // the machine first, while those beyond the blade stay where they are.
-    async function feedSeparator(stacks, active) {
-      const rows = stacks.map(stack => ({ stack, start: stack.position.clone() }))
-        .sort((a, b) => b.start.x - a.start.x);
-      const right = rows[0].start.x;
+    // Turn the rake sideways and sweep the open layout on the walk
+    // back. The toe reaches out to the next group as the preceding one
+    // slides into the apron. Shorten the draw before a protected bet.
+    async function feedSeparator(stacks, protectedSpots, active) {
+      const files = [];
+      for (const stack of stacks.slice().sort(byFile)) {
+        const { x, z } = stack.position;
+        let file = files.at(-1);
+        if (!file || file.rows.length === 3 || x < file.x - 0.001) {
+          const gap = Math.min(files.length * PITCH, 1.54 - x);
+          file = { x, z, gap, rows: [], draw: Math.min(0.37, x - inletX) };
+          files.push(file);
+        }
+        // Keep the nearest, middle and outside stakes in that order.
+        // Pull the column at the same speed so its chips never cross.
+        file.rows.push({ stack, z, lane: inletZ + (file.rows.length - 1) * PITCH });
+        file.z = z;
+        for (const p of protectedSpots) {
+          if (p.x < x && p.z <= z + 0.07) file.draw = Math.min(file.draw, Math.max(0.01, x - p.x - 0.07));
+        }
+      }
+      const right = Math.max(...files.map(file => file.x + file.gap));
+      // During a long side-step toward the wheel, the left arm faces
+      // the table. Keep the short apron pass in the precision hand.
+      const side = files.some(file => file.z > -0.40) ? 'L' : 'R';
       await walkDealer([Math.min(1.49, right + 0.15), 0, BANK[2]]);
       if (!active()) return;
       const from = dealerFoot().x;
+      // Pace the stroke by distance along the curve. This slows its
+      // sideways travel when drawing the rake around winning bets.
+      const path = [{ x: right, z: inletZ, distance: 0 }];
+      const steps = Math.max(1, Math.ceil((right - inletX) / 0.018));
+      for (let i = 0; i <= steps; i++) {
+        const blade = right + (inletX - right) * i / steps;
+        let toe = inletZ;
+        for (const file of files) {
+          const travel = file.x - blade + file.gap;
+          const gather = C.ik.smooth(travel / file.draw);
+          const reach = C.ik.smooth((travel + 0.42) / 0.31) * (1 - gather);
+          toe = Math.max(toe, inletZ + (file.z - inletZ - 0.045) * reach);
+        }
+        for (const p of protectedSpots) {
+          const clearance = C.ik.smooth((Math.abs(blade + edge - p.x) - 0.09) / 0.19);
+          toe = Math.min(toe, p.z - 0.16 + clearance * 1.3);
+        }
+        const last = path.at(-1);
+        path.push({ x: blade, z: toe, distance: last.distance + Math.hypot(last.x - blade, last.z - toe) });
+      }
+      const length = path.at(-1).distance;
+      let segment = 1, contacted = false;
       const guide = () => {
         if (!active()) return;
         const progress = Math.min(1, Math.max(0, (from - dealerFoot().x) / (from - BANK[0])));
-        const blade = right + (inletX - right) * progress;
-        rows.forEach(({ stack, start }, i) => {
-          const x = Math.max(inletX, Math.min(start.x, blade - Math.floor(i / 3) * PITCH));
-          const gather = C.ik.smooth((start.x - x) / 0.16);
-          const lane = inletZ + (i % 3 - 1) * PITCH;
-          const funnel = C.ik.smooth((x - inletX) / 0.17);
-          stack.position.x = x;
-          stack.position.z = inletZ + (start.z - inletZ + (lane - start.z) * gather) * funnel;
-          if (x <= inletX + 0.001) stack.visible = false;
-        });
+        const distance = progress * length;
+        while (segment < path.length - 1 && distance >= path[segment].distance) segment++;
+        const a = path[segment - 1], b = path[segment];
+        const t = a.distance === b.distance ? 1 : (distance - a.distance) / (b.distance - a.distance);
+        const blade = a.x + (b.x - a.x) * t;
+        const toe = a.z + (b.z - a.z) * t;
+        const grip = palm(side);
+        const lift = segment === 1 ? 0.16 * (1 - C.ik.smooth(t)) : 0;
+        if (grip) poseRake(grip, blade + edge, cloth + lift, toe, Math.PI / 2);
+        if (segment === 1) return;
+        if (!contacted) { contacted = true; C.sound?.play?.('chipSweep'); }
+        for (const file of files) {
+          const travel = file.x - blade + file.gap;
+          if (travel < 0) continue;
+          const gather = C.ik.smooth(travel / file.draw);
+          const x = Math.max(inletX, blade - file.gap);
+          const funnel = C.ik.smooth((x - inletX) / 0.10);
+          for (const { stack, z, lane } of file.rows) {
+            stack.position.x = x;
+            stack.position.z = inletZ + (z - inletZ + (lane - z) * gather) * funnel;
+            if (x <= inletX + 0.001) stack.visible = false;
+          }
+        }
         feeder.rotation.y = progress * Math.PI * 4;
-        const grip = palm('R');
-        if (grip) poseRake(grip, blade + edge, cloth, inletZ, Math.PI / 2);
       };
       const stop = () => {
         C.app.offFrame(guide); rake.visible = false;
@@ -14788,8 +15035,7 @@ THREE.SkeletonUtils = { clone };
       };
       activeRakeStop = stop;
       try {
-        C.sound?.play?.('chipSweep');
-        const walk = walkDealer(BANK, undefined, 'R');
+        const walk = walkDealer(BANK, Math.max(740, (from - BANK[0]) * 950, length * 480), side, 'rake');
         C.app.onFrame(guide);
         await walk;
         if (!active()) return;
@@ -14900,7 +15146,11 @@ THREE.SkeletonUtils = { clone };
         for (const stack of losses.slice()) {
           if (stack.children.length > 12) losses.push(splitCut(stack));
         }
-        const strokes = planSweeps(losses, winningSpots);
+        const protectedSpots = dolly.visible ? [...winningSpots, dolly.position] : [...winningSpots];
+        for (const { x, z } of winningSpots) {
+          if (stackNear(x, z)?.children.length > 12) protectedSpots.push({ x: x + PITCH, z });
+        }
+        const strokes = precisionPulls(losses, protectedSpots);
         for (const stroke of strokes) {
           const x = (stroke.left + stroke.right) / 2;
           // Use the arm's reach for neighbouring pulls instead of making
@@ -14912,7 +15162,7 @@ THREE.SkeletonUtils = { clone };
           await sweep(stroke, x, active, ms);
           if (!active()) return;
         }
-        if (losses.length) await feedSeparator(losses, active);
+        if (losses.length) await feedSeparator(losses, protectedSpots, active);
         else if (winningSpots.length) await walkDealer(BANK);
         if (!active()) return;
         if (winningSpots.length) onBank?.();

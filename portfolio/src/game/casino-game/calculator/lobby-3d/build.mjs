@@ -56,7 +56,9 @@ export function build() {
   const vendor = guard('vendor', read('vendor/three-0.149.0.min.js'))
     + '\n' + guard('three-addons', read('vendor/three-addons-0.149.js'));
   const css = read('src/style.css') + '\n' + read('src/uth.css');
-  const app = SRC_ORDER.map((p) => `\n// ===== ${p} =====\n` + guard(p, read(p))).join('\n');
+  const cues = JSON.parse(read('audio/roulette-dealer.json'));
+  const voice = guard('roulette voice', `(globalThis.CASINO ??= {}).rouletteVoice = ${JSON.stringify(cues)};\n`);
+  const app = voice + SRC_ORDER.map((p) => `\n// ===== ${p} =====\n` + guard(p, read(p))).join('\n');
   let html = read('template.html');
   // Replacer functions avoid `$`-pattern substitution bugs with minified code.
   html = html.replace('/*__CSS__*/', () => css);

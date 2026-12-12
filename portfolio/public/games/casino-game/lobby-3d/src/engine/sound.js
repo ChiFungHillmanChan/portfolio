@@ -1,8 +1,7 @@
 (() => {
   const C = (globalThis.CASINO ??= {});
-  // sound.js — procedural casino audio + dealer voice. Zero asset files: every
-  // effect is synthesised with the Web Audio API (same philosophy as the
-  // canvas-drawn textures) and the dealer voice uses the browser TTS.
+  // Procedural effects and recorded dealer calls share the Web Audio mix.
+  // Browser speech covers missing recordings or unsupported audio devices.
   // Autoplay policy: nothing can start before a user gesture, so everything
   // no-ops until unlock() runs from the ENTER button. Also import-safe in
   // node (tests) — no browser API is touched at module load.
@@ -145,15 +144,90 @@
     if (ambienceWanted) startAmbience(); else stopAmbience();
   }
 
-  function say(text, { lang = 'en-US', rate = 0.95 } = {}) {
-    if (muted || !TTS) return;
+  let dealerBuffer = null, speaking = null;
+
+  // Fetch the whole reel once, never a request revealing the next number.
+  function preloadDealer() {
+    if (!ready() || !C.rouletteVoice || typeof fetch !== 'function') return null;
+    dealerBuffer ??= fetch('./audio/roulette-dealer.mp3')
+      .then(async response => response.ok ? ctx.decodeAudioData(await response.arrayBuffer()) : null)
+      .catch(() => null);
+    return dealerBuffer;
+  }
+
+  function stopVoice() {
+    const line = speaking;
+    speaking = null;  // also invalidates a call waiting for its recording
+    try { line?.stop?.(); } catch { /* already ended */ }
+  }
+
+  function playRecording(buffer, [offset, length], line, done) {
+    if (!buffer || !Number.isFinite(offset) || !Number.isFinite(length) ||
+        offset < 0 || length < 0.05 || offset + length > buffer.duration + 0.025) return false;
+    const src = ctx.createBufferSource();
+    const g = ctx.createGain();
+    const start = ctx.currentTime + 0.015;
+    src.buffer = buffer;
+    src.connect(g).connect(master);
+    // Headroom for the wheel and chips. Ramp at both cuts in the recording.
+    g.gain.setValueAtTime(0, start);
+    g.gain.linearRampToValueAtTime(0.72, start + 0.008);
+    g.gain.setValueAtTime(0.72, start + length - 0.022);
+    g.gain.linearRampToValueAtTime(0, start + length);
+    src.onended = done;
+    src.start(start, offset, length);
+    line.stop = () => {
+      const now = ctx.currentTime;
+      // Before the scheduled start, AudioParam.value still has its default
+      // of 1. Cancelling the attack must keep that upcoming cue silent.
+      const level = now <= start ? 0 : g.gain.value;
+      g.gain.cancelScheduledValues(now);
+      g.gain.setValueAtTime(level, now);
+      g.gain.linearRampToValueAtTime(0, now + 0.015);
+      src.stop(now + 0.015);
+    };
+    return true;
+  }
+
+  function englishVoice(lang) {
+    const voices = (TTS.getVoices?.() || []).filter(v => /^en([-_]|$)/i.test(v.lang));
+    const score = v => (v.localService ? 8 : 0)
+      + (v.lang.replace('_', '-').toLowerCase() === lang.toLowerCase() ? 4 : 0)
+      + (/premium|enhanced|natural|neural/i.test(v.name) ? 2 : 0) + (v.default ? 1 : 0);
+    return voices.sort((a, b) => score(b) - score(a))[0];
+  }
+
+  async function say(text, { lang = 'en-GB', rate = 0.95 } = {}) {
+    if (muted || !text || speaking?.text === text || globalThis.document?.hidden) return;
+    // Browser utterances have no gain control. Let a previous one finish
+    // through its native queue rather than chopping it off mid-syllable.
+    const queued = speaking?.browser;
+    if (!queued) stopVoice();
+    const line = speaking = { text };
+    const done = () => { if (speaking === line) speaking = null; };
+    const cue = C.rouletteVoice?.[text];
+    const pack = !queued && Array.isArray(cue) && preloadDealer();
+    if (pack) {
+      // A cold download must not delay the call until after the spin.
+      let timer;
+      const deadline = new Promise(resolve => { timer = setTimeout(() => resolve(null), 650); });
+      const buffer = await Promise.race([pack, deadline]);
+      clearTimeout(timer);
+      if (speaking !== line) return;
+      try { if (playRecording(buffer, cue, line, done)) return; } catch { /* use device speech */ }
+    }
+    if (!TTS) return done();
     try {
-      TTS.cancel();
       const u = new SpeechSynthesisUtterance(text);
-      u.lang = lang;
+      const voice = /^en/i.test(lang) && englishVoice(lang);
+      if (voice) u.voice = voice;
+      u.lang = voice?.lang || lang;
       u.rate = rate;
+      u.onend = u.onerror = done;
+      line.browser = true;
+      line.stop = () => TTS.cancel();
       TTS.speak(u);
-    } catch { /* TTS is best-effort */ }
+    } catch { done(); }
   }
   const sayResult = (num, color, parity) => say([num, color, parity].filter(Boolean).join(', '));
   const sayNoMoreBets = () => say('No more bets');
@@ -174,7 +248,7 @@
     if (!visibilityHooked && typeof document !== 'undefined') {
       visibilityHooked = true;
       document.addEventListener('visibilitychange', () => {
-        if (document.hidden) stopAmbience();
+        if (document.hidden) { stopAmbience(); stopVoice(); }
         else if (ambienceWanted) startAmbience();
       });
     }
@@ -187,7 +261,7 @@
     if (LS) { try { LS.setItem(KEY, muted ? '1' : '0'); } catch { /* private mode */ } }
     if (muted) {
       stopAmbience();
-      if (TTS) { try { TTS.cancel(); } catch { /* best-effort */ } }
+      stopVoice();
     } else if (ambienceWanted) startAmbience();
     C.music?.setMuted(muted);
   }
@@ -196,7 +270,7 @@
   const bus = () => (ctx ? { ctx, master } : null);
 
   C.sound = {
-    unlock, play, say, sayResult, sayNoMoreBets, ballSpin, ambience, setMuted, bus,
+    unlock, play, say, sayResult, sayNoMoreBets, preloadDealer, stopVoice, ballSpin, ambience, setMuted, bus,
     get muted() { return muted; },
   };
 })();

@@ -969,7 +969,7 @@ test('both hands follow the riffle edges on the same animation clock and grip th
   }
 });
 
-test('roulette keeps the ball between the right thumb and index while the left drives the rotor', async () => {
+test('roulette holds the ball between the thumb and middle finger, then snaps clear of the track', async () => {
   const C = CTX_CASINO, W = C.roulettePhysics.GEOMETRY;
   const at = (r, angle, y) => [-2.35 + r * Math.cos(angle), 0.78 + y, r * Math.sin(angle)];
   for (const direction of [-1, 1]) for (const seed of ['audit-size-5', 'audit-size-0']) {
@@ -990,7 +990,7 @@ test('roulette keeps the ball between the right thumb and index while the left d
       events.push([ref, side]);
       vecClose(contactWorld, refs[ref], 'roulette ' + ref);
       if (side !== 'R') return;
-      for (const digit of ['thumb', 'index']) {
+      for (const digit of ['thumb', 'middle']) {
         const tip = dealer.group.getObjectByName(digit + '_04_leaf_r').getWorldPosition(new CTX_THREE.Vector3());
         const gap = tip.distanceTo(contactWorld) - W.ballRadius;
         assert.ok(Math.abs(gap) < 0.004, digit + ' tip must meet the sphere, gap ' + gap);
@@ -999,9 +999,25 @@ test('roulette keeps the ball between the right thumb and index while the left d
     const launch = dealer.play(app, action, {
       refs, on: { grab: check('shoe'), contact: check('target'), release: check('rim') },
     });
-    while (mockNow < C.handPaths.PATHS[action].dur) {
+    const duration = C.handPaths.PATHS[action].dur;
+    const wrist = () => dealer.bones.handR.getWorldPosition(new CTX_THREE.Vector3());
+    const middle = dealer.group.getObjectByName('middle_02_r');
+    let ready, release, pinch, snapped;
+    while (mockNow < duration) {
       mockNow += 1000 / 60;
       app.tick(1 / 60);
+      const t = mockNow / duration;
+      if (t >= 0.70 && !ready) ready = wrist();
+      if (t >= 0.77 && !release) {
+        release = wrist();
+        pinch = middle.quaternion.clone();
+        assert.ok(ready.distanceTo(release) < 0.105, 'the wrist stays quiet during the snap');
+      }
+      if (t >= 0.802 && !snapped) {
+        snapped = true;
+        assert.ok(pinch.angleTo(middle.quaternion) > 0.33, 'middle finger snaps into the palm');
+        assert.ok(wrist().distanceTo(release) < 0.075, 'follow-through comes from the fingers');
+      }
     }
     await launch;
     assert.deepEqual(events, [['shoe', 'R'], ['target', 'L'], ['rim', 'R']]);

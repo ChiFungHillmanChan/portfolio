@@ -1,0 +1,158 @@
+{
+  "No more bets": [
+    0,
+    1.420583
+  ],
+  "Not enough money.": [
+    1.420583,
+    1.48675
+  ],
+  "zero, green": [
+    2.907333,
+    1.540792
+  ],
+  "one, red, odd": [
+    4.448125,
+    1.796375
+  ],
+  "two, black, even": [
+    6.2445,
+    1.816208
+  ],
+  "three, red, odd": [
+    8.060708,
+    1.824417
+  ],
+  "four, black, even": [
+    9.885125,
+    1.864417
+  ],
+  "five, red, odd": [
+    11.749542,
+    1.871458
+  ],
+  "six, black, even": [
+    13.621,
+    1.786667
+  ],
+  "seven, red, odd": [
+    15.407667,
+    1.946292
+  ],
+  "eight, black, even": [
+    17.353958,
+    1.766625
+  ],
+  "nine, red, odd": [
+    19.120583,
+    1.848333
+  ],
+  "ten, black, even": [
+    20.968917,
+    1.860667
+  ],
+  "eleven, black, odd": [
+    22.829583,
+    1.895417
+  ],
+  "twelve, red, even": [
+    24.725,
+    1.953458
+  ],
+  "thirteen, black, odd": [
+    26.678458,
+    2.027875
+  ],
+  "fourteen, red, even": [
+    28.706333,
+    2.1485
+  ],
+  "fifteen, black, odd": [
+    30.854833,
+    2.0205
+  ],
+  "sixteen, red, even": [
+    32.875333,
+    2.126833
+  ],
+  "seventeen, black, odd": [
+    35.002167,
+    2.16975
+  ],
+  "eighteen, red, even": [
+    37.171917,
+    2.086958
+  ],
+  "nineteen, red, odd": [
+    39.258875,
+    2.149125
+  ],
+  "twenty, black, even": [
+    41.408,
+    2.076083
+  ],
+  "twenty-one, red, odd": [
+    43.484083,
+    2.169917
+  ],
+  "twenty-two, black, even": [
+    45.654,
+    2.239167
+  ],
+  "twenty-three, red, odd": [
+    47.893167,
+    2.254833
+  ],
+  "twenty-four, black, even": [
+    50.148,
+    2.245542
+  ],
+  "twenty-five, red, odd": [
+    52.393542,
+    2.307208
+  ],
+  "twenty-six, black, even": [
+    54.70075,
+    2.243583
+  ],
+  "twenty-seven, red, odd": [
+    56.944333,
+    2.304708
+  ],
+  "twenty-eight, black, even": [
+    59.249042,
+    2.1825
+  ],
+  "twenty-nine, black, odd": [
+    61.431542,
+    2.145708
+  ],
+  "thirty, red, even": [
+    63.57725,
+    2.0495
+  ],
+  "thirty-one, black, odd": [
+    65.62675,
+    2.08375
+  ],
+  "thirty-two, red, even": [
+    67.7105,
+    2.315708
+  ],
+  "thirty-three, black, odd": [
+    70.026208,
+    2.149542
+  ],
+  "thirty-four, red, even": [
+    72.17575,
+    2.365458
+  ],
+  "thirty-five, black, odd": [
+    74.541208,
+    2.195833
+  ],
+  "thirty-six, red, even": [
+    76.737042,
+    2.337792
+  ]
+}

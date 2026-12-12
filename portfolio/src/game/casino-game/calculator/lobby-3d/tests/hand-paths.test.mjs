@@ -1,11 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 await import('../src/logic/hand-paths.js');
+await import('../src/logic/roulette-physics.js');
 const HP = globalThis.CASINO.handPaths;
 
 const IK_ACTIONS = ['dealCard', 'sweepChips', 'payChips', 'spinReach', 'spinFollow',
   'placeDolly', 'tapRack', 'washCards', 'shuffleRiffle',
-  'baccaratDeal', 'baccaratRest', 'baccaratCollect'];
+  'baccaratDeal', 'baccaratRest', 'baccaratCollect', 'rouletteLaunch', 'rouletteLaunchReverse'];
 
 test('every IK action has a valid path', () => {
   for (const name of IK_ACTIONS) {

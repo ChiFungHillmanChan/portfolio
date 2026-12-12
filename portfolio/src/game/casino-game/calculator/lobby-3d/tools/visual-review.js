@@ -276,6 +276,7 @@
     const far = n < 19 ? 36 : 1;
     const wagers = { straight: { [n]: 100, [near]: 25, [far]: 60 } };
     if (n === 17) {
+      Object.assign(wagers.straight, { 1: 25, 7: 10, 16: 10, 22: 25, 27: 10, 32: 50 });
       wagers.split = { '17-20': 10 };
       wagers.corner = { '13-14-16-17': 25 };
     }

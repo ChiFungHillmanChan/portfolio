@@ -252,7 +252,7 @@
     let activePathHook = null;
     let serviceLean = 0, serviceSide = 0, serviceYaw = 0;
     const gripOffset = { L: new THREE.Vector3(), R: new THREE.Vector3() };
-    const pinch = { ball: [0.024, -0.010, 0.019], chip: [0.021, -0.007, 0.022], rake: [0.005, -0.021, 0.022] };
+    const pinch = { ball: [0.024, -0.029, 0.021], chip: [0.021, -0.007, 0.022], rake: [0.005, -0.021, 0.022] };
     const pressOffset = new THREE.Vector3(0.027, -0.010, 0.058);
     const edgeOffset = new THREE.Vector3(0.027, -0.014, 0.029);
     let neutralLook = null;
@@ -264,13 +264,14 @@
       if (neutralLook) neck.rotation.copy(neutralLook);
       neutralLook = null;
     }
-    function poseDigits(side, grip = 'relaxed', pressure = 1, ease = 1, deal) {
+    function poseDigits(side, grip = 'relaxed', pressure = 1, ease = 1, deal, snap = 0) {
       const { grips } = C.ik;
       const shape = grips[grip] || grips.open;
       digits[side].forEach((joints, digit) => {
         joints.forEach((joint, i) => {
           const open = grips.open[digit][i];
           let angle = open + (shape[digit][i] - open) * pressure;
+          if (snap) angle += (grips.snap[digit][i] - angle) * snap;
           if (deal) {
             const draw = open + (grips.press[digit][i] - open) * deal.press;
             const bend = grips.pinch[digit][i] + (digit < 2 && i === 0 ? 0.18 : 0);
@@ -299,7 +300,7 @@
       return wrist.localToWorld(new THREE.Vector3(0, -0.017, 0.068).add(gripOffset[side]));
     }
 
-    function poseArm(side, target, palmAnchor, proximity = 0, deal) {
+    function poseArm(side, target, palmAnchor, proximity = 0, deal, wheelPitch = 0) {
       const shoulder = joints['shoulder' + side], elbow = joints['elbow' + side], wrist = joints['wrist' + side];
       const rootQ = group.getWorldQuaternion(new THREE.Quaternion());
       const scale = group.getWorldScale(new THREE.Vector3()).x;
@@ -324,6 +325,10 @@
         forward.y = 0;
         if (forward.lengthSq() < 1e-6) forward.set(0, 0, 1).applyQuaternion(rootQ);
         forward.normalize();
+        if (wheelPitch) {
+          forward.multiplyScalar(Math.cos(wheelPitch));
+          forward.y = -Math.sin(wheelPitch);
+        }
         if (deal) {
           const ahead = new THREE.Vector3(0, -Math.sin(deal.pitch), Math.cos(deal.pitch)).applyQuaternion(rootQ);
           forward.lerp(ahead, deal.weight).normalize();
@@ -363,7 +368,7 @@
         hands = { L: hands.R.map(w => w.offset ? { ...w, offset: [-w.offset[0], w.offset[1], w.offset[2]] } : w) };
       }
       const tracks = Object.entries(hands).map(([side, waypoints]) => ({
-        grip: path.grip === 'ball' && !waypoints.some(w => w.event === 'grab') ? 'open' : path.grip || 'open',
+        grip: path.wheel && side === 'L' ? 'press' : path.grip || 'open',
         side, start: path.anchor === 'palm' ? handContactWorld(side)
           : joints['wrist' + side].getWorldPosition(new THREE.Vector3()),
         waypoints: waypoints.map(w => {
@@ -383,6 +388,7 @@
         const hook = (dt = 1 / 60) => {
           if (tokens.arms !== token || app.roomGen !== gen) { hook.cancel(); return; }
           const t = app.REDUCED ? 1 : Math.min(1, (performance.now() - t0) / duration);
+          const wheel = path.wheel && C.handPaths.wheelPose(t);
           gaze.set(0, 0, 0);
           for (const track of tracks) {
             let previousAt = 0, previous = track.start;
@@ -392,8 +398,11 @@
               previousAt = waypoint.at; previous = waypoint.pos;
             }
             const portion = Math.min(1, Math.max(0, (t - previousAt) / (current.at - previousAt)));
-            const ease = path.deal || path.markerReach ? C.ik.smooth : C.tween.easings[current.ease || 'inOutCubic'];
-            const position = previous.clone().lerp(current.pos, ease(portion));
+            const ease = path.deal || path.markerReach || (wheel && !current.ease)
+              ? C.ik.smooth : C.tween.easings[current.ease || 'inOutCubic'];
+            const u = ease(portion);
+            const position = previous.clone().lerp(current.pos, u);
+            if (current.radius) C.handPaths.wheelArc(position, previous, current.pos, u, current.radius);
             position.y += (current.arc || 0) * 4 * portion * (1 - portion);
             if (path.deal && track.side === 'L') position.y -= C.handPaths.drawDrop(t);
             if (incoming.pitchVelocity && track.side === 'R') {
@@ -420,6 +429,10 @@
           const pitch = Math.atan2(1.4 - gaze.y, Math.hypot(gaze.x, gaze.z)) * 0.55 - lean * 0.6;
           neck.rotation.y = startLook.y + (angle * 0.50 - startLook.y) * blend * weight;
           neck.rotation.x = startLook.x + (pitch - startLook.x) * blend * weight;
+          if (wheel) {
+            neck.rotation.y += (0.56 - neck.rotation.y) * wheel.layout * weight;
+            neck.rotation.x += (0.19 - neck.rotation.x) * wheel.layout * weight;
+          }
           const proximity = tracks.length === 2 && path.grip === 'card'
             ? C.ik.smooth((0.29 - tracks[0].position.distanceTo(tracks[1].position)) / 0.15) : 0;
           if (free) {
@@ -440,8 +453,11 @@
               if (path.markerReach) offset.z += 0.025 * reach;
               if (track.side === 'L') offset.x *= -1;
             }
-            poseArm(track.side, track.position, path.anchor === 'palm', proximity, deal);
-            poseDigits(track.side, track.grip, pressure, deal || pressure === 1 ? 1 : 1 - Math.exp(-32 * dt), deal);
+            const driving = wheel && track.side === 'L';
+            if (driving) offset.copy(pressOffset).multiplyScalar(wheel.drive);
+            const snap = wheel && track.side === 'R' ? wheel.snap : 0;
+            poseArm(track.side, track.position, path.anchor === 'palm', proximity, deal, driving ? 0.47 * wheel.drive : 0);
+            poseDigits(track.side, track.grip, pressure, deal || snap || pressure === 1 ? 1 : 1 - Math.exp(-32 * dt), deal, snap);
           }
           for (const track of tracks) {
             for (const wp of track.waypoints) {
@@ -477,7 +493,7 @@
     }
 
     let travelCancel = null;
-    function walkTo(app, worldTarget, { ms, carry } = {}) {
+    function walkTo(app, worldTarget, { ms, carry, grip = 'chip' } = {}) {
       travelCancel?.(); activePathHook?.cancel(); clearLean();
       group.updateWorldMatrix(true, true);
       const destination = new THREE.Vector3(...worldTarget);
@@ -497,6 +513,10 @@
           const weight = C.ik.smooth(Math.min(t, 1 - t) / 0.18);
           group.position.lerpVectors(start, destination, progress);
           group.quaternion.slerpQuaternions(facing, travelQ, weight);
+          if (grip === 'rake') {
+            spine.rotation.y += 0.46 * weight - serviceYaw;
+            serviceYaw = 0.46 * weight;
+          }
           // Alternate stance and swing on a distance clock. In stance the
           // ankle travels backwards relative to the hips exactly as fast
           // as the body advances. Solve both knees against the same pelvis.
@@ -523,8 +543,13 @@
               if (carry === side) {
                 const held = joints['wrist' + side].userData.basePalmPos.clone();
                 held.y += 0.08 * weight;
+                if (grip === 'rake') {
+                  held.x += 0.15 * weight;
+                  held.z -= 0.085 * weight;
+                  gripOffset[side].set(...pinch.rake).multiplyScalar(weight);
+                }
                 poseArm(side, group.localToWorld(held), true);
-                poseDigits(side, 'chip', weight);
+                poseDigits(side, grip, weight);
               } else arm.rotation.x += (0.26 + sign * 0.19 * Math.cos(phase * Math.PI * 2)) * weight;
             }
           }
@@ -532,6 +557,10 @@
         };
         hook.cancel = () => {
           app.offFrame(hook); group.quaternion.copy(facing);
+          if (grip === 'rake' && !activePathHook) {
+            clearLean();
+            if (carry) gripOffset[carry].set(0, 0, 0);
+          }
           spine.position.y = HIP_Y;
           for (const side of ['L', 'R']) {
             joints['hip' + side].position.y = HIP_Y;
