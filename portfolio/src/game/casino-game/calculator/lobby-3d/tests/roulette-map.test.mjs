@@ -1,15 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { betSpots, boardStats, onRacetrack, rouletteHit } from '../roulette-map.js';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+import { betSpots, boardStats, EU_WHEEL, rouletteHit } from '../roulette-map.js';
 
-// Fixture mirrors the FELT constants printed by
-// src/floor/tables/roulette-table.js (C.floor.ROULETTE_FELT).
-const G = {
-  W: 1280, H: 640, FW: 3.28, FD: 1.48,
-  LX: 150, RX: 1270, ZERO_W: 80, COL_W: 120,
-  GY: 194, ROW_H: 92, ROW_GAP: 8, DOZEN_H: 52, EVEN_H: 52,
-  TRACK_Y: 16, TRACK_H: 160,
-};
+// Use the live print, including the sloping call boundaries and curved ends.
+const CASINO = { roulettePhysics: { EU_WHEEL } };
+vm.runInNewContext(readFileSync(new URL('../src/floor/tables/roulette-table.js', import.meta.url), 'utf8'), { CASINO });
+const G = CASINO.floor.ROULETTE_FELT;
 const empty = { straight: {}, split: {}, street: {}, trio: {}, corner: {}, line: {}, column: {}, dozen: {}, firstFour: 0, topLine: 0, red: 0, black: 0, even: 0, odd: 0, low: 0, high: 0 };
 const bets = (over) => ({ ...empty, ...over });
 const one = (b) => {
@@ -17,15 +15,6 @@ const one = (b) => {
   assert.equal(s.length, 1);
   return s[0];
 };
-
-test('the racetrack opens grouped bets without betting on the nearby grid or chip apron', () => {
-  for (const [px, py, opens] of [[160, 96, true], [1220, 110, true], [650, 32, true],
-    [150, 19, false], [640, 182, false], [78, 96, false], [512, 200, false]]) {
-    const x = (px / G.W - 0.5) * G.FW, z = (py / G.H - 0.5) * G.FD;
-    assert.equal(onRacetrack(x, z, G), opens);
-    if (opens) assert.equal(rouletteHit(x, z, G), null);
-  }
-});
 
 test('empty bet state maps to no spots', () => {
   assert.deepEqual(betSpots(bets({}), G), []);
@@ -130,6 +119,51 @@ test('US tokens fold onto the European layout', () => {
 
 // Hit testing accepts the same table-local metres as the rendered chips.
 const hitPx = (x, y) => rouletteHit((x / G.W - 0.5) * G.FW, (y / G.H - 0.5) * G.FD, G);
+
+test('all 37 racetrack numbers select wheel neighbours, including the curved ends', () => {
+  const { lcx, rcx, cy, outerR, innerR, top, bottom, gap, left, right } = G.track;
+  const mid = (innerR + outerR) / 2;
+  const picked = [];
+  const pick = (x, y, n) => {
+    const hit = hitPx(x, y);
+    assert.equal(hit.type, 'neighbour');
+    assert.equal(hit.value, String(n));
+    assert.match(hit.label, /5 chips/);
+    picked.push(n);
+  };
+  for (const row of [top, bottom]) {
+    row.numbers.forEach((n, i) => pick(lcx + (i + 0.5) * row.step - gap / 2, cy + (row === top ? -mid : mid), n));
+  }
+  for (const [numbers, x, start] of [[left, lcx, Math.PI / 2], [right, rcx, -Math.PI / 2]]) {
+    numbers.forEach((n, i) => {
+      const angle = start + (i + 0.5) * Math.PI / numbers.length;
+      pick(x + mid * Math.cos(angle), cy + mid * Math.sin(angle), n);
+    });
+  }
+  assert.deepEqual(picked.sort((a, b) => a - b), Array.from({ length: 37 }, (_, n) => n));
+  assert.equal(hitPx(lcx + top.step - gap / 2, cy - mid), null, 'gap between numbers');
+  assert.equal(hitPx(rcx + mid, cy), null, 'line between wedges');
+  assert.equal(hitPx(lcx, cy - innerR), null, 'line between numbers and calls');
+});
+
+test('call targets follow the printed diagonal dividers and stop at the track edge', () => {
+  const { cy, innerR, dividers } = G.track;
+  const sections = ['tiers', 'orphelins', 'voisins'];
+  for (const [i, d] of dividers.entries()) {
+    for (const t of [0.1, 0.5, 0.9]) {
+      const x = d.top * (1 - t) + d.bottom * t, y = cy + (2 * t - 1) * innerR;
+      assert.equal(hitPx(x - 4, y).type, 'call');
+      assert.equal(hitPx(x - 4, y).value, sections[i]);
+      assert.equal(hitPx(x + 4, y).value, sections[i + 1]);
+      assert.equal(hitPx(x, y), null);
+    }
+  }
+  assert.match(hitPx(350, cy).label, /6 chips/);
+  assert.match(hitPx(620, cy).label, /5 chips/);
+  assert.match(hitPx(1000, cy).label, /9 chips/);
+  for (const [px, py] of [[150, 19], [640, 182], [78, 96], [640, 17]]) assert.equal(hitPx(px, py), null);
+});
+
 function roundTrip(type, key) {
   const amount = key == null ? 10 : { [key]: 10 };
   const { x, z } = one({ [type]: amount });
@@ -201,7 +235,7 @@ test('empty cloth, the two chamfered zero corners and invalid coordinates never 
   for (const [x, y] of [
     [G.LX + 1, G.GY + 1], [G.LX + 1, bottom - 1],
     [G.LX - 1, G.GY + G.ROW_H], [G.RX + 1, G.GY + G.ROW_H],
-    [G.W / 2, G.TRACK_Y + G.TRACK_H / 2], [G.W / 2, G.GY - 1],
+    [G.W / 2, G.TRACK_Y + G.TRACK_H + 1], [G.W / 2, G.GY - 1],
     [0, 0], [G.W, G.H], [NaN, G.GY + 1], [G.W / 2, NaN], [Infinity, 0],
   ]) assert.equal(hitPx(x, y), null, 'empty or invalid at ' + x + ', ' + y);
   assert.equal(hitPx(G.LX + 24, G.GY + 2)?.value, '0');

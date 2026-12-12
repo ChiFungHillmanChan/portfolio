@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { cashierCard, barCard, buyInCard, mountWalletPill } from '../ui.js';
+import { cashierCard, barCard, buyInCard, mountWalletPill, sitdownCard } from '../ui.js';
 
 const flush = () => new Promise(resolve => setImmediate(resolve));
 function setup() {
@@ -15,6 +15,27 @@ function setup() {
   };
   return { dom, wallet, buys: () => buys, close(card) { card.dispatchEvent(new dom.window.Event('card:teardown')); dom.window.close(); } };
 }
+
+test('roulette dealer explains a short buy-in once and the seat unlocks after a purchase', async () => {
+  const h = setup();
+  let warnings = 0, refresh;
+  h.wallet.subscribe = fn => { refresh = fn; return () => {}; };
+  const card = sitdownCard({
+    table: { minBet: 600, tierName: 'High', key: 'high' }, gameName: 'Roulette',
+    walletClient: h.wallet, onPlay() {}, onNotNow() {}, onShortfall() { warnings++; },
+  });
+  try {
+    refresh();
+    assert.equal(warnings, 1);
+    assert.match(card.querySelector('.sit-hint').textContent, /Dealer.*Not enough money.*600 chips/);
+    assert.equal(card.querySelector('[data-act="play"]').disabled, true);
+    card.querySelector('.sit-buyin-amt').value = '100';
+    card.querySelector('.sit-buyin').click();
+    await flush();
+    assert.ok(card.querySelector('.sit-hint').hidden);
+    assert.equal(card.querySelector('[data-act="play"]').disabled, false);
+  } finally { h.close(card); }
+});
 
 test('cashier performs one wallet exchange, then shows the matching service action', async () => {
   const h = setup(), calls = [];

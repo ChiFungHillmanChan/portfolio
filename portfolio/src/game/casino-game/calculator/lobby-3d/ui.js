@@ -184,7 +184,7 @@ export function checkinCard({ error, busy, authUnavailable, onSignIn, onNotNow, 
   return card;
 }
 
-export function sitdownCard({ table, gameName, walletClient, onNotNow, onPlay }) {
+export function sitdownCard({ table, gameName, walletClient, onNotNow, onPlay, onShortfall }) {
   const title = table.key ? `${gameName} — ${table.tierName}` : gameName;
   const card = el(`
     <div class="floor-card" role="dialog" aria-label="Sit down at ${title}">
@@ -209,6 +209,7 @@ export function sitdownCard({ table, gameName, walletClient, onNotNow, onPlay })
   const buyinRow = card.querySelector('.sit-buyin-row');
   const amtEl = card.querySelector('.sit-buyin-amt');
   const playBtn = card.querySelector('[data-act="play"]');
+  let warned = false;
 
   const render = () => {
     const chips = walletClient && walletClient.getBalance ? walletClient.getBalance() : null;
@@ -232,6 +233,11 @@ export function sitdownCard({ table, gameName, walletClient, onNotNow, onPlay })
       hintEl.hidden = true;
       buyinRow.hidden = true;
     }
+    if (insufficient && onShortfall) {
+      hintEl.textContent = 'Dealer · Not enough money. ' + hintEl.textContent;
+      if (!warned) onShortfall();
+    }
+    warned = insufficient;
   };
 
   card.querySelector('.sit-buyin').addEventListener('click', () => {
@@ -247,6 +253,7 @@ export function sitdownCard({ table, gameName, walletClient, onNotNow, onPlay })
         hintEl.textContent = err && err.code === 'insufficient-cash'
           ? 'Not enough in your wallet for that buy-in.'
           : 'Buy-in failed — please try again.';
+        if (err?.code === 'insufficient-cash') onShortfall?.();
       });
   });
   card.querySelector('.btn-dim').addEventListener('click', onNotNow);

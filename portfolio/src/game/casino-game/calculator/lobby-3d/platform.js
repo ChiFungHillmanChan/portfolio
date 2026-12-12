@@ -7,7 +7,7 @@ import { buildFloorModel } from './floor-model.js';
 import { initialReception, receptionReduce, canPassTurnstile } from './reception-model.js';
 import { formatChips } from '../js/wallet/table-config.js';
 import * as UI from './ui.js';
-import { openRouletteLive, closeRouletteLive, rouletteLiveActive, rouletteSpinning, refreshRouletteWallet } from './roulette-live.js';
+import { openRouletteLive, closeRouletteLive, rouletteLiveActive, rouletteSpinning, refreshRouletteWallet, rouletteShortfall } from './roulette-live.js';
 import { openCardLive, closeCardLive, cardLiveActive, cardRoundInFlight } from './blackjack-live.js';
 import { mountTraining } from './uth-training.js';
 import { BLIND_PAYS, TRIPS_PAYS, CAT_NAMES } from './uth-lesson.js';
@@ -271,6 +271,7 @@ function showProximityCard(anchor) {
       table: anchor.table,
       gameName: section ? section.gameName : '',
       walletClient: walletClient(),
+      onShortfall: section?.id === 'roulette' ? () => rouletteShortfall(anchor.table.id) : null,
       onNotNow: () => cards.hide('sitdown'),
       onPlay: liveOpen ? () => { cards.hide(); liveOpen(); } : null,
     }));

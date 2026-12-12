@@ -47,6 +47,14 @@ function isRouletteWalletBusy() {
     return betCommitInFlight || isSpinning();
 }
 
+const is3DRoulette = document.documentElement.classList.contains('embed-3d');
+
+function showShortfall(required, available = getCurrentBankroll() - getTotalWagered()) {
+    const need = required.toLocaleString();
+    const left = Math.max(0, available).toLocaleString();
+    showBetError(`${need} chips needed. You have ${left} available.`, 'insufficient-balance');
+}
+
 /**
  * Initialize all event handlers
  */
@@ -407,6 +415,12 @@ async function handleSpinClick() {
     const session = window.rouletteWallet;
     if (!session) return;
 
+    // A wallet refresh may have reduced the balance since the last bet.
+    if (is3DRoulette && getTotalWagered() > getCurrentBankroll()) {
+        showShortfall(getTotalWagered(), getCurrentBankroll());
+        return;
+    }
+
     // Store current bets for repeat feature
     // IMPORTANT: Always store the current bets (even if empty/null)
     // This ensures "Repeat" only repeats the LAST spin's bets, not older bets
@@ -454,7 +468,12 @@ async function handleSpinClick() {
         } catch (err) {
             // insufficient-balance / too-fast / over-table-max / round-in-progress
             // → stay in BETTING, do not transition to SPINNING.
-            showBetError(WALLET_ERR_MSG[err.code] || 'Bet rejected');
+            // The rejected commit can mean our local balance is stale.
+            if (is3DRoulette && ['insufficient-balance', 'insufficient-chips', 'insufficient'].includes(err.code)) {
+                showBetError('Check your chip balance before trying again.', 'insufficient-balance');
+            } else {
+                showBetError(WALLET_ERR_MSG[err.code] || 'Bet rejected');
+            }
             betCommitInFlight = false;
             updateButtonStates(); // phase is still BETTING — re-enable Spin
             return;
@@ -492,6 +511,11 @@ async function handleSpinClick() {
             try {
                 const { balance } = await session.settle(Math.round(resolution.totalWinnings));
                 syncBankrollFromWallet(balance);
+                // Only a settled balance is final. A winning payout may cover
+                // the minimum even when the original debit left zero chips.
+                if (is3DRoulette && balance < window.rouletteTable.min) {
+                    showShortfall(window.rouletteTable.min, balance);
+                }
             } catch (err) {
                 // Settle failed (network/server error). The round stays open
                 // server-side; the next commitBet attempt will surface
@@ -602,6 +626,7 @@ function handleSkipSpins() {
  * Handle repeat bets button
  */
 function handleRepeatBets() {
+    if (is3DRoulette && (isRouletteWalletBusy() || window.rouletteWalletRefreshing)) return;
     const lastBets = getLastBets();
     if (!lastBets) return;
     
@@ -610,6 +635,8 @@ function handleRepeatBets() {
         renderPlacedChips();
         updateTotalBetDisplay();
         updateButtonStates();
+    } else if (is3DRoulette) {
+        showShortfall(calculateTotalWagered(lastBets), getCurrentBankroll());
     } else {
         alert('Cannot afford to repeat last bets.');
     }
@@ -620,6 +647,7 @@ function handleRepeatBets() {
  */
 function handleDoubleBets() {
     if (getGamePhase() !== GAME_PHASES.BETTING) return;
+    if (is3DRoulette && (isRouletteWalletBusy() || window.rouletteWalletRefreshing)) return;
     if (!hasBets()) return;
     
     const success = doubleAllBets(getCurrentBankroll());
@@ -627,6 +655,8 @@ function handleDoubleBets() {
         renderPlacedChips();
         updateTotalBetDisplay();
         updateButtonStates();
+    } else if (is3DRoulette) {
+        showShortfall(getTotalWagered());
     } else {
         alert('Cannot afford to double bets.');
     }
@@ -680,6 +710,7 @@ function handleSameBets() {
             renderPlacedChips();
             updateTotalBetDisplay();
         } else {
+            if (is3DRoulette && lastBets) showShortfall(calculateTotalWagered(lastBets), getCurrentBankroll());
             clearAllBets();
             renderPlacedChips();
             updateTotalBetDisplay();
@@ -803,8 +834,41 @@ function handleCollapsibleToggle(e) {
  * Handle chip selection
  */
 function handleChipSelect(value) {
+    if (is3DRoulette) {
+        if (getGamePhase() !== GAME_PHASES.BETTING || isRouletteWalletBusy() || window.rouletteWalletRefreshing) return;
+        if (!canAffordBet(value, getCurrentBankroll(), getTotalWagered())) {
+            showShortfall(value);
+            return;
+        }
+    }
     setSelectedChip(value);
     renderChipSelector();
+}
+
+// Validate the whole request before placing its first chip. Each component
+// names a distinct spot and its number of units, as in CALL_BETS.
+function canAddChips(components, chipValue) {
+    const cost = components.reduce((sum, bet) => sum + bet.amount * chipValue, 0);
+    const total = getTotalWagered();
+    if (is3DRoulette) {
+        if (!window.rouletteWallet || isRouletteWalletBusy() || window.rouletteWalletRefreshing) return false;
+        // Never silently downsize a 3D wager to a different denomination.
+        if (!canAffordBet(cost, getCurrentBankroll(), total)) {
+            showShortfall(cost);
+            return false;
+        }
+    }
+    const max = gameState.config.maxBet;
+    if (components.some(bet => getBetAmount(bet.type, bet.value) + bet.amount * chipValue > max)) {
+        showBetError(`Max ${max.toLocaleString()} per spot`);
+        return false;
+    }
+    const tableTotal = window.rouletteTable?.maxTotalBet ?? Infinity;
+    if (total + cost > tableTotal) {
+        showBetError(`Table max is ${tableTotal.toLocaleString()} total`);
+        return false;
+    }
+    return true;
 }
 
 /**
@@ -821,26 +885,7 @@ function handleBetPlacement(betType, betValue, e) {
     const chipValue = getSelectedChip();
     const totalWagered = getTotalWagered();
     const currentBankroll = getCurrentBankroll();
-    const remainingBankroll = currentBankroll - totalWagered;
-
-    // Enforce the per-spot max bet limit (client-side UX guard; the server
-    // also caps, but a friendly message here beats a silent server reject).
-    // Only the MAX is enforced at placement time — the MIN (100) is not,
-    // since players build a spot up chip by chip starting from 0.
-    const maxBet = gameState.config.maxBet;
-    const spotTotal = getBetAmount(betType, betValue) + chipValue;
-    if (spotTotal > maxBet) {
-        showBetError(`Max ${maxBet.toLocaleString()} per spot`);
-        return;
-    }
-
-    // Table-total cap for the active stake tier (friendly mirror of the
-    // server's over-table-max reject).
-    const tableTotal = window.rouletteTable ? window.rouletteTable.maxTotalBet : Infinity;
-    if (totalWagered + chipValue > tableTotal) {
-        showBetError(`Table max is ${tableTotal.toLocaleString()} total`);
-        return;
-    }
+    if (!canAddChips([{ type: betType, value: betValue, amount: 1 }], chipValue)) return;
 
     // Check if can afford this bet
     if (!canAffordBet(chipValue, currentBankroll, totalWagered)) {
@@ -945,14 +990,15 @@ function updateButtonStates() {
     }
 
     if (doubleBtn) {
-        // Can double if there are bets and player can afford to double
+        // The 3D dealer explains shortfalls when tapped. doubleAllBets still
+        // checks the balance before changing any wager.
         const currentTotal = getTotalWagered();
         const canAffordDouble = currentTotal * 2 <= getCurrentBankroll();
-        doubleBtn.disabled = phase !== GAME_PHASES.BETTING || !hasBetsPlaced || !canAffordDouble;
+        doubleBtn.disabled = phase !== GAME_PHASES.BETTING || !hasBetsPlaced || (!is3DRoulette && !canAffordDouble);
     }
 
     if (repeatBtn) {
-        repeatBtn.disabled = phase !== GAME_PHASES.BETTING || !hasLastBets || !canAfford;
+        repeatBtn.disabled = phase !== GAME_PHASES.BETTING || !hasLastBets || (!is3DRoulette && !canAfford);
     }
     
     if (autoRepeatBtn) {
@@ -1484,7 +1530,8 @@ function processAutoRepeat() {
         const canRestore = restoreBets(autoRepeatState.betsSnapshot, getCurrentBankroll());
         if (!canRestore) {
             // Can't afford to continue, stop auto-repeat
-            alert('Cannot afford to continue auto-repeat. Stopping.');
+            if (is3DRoulette) showShortfall(calculateTotalWagered(autoRepeatState.betsSnapshot), getCurrentBankroll());
+            else alert('Cannot afford to continue auto-repeat. Stopping.');
             stopAutoRepeat();
         }
     }

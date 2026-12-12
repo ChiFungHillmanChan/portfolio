@@ -314,6 +314,7 @@ function hideGameOverOverlay() {
  * Render bankroll display
  */
 function renderBankroll() {
+    if (is3DRoulette) renderChipSelector();
     const amountEl = document.getElementById('bankrollAmount');
     const profitEl = document.getElementById('profitAmount');
     const actionBarBankrollEl = document.getElementById('actionBarBankroll');
@@ -358,7 +359,7 @@ function renderChipSelector() {
         return `
             <button class="chip chip-${value} ${isSelected ? 'selected' : ''} ${!isAvailable ? 'disabled' : ''}"
                     data-value="${value}"
-                    ${!isAvailable ? 'disabled' : ''}
+                    ${!isAvailable && !is3DRoulette ? 'disabled' : ''}
                     onclick="handleChipSelect(${value})">
                 ${value >= 1000 ? (value / 1000) + 'K' : value}
             </button>

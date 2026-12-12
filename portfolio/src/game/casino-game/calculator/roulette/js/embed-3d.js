@@ -20,6 +20,12 @@
     const ORIGIN = window.location.origin;
     const post = (msg) => window.parent.postMessage({ source: 'cg-roulette', ...msg }, ORIGIN);
 
+    // The compact iframe can be shorter than a single popup. Let the dealer
+    // present rejections above the 3D felt, in either betting layout.
+    window.showBetError = (message, code) => {
+        post({ type: 'bet-error', message, insufficient: code === 'insufficient-balance' });
+    };
+
     // Every bet mutation (place/remove/clear/undo/double/repeat/call bets,
     // and the post-settlement clear) funnels through renderPlacedChips.
     const origRenderPlacedChips = window.renderPlacedChips;
@@ -76,7 +82,11 @@
         return out;
     };
 
-    // Accept only a cell the current European betting grid actually exposes.
+    // Both racetracks use one range, owned by the game like the selected chip.
+    const { minNeighbours, maxNeighbours } = NEIGHBOUR_BET_CONFIG;
+    const ranges = Array.from({ length: maxNeighbours - minNeighbours + 1 }, (_, i) => i + minNeighbours);
+
+    // Accept only a cell the current European grid or racetrack exposes.
     // The game remains the sole owner of the selected chip, limits and debit.
     window.addEventListener('message', ev => {
         if (ev.origin !== ORIGIN || ev.source !== window.parent || !window.rouletteWallet) return;
@@ -84,13 +94,27 @@
         if (!d || d.source !== 'cg-lobby') return;
         if (d.type === 'layout') {
             document.documentElement.classList.toggle('felt-mode', !!d.compact);
+            if (d.compact) post({ type: 'neighbour-range', range: getNeighbourRange(), ranges });
             if (!d.compact && d.track && !isRacetrackModeActive()) handleViewToggle();
             if (document.scrollingElement) document.scrollingElement.scrollTop = 0;
             return;
         }
-        if (d.type !== 'felt-bet' || !document.documentElement.classList.contains('felt-mode')
-            || isRouletteWalletBusy() || window.rouletteWalletRefreshing
+        if (!document.documentElement.classList.contains('felt-mode')) return;
+        if (d.type === 'neighbour-range' && ranges.includes(d.range)) {
+            setNeighbourRange(d.range);
+            return;
+        }
+        if (d.type !== 'felt-bet' || isRouletteWalletBusy() || window.rouletteWalletRefreshing
             || getGamePhase() !== GAME_PHASES.BETTING) return;
+        if (d.betType === 'call') {
+            if (['tiers', 'orphelins', 'voisins'].includes(d.betValue)) handleCallBetClick(d.betValue);
+            return;
+        }
+        if (d.betType === 'neighbour') {
+            const number = getRouletteConfig().wheelSequence.find(n => String(n) === d.betValue);
+            if (Number.isInteger(number)) handleNeighbourBetClick(number);
+            return;
+        }
         const cells = document.querySelectorAll('#bettingTable [data-bet-type]');
         const match = Array.from(cells).find(cell => cell.dataset.betType === d.betType && cell.dataset.betValue === d.betValue);
         if (match) handleBetPlacement(d.betType, d.betValue);

@@ -81,6 +81,7 @@ html.embed-3d:not(.felt-mode) #actionBar {
 
 /* The actual chip rack and spin controls remain in the game. In compact
    mode the parent projects clicks onto the fully visible Three.js felt. */
+html.embed-3d #chipRack .chip.disabled { opacity: .5; filter: grayscale(100%); }
 html.embed-3d.felt-mode body { background: #0c1719; }
 html.embed-3d.felt-mode #bettingInterface,
 html.embed-3d.felt-mode .chip-selector-label,

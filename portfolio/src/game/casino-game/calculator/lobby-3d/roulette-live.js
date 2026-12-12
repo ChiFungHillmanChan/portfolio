@@ -10,10 +10,18 @@
 //   ball landed   → result appended to the table's tote board, then the game
 //                   is told to reveal/settle and betting reopens.
 import { bindFelt } from './felt-input.js';
-import { betSpots, boardStats, EU_WHEEL, onRacetrack, rouletteHit } from './roulette-map.js';
+import { betSpots, boardStats, EU_WHEEL, rouletteHit, settlementSpots } from './roulette-map.js';
 import { bannerSub, resultSpeech } from './roulette-call.js';
 
 let active = null;
+const NO_FUNDS = 'Not enough money.';
+
+export function rouletteShortfall(tableId) {
+  const C = globalThis.CASINO;
+  const rig = C.floor.rouletteRigs?.get(tableId);
+  if (!C.app.REDUCED) rig?.userData.dealerRig?.play?.(C.app, 'headShake');
+  C.sound?.say?.(NO_FUNDS);
+}
 
 export const rouletteLiveActive = () => !!active;
 export const rouletteSpinning = () => !!(active && active.spinning());
@@ -68,8 +76,11 @@ export function openRouletteLive({ table }) {
   wrap.id = 'rouletteLive';
   wrap.innerHTML = `
     <div class="rl-bar">
-      <span class="rl-title">${(table.tierName || '').toUpperCase()} ROULETTE · ${table.limitsText || ''}</span>
+      <span class="rl-title"><span>${(table.tierName || '').toUpperCase()} ROULETTE · </span>${table.limitsText || ''}</span>
       <span class="rl-status" aria-live="polite"></span>
+      <label class="rl-neighbours" hidden><span>Neighbours</span>
+        <select aria-label="Wheel neighbours on each side"></select>
+      </label>
       <button type="button" class="rl-layout" hidden>All bets</button>
       <button type="button" class="rl-leave">Leave table</button>
     </div>
@@ -78,9 +89,36 @@ export function openRouletteLive({ table }) {
   document.body.appendChild(wrap);
   const iframe = wrap.querySelector('iframe');
   const status = wrap.querySelector('.rl-status');
+  const feltHint = 'Tap the grid or racetrack';
   const postToGame = (msg) => {
     iframe.contentWindow && iframe.contentWindow.postMessage({ source: 'cg-lobby', ...msg }, window.location.origin);
   };
+
+  // A world-space speech bubble is cropped by the betting camera. Keep
+  // one accessible caption in view without stealing the next tap.
+  const notice = document.createElement('div');
+  notice.className = 'rl-dealer';
+  notice.setAttribute('role', 'alert');
+  notice.hidden = true;
+  notice.innerHTML = '<strong>Dealer</strong> <span></span>';
+  document.body.appendChild(notice);
+  let noticeTimer, speaking = false;
+  function clearNotice() {
+    clearTimeout(noticeTimer);
+    notice.hidden = true;
+    speaking = false;
+  }
+  function dealerNotice({ message, insufficient }) {
+    if (typeof message !== 'string') return;
+    notice.querySelector('span').textContent = insufficient ? `${NO_FUNDS} ${message}` : message;
+    notice.hidden = false;
+    if (insufficient && !speaking) {
+      speaking = true;
+      rouletteShortfall(table.id);
+    }
+    clearTimeout(noticeTimer);
+    noticeTimer = setTimeout(clearNotice, 3500);
+  }
 
   let lastBets = null;
   let spinning = false;
@@ -106,6 +144,7 @@ export function openRouletteLive({ table }) {
 
   async function runSpin(result) {
     if (spinning || closed) return;
+    clearNotice();
     spinning = true;
     status.textContent = 'No more bets — spinning…';
     C.sound?.sayNoMoreBets();
@@ -126,26 +165,12 @@ export function openRouletteLive({ table }) {
     await rig.userData.placeDolly(result);
     if (closed) return;
     if (lastBets) {
-      const RC = globalThis.CASINO.rouletteCover;
-      const { losing, wins } = RC.splitByOutcome(lastBets, result);
-      const losingSpots = betSpots(losing, G);
-      // one spot per winning bet entry so each carries its own payout factor
-      const winningSpots = wins.map((w) => {
-        const single = w.key === null
-          ? { [w.type]: w.amount }
-          : { [w.type]: { [w.key]: w.amount } };
-        const [spot] = betSpots(single, G);
-        return spot ? { ...spot, factor: w.factor } : null;
-      }).filter(Boolean);
       await rig.userData.settleBets({
-        losingSpots, winningSpots,
+        ...settlementSpots(C.rouletteCover.splitByOutcome(lastBets, result), G),
         onBank: () => { if (!closed) frame(poses.bank, 720); },
         onPush: () => { if (!closed) frame(poses.settle, 740); },
       });
       if (closed) return;
-      // With no winning stacks there was no push to carry the camera
-      // back over the felt. Follow the dealer to the marker as they walk.
-      if (losingSpots.length && !winningSpots.length && !C.app.REDUCED) frame(poses.settle, 740);
     }
     await rig.userData.liftDolly();
     if (closed) return;
@@ -167,30 +192,36 @@ export function openRouletteLive({ table }) {
         postToGame({ type: 'reveal' });
         await frame(poses.betting, 720);
         wrap.classList.remove('rl-hidden');
-        status.textContent = compact ? 'Tap a number, line or outside bet' : '';
+        status.textContent = compact ? feltHint : '';
         spinning = false;
+        // The dealer can put away sorted chips while the player bets.
+        // The next spin or leaving the table interrupts this background job.
+        if (!closed) rig.userData.sortChips?.().catch(error => console.warn('[roulette] chip separator', error));
       }
     }
   }
 
   let compact = false, ready = false;
   const toggle = wrap.querySelector('.rl-layout');
-  function setCompact(value, track = false) {
+  const neighbours = wrap.querySelector('.rl-neighbours');
+  const range = neighbours.querySelector('select');
+  range.onchange = () => postToGame({ type: 'neighbour-range', range: Number(range.value) });
+  function setCompact(value) {
     compact = value;
+    neighbours.hidden = true; // the full picker may have changed the range
     toggle.textContent = compact ? 'All bets' : 'Use 3D felt';
     toggle.setAttribute('aria-expanded', String(!compact));
     wrap.classList.toggle('rl-compact', compact);
-    status.textContent = compact ? 'Tap a number, line or outside bet' : '';
-    postToGame({ type: 'layout', compact, ...(track && { track }) });
+    status.textContent = compact ? feltHint : '';
+    postToGame({ type: 'layout', compact });
   }
   toggle.onclick = () => setCompact(!compact);
   const unbind = bindFelt(C.app, rig, 0.86, (x, z) => {
     if (!ready || !compact || spinning) return null;
-    if (onRacetrack(x, z, G)) return { track: true, label: 'Open neighbour and call bets' };
-    return rouletteHit(x, z, G);
+    const spot = rouletteHit(x, z, G, Number(range.value));
+    return spot?.type === 'neighbour' && neighbours.hidden ? null : spot;
   }, spot => {
-    if (spot.track) setCompact(false, true);
-    else postToGame({ type: 'felt-bet', betType: spot.type, betValue: spot.value });
+    postToGame({ type: 'felt-bet', betType: spot.type, betValue: spot.value });
   }, wrap);
 
   let lastBetTotal = 0;
@@ -201,15 +232,30 @@ export function openRouletteLive({ table }) {
     if (d.type === 'ready') {
       ready = true; toggle.hidden = false;
       setCompact(true);
+    } else if (d.type === 'neighbour-range' && compact && Array.isArray(d.ranges)) {
+      if (!range.options.length) {
+        for (const n of d.ranges) {
+          const option = document.createElement('option');
+          option.value = n;
+          option.textContent = '±' + n + ' · ' + (2 * n + 1) + ' chips';
+          range.appendChild(option);
+        }
+      }
+      range.value = d.range;
+      neighbours.hidden = !range.value;
     } else if (d.type === 'wallet-refresh-ready') {
       // A purchase may complete while the iframe's module imports load.
       if (walletRefreshPending) postToGame({ type: 'wallet-refresh' });
     } else if (d.type === 'wallet-refreshed') {
       walletRefreshPending = false;
+      if (d.ok) clearNotice();
+    } else if (d.type === 'bet-error') {
+      dealerNotice(d);
     } else if (d.type === 'bets') {
       lastBets = d.bets;
       rig.userData.setBets(betSpots(d.bets, G));
       if (typeof d.total === 'number') {
+        if (d.total > 0) clearNotice();
         if (d.total > lastBetTotal) C.sound?.play('chip');
         else if (d.total === 0 && lastBetTotal > 0) C.sound?.play('chipSweep');
         lastBetTotal = d.total;
@@ -227,6 +273,8 @@ export function openRouletteLive({ table }) {
     unbind();
     rig.userData.setSeated?.(false);
     if (quicknav) quicknav.hidden = false;
+    clearNotice();
+    notice.remove();
     wrap.remove();
     rig.userData.setBets([]);
     C.app.tableBusy = null;

@@ -10,6 +10,18 @@
   const EASINGS = ['inOutCubic', 'outCubic', 'outQuart', 'outBack', 'accelerate'];
 
   const twoHands = waypoints => ({ L: waypoints(1), R: waypoints(-1) });
+  // Approach the knob from above, pause on contact and come straight
+  // back up. Both trips use the same path, including at the rack.
+  const markerReach = z => Math.max(0, Math.min(1, (z - 0.40) / 0.72)) ** 1.45;
+  const markerPath = (ref, event) => ({
+    dur: 840, continuous: true, grip: 'chip', anchor: 'palm', markerReach, hands: { L: [
+      { at: 0.32, ref, offset: [0, 0.08, 0], arc: 0.045 },
+      { at: 0.46, ref, event },
+      { at: 0.54, ref },
+      { at: 0.68, ref, offset: [0, 0.08, 0] },
+      { at: 1, rest: true, arc: 0.045 },
+    ] },
+  });
   // The right hand lifts clear, winds the ball back over the track, then
   // snaps through release. The left hand sets the rotor moving first.
   // Reverse the strokes, keeping the pickup hand on its side of the body.
@@ -178,16 +190,8 @@
       { at: 0.74, ref: 'target', offset: [0, 0.078, 0] },
       { at: 1, rest: true },
     ] } },
-    rouletteMarker: { dur: 560, continuous: true, grip: 'chip', anchor: 'palm', hands: { L: [
-      { at: 0.4, ref: 'rack', event: 'grab' },
-      { at: 0.69, ref: 'rack', offset: [0, 0.115, -0.02] },
-      { at: 1, rest: true },
-    ] } },
-    rouletteSetMarker: { dur: 650, continuous: true, grip: 'chip', anchor: 'palm', hands: { L: [
-      { at: 0.3, ref: 'target', offset: [0, 0.105, -0.06] },
-      { at: 0.54, ref: 'target', event: 'release' },
-      { at: 1, rest: true },
-    ] } },
+    rouletteMarker: markerPath('rack', 'grab'),
+    rouletteSetMarker: markerPath('target', 'release'),
     // reach and rest fingers on the wheel rim (spinFollow completes it)
     spinReach: { dur: 480, hands: { R: [
       { at: 1.00, ref: 'rim', offset: [0, 0.02, 0], ease: 'outCubic', event: 'contact' },

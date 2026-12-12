@@ -1,7 +1,7 @@
 /* Local model review uses the same builders and actions as the casino. */
 (async () => {
   const C = globalThis.CASINO;
-  const { betSpots } = await import('../roulette-map.js');
+  const { betSpots, settlementSpots } = await import('../roulette-map.js');
   const { planPlayerCard, planDealerCard, planInitialDeal } = await import('../blackjack-live.js');
   const canvas = document.querySelector('#stage');
   const status = document.querySelector('#status');
@@ -271,9 +271,15 @@
 
   async function spinWheel() {
     const n = Number(result.value), wheel = table.userData;
-    const spot = number => betSpots({ straight: { [number]: 100 } }, C.floor.ROULETTE_FELT)[0];
-    const win = spot(n), loss = spot(n === 0 ? 1 : 0);
-    wheel.setBets([win, loss]);
+    const felt = C.floor.ROULETTE_FELT;
+    const near = n === 0 ? 1 : n % 3 === 0 ? n - 1 : n + 1;
+    const far = n < 19 ? 36 : 1;
+    const wagers = { straight: { [n]: 100, [near]: 25, [far]: 60 } };
+    if (n === 17) {
+      wagers.split = { '17-20': 10 };
+      wagers.corner = { '13-14-16-17': 25 };
+    }
+    wheel.setBets(betSpots(wagers, felt));
     setView('hands', true);
     status.textContent = 'Retrieving the ball and turning the rotor…';
     await wheel.spinTo(n, { onLaunch(direction) {
@@ -284,9 +290,9 @@
     status.textContent = 'Pocket ' + n + ' · Marking the number and settling bets…';
     await wheel.placeDolly(n);
     await wheel.settleBets({
-      losingSpots: [loss], winningSpots: [{ ...win, amount: 100, factor: 35 }],
+      ...settlementSpots(C.rouletteCover.splitByOutcome(wagers, n), felt),
       onBank() {
-        status.textContent = 'Banking the losing chips and counting the payout…';
+        status.textContent = 'Chips in the separator. Counting the payout…';
         if (view === 'overview') setView('bank', true);
       },
       onPush() {
@@ -294,7 +300,10 @@
         if (view === 'bank') setView('overhead', true);
       },
     });
-    status.textContent = 'Pocket ' + n + ' · Paid 35 to 1 beside the stake';
+    status.textContent = 'Returning the marker to the chip station…';
+    await wheel.liftDolly();
+    status.textContent = 'Pocket ' + n + ' · Winners paid. Select Bank to see the sorted chips.';
+    wheel.sortChips().catch(err => { error.textContent = err.message; });
   }
 
   document.querySelectorAll('[data-game]').forEach(button => {

@@ -392,7 +392,7 @@
               previousAt = waypoint.at; previous = waypoint.pos;
             }
             const portion = Math.min(1, Math.max(0, (t - previousAt) / (current.at - previousAt)));
-            const ease = path.deal ? C.ik.smooth : C.tween.easings[current.ease || 'inOutCubic'];
+            const ease = path.deal || path.markerReach ? C.ik.smooth : C.tween.easings[current.ease || 'inOutCubic'];
             const position = previous.clone().lerp(current.pos, ease(portion));
             position.y += (current.arc || 0) * 4 * portion * (1 - portion);
             if (path.deal && track.side === 'L') position.y -= C.handPaths.drawDrop(t);
@@ -406,10 +406,14 @@
           const weight = hold || path.cycle ? 1 : C.ik.smooth((1 - t) * 3);
           const blend = C.ik.smooth(t * duration / Math.min(185, duration * 0.28));
           const approach = (start, value) => start + (value * weight - start) * blend;
-          const lean = approach(initialLean, service ? 0.20 : Math.max(0, Math.min(0.41, (gaze.z - 0.10) * 0.96)));
-          const side = approach(initialSide, Math.max(-0.14, Math.min(0.14, gaze.x * 0.32)));
+          // Bend over the rail to place the marker. The fallback's
+          // shorter forearm needs the left shoulder a little farther in.
+          const reach = path.markerReach?.(gaze.z);
+          const lean = approach(initialLean, path.markerReach ? 0.24 + 0.98 * reach
+            : service ? 0.20 : Math.max(0, Math.min(0.41, (gaze.z - 0.10) * 0.96)));
+          const side = approach(initialSide, path.markerReach ? -0.19 * reach : Math.max(-0.14, Math.min(0.14, gaze.x * 0.32)));
           const angle = Math.atan2(gaze.x, Math.max(0.25, gaze.z));
-          const yaw = approach(initialYaw, angle * 0.18);
+          const yaw = approach(initialYaw, path.markerReach ? -0.31 * reach : angle * 0.18);
           spine.rotation.x += lean - serviceLean; spine.rotation.z -= side - serviceSide;
           spine.rotation.y += yaw - serviceYaw;
           serviceLean = lean; serviceSide = side; serviceYaw = yaw;
@@ -433,6 +437,7 @@
             if (deal || pinch[track.grip]) {
               if (deal) offset.copy(pressOffset).multiplyScalar(deal.press).lerp(edgeOffset, deal.pinch);
               else offset.set(...pinch[track.grip]).multiplyScalar(pressure);
+              if (path.markerReach) offset.z += 0.025 * reach;
               if (track.side === 'L') offset.x *= -1;
             }
             poseArm(track.side, track.position, path.anchor === 'palm', proximity, deal);

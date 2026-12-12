@@ -563,6 +563,7 @@ function handleCallBetClick(betName) {
     if (getGamePhase() !== GAME_PHASES.BETTING) return;
     
     const chipValue = getSelectedChip();
+    if (is3DRoulette && (!CALL_BETS[betName]?.bets || !canAddChips(CALL_BETS[betName].bets, chipValue))) return;
     const success = placeCallBet(betName, chipValue);
     
     if (success) {
@@ -597,6 +598,11 @@ function handleNeighbourBetClick(number) {
     
     const chipValue = getSelectedChip();
     const wheelSequence = getRouletteConfig().wheelSequence;
+    if (is3DRoulette) {
+        const spots = getWheelNeighbours(number, currentNeighbourRange, wheelSequence)
+            .map(value => ({ type: 'straight', value, amount: 1 }));
+        if (!canAddChips(spots, chipValue)) return;
+    }
     const success = placeNeighbourBet(number, currentNeighbourRange, chipValue, wheelSequence);
     
     if (success) {

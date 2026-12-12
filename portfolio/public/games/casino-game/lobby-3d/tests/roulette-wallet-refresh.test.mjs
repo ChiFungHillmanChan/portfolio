@@ -142,6 +142,32 @@ test('parent refresh keeps the existing roulette iframe and retries after its mo
     })));
     assert.equal(document.querySelector('iframe'), iframe);
     assert.equal(cameraMoves, 1, 'purchase does not navigate away from the live table');
+    const selector = wrap.querySelector('.rl-neighbours select');
+    window.dispatchEvent(new window.MessageEvent('message', {
+      origin: window.location.origin, source: iframe.contentWindow,
+      data: { source: 'cg-roulette', type: 'neighbour-range', range: 3, ranges: [2, 3, 4] },
+    }));
+    assert.equal(selector.parentElement.hidden, false);
+    assert.equal(selector.value, '3');
+    assert.match(selector.selectedOptions[0].textContent, /7 chips/);
+    selector.value = '4';
+    selector.dispatchEvent(new window.Event('change'));
+    assert.deepEqual(sent.at(-1).data, { source: 'cg-lobby', type: 'neighbour-range', range: 4 });
+    const cues = [];
+    rig.userData.dealerRig = { play: (_, action) => cues.push(action) };
+    globalThis.CASINO.sound = { say: line => cues.push(line) };
+    const popup = document.querySelector('.rl-dealer[role="alert"]');
+    const warn = (source = iframe.contentWindow) => window.dispatchEvent(new window.MessageEvent('message', {
+      origin: window.location.origin, source,
+      data: { source: 'cg-roulette', type: 'bet-error', insufficient: true, message: '100 chips needed.' },
+    }));
+    warn({});
+    assert.ok(popup.hidden);
+    warn(); warn();
+    assert.equal(popup.hidden, false);
+    assert.match(popup.textContent, /Dealer.*Not enough money\. 100 chips needed\./);
+    assert.deepEqual(cues, ['headShake', 'Not enough money.'], 'one gesture and one voice for repeated taps');
     closeRouletteLive(); assert.equal(refreshRouletteWallet(), false);
+    assert.equal(popup.isConnected, false);
   } finally { closeRouletteLive(); dom.window.close(); delete globalThis.CASINO; }
 });

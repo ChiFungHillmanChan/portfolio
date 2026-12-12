@@ -5,7 +5,9 @@
 export function fitFelt(width, height, available, roulette) {
   const near = roulette ? 0.18 : 0.31;
   const above = roulette ? 0.24 : 0.46;
-  const zoom = Math.max(0.45, Math.min(1, width / (height * (roulette ? 1.45 : 1.1)),
+  // Enlarge the narrow racetrack pockets on short landscape screens.
+  const maxZoom = roulette && height <= 530 ? 1.32 : 1;
+  const zoom = Math.max(0.45, Math.min(maxZoom, width / (height * (roulette ? 1.45 : 1.1)),
     (available - 16) / (height * (near + above))));
   const lift = Math.max(0, height * (0.5 + near * zoom) - available + 8);
   return { zoom, lift };

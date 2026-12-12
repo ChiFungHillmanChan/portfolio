@@ -104,21 +104,59 @@ export function betSpots(bets, G) {
   return spots;
 }
 
-// Racetrack taps open the grouped-bet picker. A single tap should never
-// silently commit a multi-chip neighbour or call bet.
-export function onRacetrack(x, z, G) {
-  const px = (x / G.FW + 0.5) * G.W, py = (z / G.FD + 0.5) * G.H;
-  const r = G.TRACK_H / 2;
-  const cx = Math.max(G.LX + r, Math.min(G.RX - r, px));
-  return Math.hypot(px - cx, py - G.TRACK_Y - r) <= r;
+// Keep each winning position paired with its own net payout multiplier.
+export function settlementSpots({ losing, wins }, G) {
+  const winningSpots = wins.map(({ type, key, amount, factor }) => {
+    const wager = { [type]: key === null ? amount : { [key]: amount } };
+    const [spot] = betSpots(wager, G);
+    return spot ? { ...spot, factor } : null;
+  }).filter(Boolean);
+  return { losingSpots: betSpots(losing, G), winningSpots };
+}
+
+function racetrackHit(px, py, track, range) {
+  const { lcx, rcx, cy, innerR, outerR, top, bottom, gap, dividers, calls } = track;
+  const cx = Math.max(lcx, Math.min(rcx, px));
+  const distance = Math.hypot(px - cx, py - cy);
+  // A tap on the gold line between single-number groups and calls is ambiguous.
+  if (distance > outerR || Math.abs(distance - innerR) < 1) return null;
+  if (distance < innerR) {
+    const fraction = (py - cy + innerR) / (2 * innerR);
+    let section = 0;
+    for (const d of dividers) {
+      const boundary = d.top + (d.bottom - d.top) * fraction;
+      if (Math.abs(px - boundary) < 1) return null;
+      if (px > boundary) section++;
+    }
+    const { value, name, chips } = calls[section];
+    return { type: 'call', value, label: name + ' · ' + chips + ' chips' };
+  }
+
+  let n;
+  if (px >= lcx && px < rcx) {
+    const { numbers, step } = py < cy ? top : bottom;
+    if ((px - lcx) % step >= step - gap) return null;
+    n = numbers[Math.floor((px - lcx) / step)];
+  } else {
+    // Left wedges run bottom to top, right wedges top to bottom.
+    const left = px < lcx;
+    const numbers = left ? track.left : track.right;
+    const angle = Math.atan2(Math.abs(px - cx), left ? py - cy : cy - py);
+    const wedge = Math.PI / numbers.length;
+    if (Math.abs(angle - Math.round(angle / wedge) * wedge) * distance < 1) return null;
+    n = numbers[Math.floor(angle / wedge)];
+  }
+  const label = n + ' and ' + range + ' neighbours each side · ' + (2 * range + 1) + ' chips';
+  return { type: 'neighbour', value: String(n), label };
 }
 
 // Inverse of the felt print. A narrow border accepts split, corner, street
 // and six-line bets. Gaps outside the print must never place a wager.
-export function rouletteHit(x, z, G) {
+export function rouletteHit(x, z, G, neighbourRange = 2) {
   if (!Number.isFinite(x) || !Number.isFinite(z)) return null;
   const px = (x / G.FW + 0.5) * G.W, py = (z / G.FD + 0.5) * G.H;
-  if (px < G.LX || px >= G.RX || py < G.GY) return null;
+  if (px < G.LX || px >= G.RX) return null;
+  if (py < G.GY) return G.track ? racetrackHit(px, py, G.track, neighbourRange) : null;
   const left = G.LX + G.ZERO_W, right = G.RX - G.COL_W;
   const col = (px - left) * 12 / (right - left), row = (py - G.GY) / G.ROW_H;
   const make = (type, value, label) => ({ type, value: String(value), label: label || String(value) });

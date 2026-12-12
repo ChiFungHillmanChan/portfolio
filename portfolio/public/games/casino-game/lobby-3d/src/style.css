@@ -254,14 +254,42 @@ body:has(#bjLive, #rouletteLive) #banner {
 #rouletteLive .rl-bar { padding: 7px 14px; }
 #rouletteLive .rl-title { font-size: 13px; letter-spacing: .025em; color: #edce93; }
 #rouletteLive .rl-status { color: #d5e0d8; }
+.rl-neighbours { font-size: 12px; white-space: nowrap; }
+.rl-neighbours select {
+  color-scheme: dark;
+  font: 600 12px system-ui; color: #ffe4ac; background: #112022; border: 1px solid #90764f;
+  margin-left: 4px; padding: 0 5px; border-radius: 8px; min-height: 32px; cursor: pointer;
+}
 @media (max-width: 880px), (max-height: 530px) {
   #rouletteLive.rl-compact { height: 105px; bottom: 0; }
-  #rouletteLive .rl-bar { padding: 3px 8px; }
+  #rouletteLive .rl-bar { padding: 3px 8px; gap: 7px; }
+  .rl-bar button { padding: 0 8px; }
   #rouletteLive .rl-status { display: none; }
   #rouletteLive .rl-title { flex: 1; }
 }
 @media (max-width: 650px) {
   #rouletteLive.rl-compact { height: 157px; }
+  #rouletteLive.rl-compact .rl-title span { display: none; }
+}
+@media (max-width: 520px) {
+  #rouletteLive.rl-compact .rl-title { display: none; }
+  .rl-neighbours { margin-right: auto; }
+}
+@media (max-width: 400px) {
+  .rl-neighbours span { display: none; }
+  .rl-neighbours select { margin: 0; }
 }
 
 body:has(#bjLive, #rouletteLive) #sectionLabel { visibility: hidden; }
+
+.rl-dealer {
+  position: fixed; z-index: 34; top: 70px; left: 50%; transform: translateX(-50%);
+  width: max-content; max-width: min(92vw, 40rem); padding: 10px 16px;
+  background: #091916f7; color: #fff7e6; border: 1px solid #d7b45c; border-radius: 10px;
+  font-size: 14px; line-height: 1.45; text-align: center; pointer-events: none;
+  box-shadow: 0 5px 20px #0007;
+}
+.rl-dealer strong { color: #ffd27f; margin-right: .55rem; }
+@media (max-height: 530px) {
+  .rl-dealer { top: 60px; padding: 6px 12px; font-size: 13px; }
+}

@@ -797,7 +797,7 @@
         const entry = {
           token, gen, path, hands, on, dur, onProgress, holdAtEnd, t0: performance.now(),
           pitchVelocity: callRefs.pitchVelocity,
-          leanKeys: makeLeanKeys(hands),
+          leanKeys: makeLeanKeys(hands, path),
           freeArm: hands.length === 1 && idleAction ? {
             side: hands[0].side === 'L' ? 'R' : 'L',
             from: handContactWorld(hands[0].side === 'L' ? 'R' : 'L'),
@@ -822,7 +822,7 @@
     // The trunk carries more inertia than the fingers. Build a separate
     // smooth curve between contact poses, ignoring the little hand arcs
     // that would otherwise pitch the entire torso back and forth.
-    function makeLeanKeys(hands) {
+    function makeLeanKeys(hands, path) {
       const keys = [{ at: 0, ...appliedPathLean }];
       const times = [...new Set(hands.flatMap(h => h.wps.map(w => w.at)))].sort((a, b) => a - b);
       for (const at of times) {
@@ -838,6 +838,13 @@
           local.add(_v1.copy(prev?.pos || h.start).lerp(wp.pos, (at - start) / (wp.at - start)));
         }
         group.worldToLocal(local.divideScalar(hands.length));
+        // A marker has to reach the exact cell. Hinge at the waist and
+        // rotate the left shoulder forward as the target gets farther.
+        if (path.markerReach) {
+          const reach = path.markerReach(local.z);
+          keys.push({ at, yaw: -0.44 * reach, fwd: 0.24 + 0.78 * reach, side: -0.09 * reach });
+          continue;
+        }
         // Idle mocap puts the right shoulder 11 cm behind its partner.
         // Square the shoulder girdle as the dealer bends over the layout.
         const low = C.ik.smooth((1.11 - local.y) / 0.24);
@@ -935,7 +942,7 @@
         }
         const span = Math.max(1e-4, cur.at - prevAt);
         const st = Math.min(1, (t - prevAt) / span);
-        const e = ap.path.deal ? C.ik.smooth(st) : cur.ease(st);
+        const e = ap.path.deal || ap.path.markerReach ? C.ik.smooth(st) : cur.ease(st);
         const pos = _v1.copy(prevPos).lerp(cur.pos, e);
         pos.y += cur.arc * 4 * st * (1 - st);
         if (ap.path.deal && h.side === 'L') pos.y -= C.handPaths.drawDrop(t);
