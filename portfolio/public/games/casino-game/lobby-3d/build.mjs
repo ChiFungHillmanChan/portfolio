@@ -35,6 +35,7 @@ export const SRC_ORDER = [
   'src/floor/tables/uth-table.js',
   'src/floor/baccarat-motion.js',
   'src/floor/baccarat-show.js',
+  'src/floor/uth-actions.js',
   'src/floor/shell.js',
   'src/floor/vestibule.js',
   'src/floor/maintenance.js',
@@ -54,7 +55,7 @@ const guard = (name, code) => {
 export function build() {
   const vendor = guard('vendor', read('vendor/three-0.149.0.min.js'))
     + '\n' + guard('three-addons', read('vendor/three-addons-0.149.js'));
-  const css = read('src/style.css');
+  const css = read('src/style.css') + '\n' + read('src/uth.css');
   const app = SRC_ORDER.map((p) => `\n// ===== ${p} =====\n` + guard(p, read(p))).join('\n');
   let html = read('template.html');
   // Replacer functions avoid `$`-pattern substitution bugs with minified code.

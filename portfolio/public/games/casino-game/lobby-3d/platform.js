@@ -9,12 +9,15 @@ import { formatChips } from '../js/wallet/table-config.js';
 import * as UI from './ui.js';
 import { openRouletteLive, closeRouletteLive, rouletteLiveActive, rouletteSpinning, refreshRouletteWallet } from './roulette-live.js';
 import { openCardLive, closeCardLive, cardLiveActive, cardRoundInFlight } from './blackjack-live.js';
+import { mountTraining } from './uth-training.js';
+import { BLIND_PAYS, TRIPS_PAYS, CAT_NAMES } from './uth-lesson.js';
 
 const model = buildFloorModel();
 
 // ---------- state ----------
 let state = initialReception;
 let stage = null;             // engine API once the player enters
+let training = null;
 let bootstrap = null;         // wallet-bootstrap module (Firebase)
 let user = null;
 let authSeen = false;
@@ -129,6 +132,7 @@ function render(prev) {
   quicknav?.refresh();
   if (!stage) return;
   if (state.phase === prev.phase && state.error === prev.error) return;
+  if (state.phase !== 'floor') training?.close(false);
 
   switch (state.phase) {
     case 'out': {
@@ -225,10 +229,16 @@ function resetWallet(rerender) {
     });
 }
 
+function openTraining() {
+  if (!training || CASINO.app.inputLocked) return;
+  cards.hide();
+  training.open();
+}
+
 function showProximityCard(anchor) {
   // The check-in card never gets replaced by proximity cards, and a live
   // roulette session owns the screen — the camera glides it past anchors.
-  if (rouletteLiveActive() || cardLiveActive()) return;
+  if (rouletteLiveActive() || cardLiveActive() || training?.active()) return;
   if (['checkin', 'unavailable', 'buyin'].includes(cards.kind())) return;
   if (!anchor) {
     if (['sitdown', 'closed', 'cashier', 'practice', 'bar'].includes(cards.kind())) cards.hide();
@@ -240,6 +250,7 @@ function showProximityCard(anchor) {
       cards.show('closed', UI.closedTableCard({
         gameName: section ? section.gameName : '',
         notice: anchor.table.closedNotice,
+        onTrain: openTraining,
         onOk: () => cards.hide('closed'),
       }));
       return;
@@ -270,7 +281,7 @@ function showProximityCard(anchor) {
       onExchange: (kind, amount) => stage.cashierExchange ? stage.cashierExchange(kind, amount) : false,
     }));
   } else if (anchor.kind === 'practice') {
-    cards.show('practice', UI.practiceCard());
+    cards.show('practice', UI.practiceCard(openTraining));
   } else if (anchor.kind === 'bar') {
     const tip = UI.nextBarTip();
     cards.show('bar', UI.barCard({
@@ -350,8 +361,10 @@ function start() {
     paint();
   }
 
+  CASINO.uthPaytable = { BLIND_PAYS, TRIPS_PAYS, CAT_NAMES };
   stage = CASINO.boot.start({ model, ui: engineUi });
   if (!stage) return;   // WebGL failed — the engine is redirecting to 2D
+  training = mountTraining(CASINO, () => showProximityCard(lastNear));
 
   pill = UI.mountWalletPill(document.getElementById('walletHost'), {
     walletClient: {
@@ -390,6 +403,7 @@ function start() {
         CASINO.app.banner('Finish the hand first', 'You can move on once this round settles.', 2000);
         return;
       }
+      training.close(false);
       closeRouletteLive();   // navigating away ends any live table session
       closeCardLive();  // navigating away ends any live table session
       cards.hide();

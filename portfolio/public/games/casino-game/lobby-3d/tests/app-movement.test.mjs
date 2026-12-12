@@ -66,6 +66,31 @@ test('WASD and arrow movement follows the real camera forward/right axes at ever
   } finally { h.dom.window.close(); }
 });
 
+test('watching UTH from practice resizes only the view and preserves floor access and position', () => {
+  const h = setup();
+  try {
+    const { app, window } = h;
+    window.CASINO.world.gateOpen = false;
+    const start = { ...app.player }, stage = window.document.querySelector('#stage');
+    let width = 760;
+    Object.defineProperty(stage, 'clientWidth', { get: () => width });
+    app.walkTo(5, 7);
+    app.inputLocked = true;
+    app.setTrainingView(camera => camera.position.set(5, 2, 6));
+    h.key('KeyW'); h.frame();
+    assert.equal(app.renderer.size[0], width);
+    assert.equal(app.camera.position.x, 5);
+    width = window.innerWidth;
+    app.setTrainingView(null);
+    app.inputLocked = false;
+    h.frame();
+    assert.equal(app.renderer.size[0], width);
+    assert.equal(app.camera.position.x, start.x);
+    assert.deepEqual({ ...app.player }, start);
+    assert.equal(window.CASINO.world.gateOpen, false);
+  } finally { h.dom.window.close(); }
+});
+
 test('diagonal movement is normalized and opposite steering keys cancel', () => {
   const h = setup();
   try {

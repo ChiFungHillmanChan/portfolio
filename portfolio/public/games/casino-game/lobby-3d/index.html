@@ -272,6 +272,141 @@ body:has(#bjLive, #rouletteLive) #banner {
 }
 
 body:has(#bjLive, #rouletteLive) #sectionLabel { visibility: hidden; }
+
+/* Keep the coaching desk beside the canvas, so it never covers the dealer's hands. */
+.uth-training { --desk: clamp(344px, 30vw, 438px); --stage: calc(100% - var(--desk)); }
+.uth-training #stage { width: var(--stage); }
+.uth-training #hud, .uth-training #quicknav, .uth-training #card-root, .uth-training #banner { display: none; }
+#uthCoach {
+  position: fixed; inset: 0; z-index: 26; display: grid; grid-template-columns: var(--stage) var(--desk);
+  --paper: #fffaed; --gold: #efc475; --muted: #b0c6c4; --rule: #39504f;
+  color: var(--paper); font: 15px/1.44 system-ui, sans-serif; font-variant-numeric: tabular-nums;
+}
+#uthCoach [hidden] { display: none !important; }
+#uthCoach button, #uthCoach select {
+  color: inherit; font: inherit; font-weight: 600; background: #1b3232;
+  border: 1px solid #496060; border-radius: 7px; padding: 8px 12px; min-height: 42px; cursor: pointer;
+}
+#uthCoach button:hover:enabled, #uthCoach select:hover { border-color: var(--gold); }
+#uthCoach button:disabled { text-decoration: line-through; opacity: .55; cursor: default; }
+.uth-scene { position: relative; min-width: 0; background: linear-gradient(#040a0ca8, transparent 15%, transparent 76%, #040a0c91); }
+.uth-toolbar {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: max(16px, env(safe-area-inset-top)) 16px 0 max(16px, env(safe-area-inset-left));
+}
+#uthCoach [data-exit], .uth-lenses, .uth-readout {
+  background: #071415eb; border: 1px solid #ffffff40; border-radius: 12px;
+  box-shadow: 0 4px 14px #0004;
+}
+#uthCoach [data-exit] { display: flex; align-items: center; gap: 8px; }
+#uthCoach [data-exit] span { color: var(--gold); font: 26px/18px Georgia, serif; }
+.uth-lenses { display: flex; padding: 3px; }
+#uthCoach [data-lens] { background: none; border: 1px solid transparent; font-size: .9em; min-height: 36px; }
+#uthCoach [data-lens][aria-pressed=true] { color: var(--gold); background: #243a39; }
+.uth-readout {
+  position: absolute; bottom: max(16px, env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 1.5em; padding: .65em 1.35em; text-align: center;
+}
+.uth-readout span { font-size: .85em; white-space: nowrap; color: #f6dfb6; }
+.uth-readout > div > div { margin-top: .35em; display: flex; gap: .25em; justify-content: center; }
+.uth-readout i {
+  display: grid; place-items: center; width: 2.2em; height: 2.7em; background: #fffbf3;
+  color: #152127; border-radius: .2em; font-style: normal; font-weight: 750; letter-spacing: -.04em;
+}
+.uth-readout .uth-red { color: #b8253c; }
+.uth-readout .uth-best { background: #ffe5ab; box-shadow: 0 0 0 1px #ffc55e; }
+.uth-readout .uth-back { background: repeating-linear-gradient(45deg, #a02e42 0 3px, #c44c60 3px 4px); border: 2px solid #f6e9da; }
+.uth-desk {
+  --pad: clamp(18px, 2vw, 30px); display: flex; flex-direction: column;
+  overflow: auto; overscroll-behavior: contain; padding: var(--pad);
+  padding-right: max(var(--pad), env(safe-area-inset-right)); padding-bottom: max(12px, env(safe-area-inset-bottom));
+  border-left: 1px solid #736448; background: linear-gradient(160deg, #182e2c, #0b1b1d 44%, #0b161a 100%);
+}
+.uth-brand, .uth-select, .uth-choices, .uth-track { display: flex; align-items: center; gap: 10px; }
+.uth-brand { color: var(--gold); gap: 14px; }
+.uth-brand strong { display: block; font: 26px/1.1 Georgia, serif; color: var(--paper); }
+.uth-brand span { font-size: .9em; }
+.uth-select { margin-top: 1.6em; }
+#uthCoach select { flex: 1; width: 100%; min-width: 0; color-scheme: dark; }
+#uthCoach [data-replay] { display: grid; place-items: center; }
+.uth-track { margin: 2.1em 0 1em; gap: 4px; }
+.uth-track i { flex: 1; height: 3px; background: var(--rule); }
+.uth-track .lit { background: var(--gold); }
+.uth-position, .uth-ledger p { color: var(--gold); font-size: .86em; font-weight: 600; }
+.uth-desk h2 { font: 2em/1.12 Georgia, serif; margin: .26em 0 .32em; }
+.uth-brief { color: #ccd9d6; line-height: 1.55; }
+.uth-ledger { margin: 1.6em 0; }
+.uth-ledger section { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: .5em;
+  border-block: 1px solid var(--rule); padding: .75em 0; }
+.uth-ledger section div { text-align: center; display: grid; }
+.uth-ledger section div + div { border-left: 1px solid var(--rule); }
+.uth-ledger span, .uth-ledger b { font-size: .85em; color: var(--muted); }
+.uth-ledger strong { font-size: 1.25em; }
+.uth-ledger .win, .uth-guidance b, .uth-score { color: #9de2bf; }
+.uth-ledger .loss { color: #ffa09a; }
+.uth-log { display: none; }
+@media (orientation: landscape) and (min-height: 815px) {
+  .uth-log { display: block; margin: 0 0 1.1em; font-size: .9em; }
+  .uth-log p { margin-bottom: .42em; color: var(--gold); font-weight: 600; }
+  .uth-log div { display: flex; justify-content: space-between; padding: .25em 0; color: var(--muted); }
+  .uth-log strong { color: var(--paper); }
+}
+.uth-desk footer { margin-top: auto; }
+.uth-guidance { font-size: 1.03em; font-weight: 500; }
+.uth-guidance p + p { margin-top: .7em; }
+.uth-choices { margin-top: .9em; flex-wrap: wrap; gap: 6px; }
+#uthCoach .uth-choices button { flex: 1 0 auto; font-size: .9em; padding-inline: .62em; }
+#uthCoach .uth-next {
+  background: var(--gold); color: #171810; border-color: #fbe1ae; margin-top: 1em;
+  width: 100%; display: flex; justify-content: space-between; align-items: center; min-height: 46px;
+}
+#uthCoach .uth-next:hover { background: #f6d395; }
+.uth-working, .uth-corrective { color: #f3d59f; }
+.uth-corrective { font-size: .93em; margin-top: .7em; }
+#uthCoach [data-auto] { background: none; border-color: transparent; color: var(--muted); width: 100%; margin-top: .55em; font-size: .92em; }
+#uthCoach [data-auto][aria-pressed="true"] { border-color: var(--rule); color: var(--gold); }
+@media (max-height: 740px), (max-width: 1020px) {
+  #uthCoach { font-size: 14px; }
+  .uth-training { --desk: clamp(292px, 34vw, 350px); }
+  .uth-desk { --pad: 16px; }
+  .uth-select, .uth-track, .uth-ledger { margin-block: 1em; }
+  .uth-choices, #uthCoach .uth-next { margin-top: .6em; }
+  .uth-readout { font-size: 12px; gap: .75em; padding: 6px 9px; }
+}
+@media (orientation: landscape) and (max-height: 570px) {
+  #uthCoach { font-size: 13px; }
+  .uth-desk { --pad: 10px; }
+  .uth-brand, .uth-position, .uth-ledger p { display: none; }
+  .uth-select, .uth-track, .uth-ledger { margin: 0 0 8px; }
+  #uthCoach button, #uthCoach select, #uthCoach [data-lens], #uthCoach .uth-next { min-height: 35px; padding: 5px 8px; }
+  .uth-desk h2 { font-size: 1.46em; margin: .2em 0; }
+  .uth-brief { line-height: 1.32; }
+  .uth-ledger section { padding: 5px 0; }
+  .uth-ledger strong { font-size: 1em; }
+  .uth-toolbar { padding: 6px 6px 0 max(6px, env(safe-area-inset-left)); }
+  .uth-readout { bottom: max(5px, env(safe-area-inset-bottom)); font-size: 11px; padding: 3px 7px; }
+  .uth-readout i { height: 2.1em; }
+  .uth-readout > div > div { margin-top: 1px; }
+  #uthCoach [data-auto] { margin-top: 2px; }
+  #uthCoach .uth-choices button { flex: 1; padding-inline: 3px; }
+  .uth-retry .uth-brief { display: none; }
+  .uth-desk:has(.uth-score) .uth-brief { display: none; }
+}
+@media (orientation: portrait) {
+  .uth-training #stage { width: 100%; height: 56%; }
+  #uthCoach { grid-template-columns: 1fr; grid-template-rows: 56% 44%; }
+  .uth-desk { display: grid; grid-template-columns: 1fr 1fr; gap: 10px 26px; border-left: none; border-top: 1px solid #736448; }
+  .uth-desk header { grid-column: span 2; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .uth-desk footer { margin-top: 1em; }
+  .uth-brand strong { font-size: 21px; }
+  .uth-select { margin: 0; }
+}
+@media (orientation: landscape) and (max-width: 765px) {
+  .uth-training { --desk: 43%; }
+  .uth-toolbar { gap: 3px; }
+  #uthCoach [data-lens], #uthCoach [data-exit] { padding-inline: 5px; font-size: 11px; }
+  .uth-readout { font-size: 10px; gap: 4px; }
+}
 </style>
 </head>
 <body>
@@ -7084,7 +7219,8 @@ THREE.SkeletonUtils = { clone };
 
       let dirtySize = true, wakeUntil = 0;
       function resize() {
-        const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight);
+        const w = Math.max(1, canvas.clientWidth || innerWidth);
+        const h = Math.max(1, canvas.clientHeight || innerHeight);
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
         renderer.setDrawingBufferSize(w, h, C.renderBudget.pixelRatio(budget, w, h, devicePixelRatio));
@@ -7172,6 +7308,17 @@ THREE.SkeletonUtils = { clone };
       addEventListener('pageshow', wake);
       document.addEventListener('visibilitychange', () => { clearKeys(); look = null; wake(); });
       addEventListener('pointerdown', wake, { passive: true });
+      // A view of the training table is independent of the walkable floor.
+      // Watching from Practice never changes the player's position or access.
+      let trainingView = null;
+      C.app.setTrainingView = view => {
+        trainingView = view;
+        if (view) { glide = null; cancelFly(); }
+        look = null;
+        clearKeys();
+        dirtySize = true;
+        wake();
+      };
       const loop = (now) => {
         queued = false;
         if (covered()) return;
@@ -7233,13 +7380,17 @@ THREE.SkeletonUtils = { clone };
           P.eyeY += (C.floorplan.EYE - P.eyeY) * Math.min(1, dt * 3.5);
           if (Math.abs(P.eyeY - C.floorplan.EYE) < 0.01) P.eyeY = null;
         }
-        const eye = P.eyeY ?? C.floorplan.EYE;
-        camera.position.set(P.x, eye, P.z);
-        camera.lookAt(
-          P.x + Math.sin(P.yaw) * Math.cos(P.pitch),
-          eye + Math.sin(P.pitch),
-          P.z + Math.cos(P.yaw) * Math.cos(P.pitch),
-        );
+        if (trainingView) {
+          trainingView(camera);
+        } else {
+          const eye = P.eyeY ?? C.floorplan.EYE;
+          camera.position.set(P.x, eye, P.z);
+          camera.lookAt(
+            P.x + Math.sin(P.yaw) * Math.cos(P.pitch),
+            eye + Math.sin(P.pitch),
+            P.z + Math.cos(P.yaw) * Math.cos(P.pitch),
+          );
+        }
         visibility.update(camera);
         frameHooks.forEach((fn) => fn(dt, now / 1000));
         renderer.render(scene, camera);
@@ -10626,7 +10777,7 @@ THREE.SkeletonUtils = { clone };
     attachTailoring(group, bones);
     const bowTie = attachBowTie(group, bones.neck);
     group.scale.setScalar(0.96 + ((h >>> 9) % 9) * 0.01);   // 0.96–1.04
-    return { group, bones, mixer: new THREE.AnimationMixer(group), hash: h, bowTie };
+    return { group, bones, mixer: new THREE.AnimationMixer(group), hash: h, bowTie, observer: opts.observer };
   }
 
   // charImpl: same method contract as rig.js's rig object.
@@ -10877,7 +11028,9 @@ THREE.SkeletonUtils = { clone };
         const sign = side === 'L' ? 1 : -1;
         const sway = Math.sin(mixer.time * 1.65 + built.hash % 17 + sign * 0.35);
         const target = group.localToWorld(new THREE.Vector3(
-          sign * (0.18 + sway * 0.007), 1.055 + 0.006 * (sway + sign), 0.225 - 0.02 * sign + 0.008 * sway));
+          sign * ((built.observer ? 0.064 : 0.18) + sway * 0.007),
+          built.observer ? 0.977 + sign * 0.025 + sway * 0.004 : 1.055 + 0.006 * (sway + sign),
+          (built.observer ? 0.173 : 0.225) - 0.02 * sign + 0.008 * sway));
         const ch = armChains[side];
         if (carrySide === side) target.y += 0.10 * walkWeight;
         const moving = walkWeight > 0 && carrySide !== side ? [ch.upper, ch.fore, ch.hand].map(b => [b, b.quaternion.clone()]) : null;
@@ -11651,20 +11804,23 @@ THREE.SkeletonUtils = { clone };
     table.shoePitch = shoe.pitch;
   }
 
-  // ---------- uth (ellipse felt rx 1.504 / rz 0.846, FELT_Y 0.82)
+  // UTH training uses the centre seat. Cards, chip stacks and printed
+  // guides share these positions, including when the table faces south.
   const uth = {
-    feltY: 0.82, cardY: 0.85,
-    deckPos: [0.75, 0.82, -0.65],
-    chipSource: [0.95, 0.84, 0.42],
-    dealerChipPos: [0, 0.84, -0.62],
-    playerSlots: [[-0.11, 0.85, 0.55], [0.11, 0.85, 0.55]],
-    dealerSlots: [[-0.11, 0.85, -0.55], [0.11, 0.85, -0.55]],
-    boardSlots: [[-0.44, 0.85, 0], [-0.22, 0.85, 0], [0, 0.85, 0], [0.22, 0.85, 0], [0.44, 0.85, 0]],
+    feltY: 0.82, cardY: 0.823,
+    deckPos: [0.47, 0.82, -0.53],
+    discardPos: [-0.535, 0.82, -0.50],
+    rackPos: [0, 0.82, -0.62],
+    chipSource: [0.42, 0.823, 0.68],
+    dealerChipPos: [0, 0.90, -0.62],
+    playerSlots: [[-0.09, 0.823, 0.54], [0.09, 0.823, 0.54]],
+    dealerSlots: [[-0.09, 0.823, -0.32], [0.09, 0.823, -0.32]],
+    boardSlots: [-0.38, -0.19, 0, 0.19, 0.38].map(x => [x, 0.823, -0.02]),
     spots: {
-      ante:    { pos: [-0.34, 0.84, 0.30], r: 0.085, label: 'ANTE' },
-      blind:   { pos: [-0.12, 0.84, 0.30], r: 0.085, label: 'BLIND' },
-      jackpot: { pos: [0.10, 0.84, 0.30],  r: 0.06,  label: 'JP' },
-      trips:   { pos: [0.32, 0.84, 0.30],  r: 0.075, label: 'TRIPS' },
+      trips: { pos: [-0.345, 0.823, 0.25], r: 0.087, label: 'TRIPS' },
+      ante:  { pos: [-0.115, 0.823, 0.25], r: 0.095, label: 'ANTE' },
+      blind: { pos: [0.115, 0.823, 0.25], r: 0.095, label: 'BLIND' },
+      play:  { pos: [0.345, 0.823, 0.25], r: 0.095, label: 'PLAY' },
     },
     poseDeal: { pos: [0, 1.3, 0.95], look: [0, 0.85, -0.2] },
   };
@@ -15548,135 +15704,232 @@ THREE.SkeletonUtils = { clone };
   C.floor = C.floor || {};
   C.floor.tables = C.floor.tables || {};
 
-  // Ultimate Texas Hold'em ellipse table. v2 upgrade: the ANTE / BLIND /
-  // TRIPS / JACKPOT circles are PRINTED into the felt (v1 used loose decals).
-  // Group origin = table center at floor level; +Z = seats/aisle side.
-  const RAIL_H = 0.8, FELT_Y = 0.82;
-  const RAIL_RX = 1.6, RAIL_RZ = 0.9, FELT_FRAC = 0.94;
-  const FELT_RX = RAIL_RX * FELT_FRAC, FELT_RZ = RAIL_RZ * FELT_FRAC;
-  const SEAT_ANGLES_DEG = [160, 132, 104, 76, 48, 20];
-  const SEAT_RX = 1.85, SEAT_RZ = 1.1;
-  const GHOST_SEATS = [1, 4], CHIP_RX = 1.25, CHIP_RZ = 0.68;
+  // The central station is used for training. Four quieter stations sit
+  // along the wings, leaving an uninterrupted view of the board.
+  const RX = 1.555, RZ = 0.855, BACK = 0.765;
+  const SEATS = [164, 124, 90, 56, 16];
+  const GOLD = '#efc475', IVORY = '#fff1ce';
 
-  // world → canvas: px = 512 + x·340.4 · py = 288 + z·340.4 (1024×576 canvas
-  // on a unit circle scaled to 1.504×0.846 — the x/z scales cancel equally).
-  const PXW = 340.4;
+  // All lettering, guides and bet rings live on a single cloth map. Keep
+  // the original ellipse projection even where the dealer edge is flat.
+  function makeFeltTexture(L) {
+    const W = 2048, H = 1152, unit = W / 3.2;
+    const texture = C.assets.canvasTexture(W, H, ctx => {
+      ctx.save();
+      ctx.translate(W / 2, H / 2);
+      const nap = ctx.createRadialGradient(0, -38, 24, 0, 0, W / 2);
+      nap.addColorStop(0, '#08624e');
+      nap.addColorStop(0.68, '#064838');
+      nap.addColorStop(1, '#032920');
+      ctx.fillStyle = nap;
+      ctx.fillRect(-W / 2, -H / 2, W, H);
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'center';
 
-  function makeFeltTexture() {
-    const W = 1024, H = 576, cx = W / 2, cy = H / 2;
-    const spots = C.layouts.uth.spots;
-    return C.assets.canvasTexture(W, H, (ctx) => {
-      ctx.fillStyle = '#0b5d3b';
-      ctx.fillRect(0, 0, W, H);
-
-      ctx.strokeStyle = 'rgba(240,216,120,.6)'; ctx.lineWidth = 6;
-      ctx.beginPath(); ctx.ellipse(cx, cy, W / 2 - 14, H / 2 - 14, 0, 0, Math.PI * 2); ctx.stroke();
-
-      // community strip
-      ctx.fillStyle = 'rgba(14,107,69,.55)';
-      ctx.fillRect(W * 0.22, cy - 60, W * 0.56, 120);
-      ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.font = '22px Georgia, serif';
-      ctx.fillText('COMMUNITY CARDS', cx, cy - 90);
-
-      // printed betting circles (world → canvas via PXW)
-      const CIRCLES = [
-        { key: 'ante', label: 'ANTE' },
-        { key: 'blind', label: 'BLIND' },
-        { key: 'trips', label: 'TRIPS' },
-        { key: 'jackpot', label: 'JACKPOT', red: true },
-      ];
-      for (const { key, label, red } of CIRCLES) {
-        const spot = spots[key];
-        if (!spot) continue;
-        const px = cx + spot.pos[0] * PXW;
-        const py = cy + spot.pos[2] * PXW;
-        const pr = spot.r * PXW;
-        ctx.strokeStyle = red ? 'rgba(214,69,80,0.85)' : 'rgba(240,216,120,0.8)';
-        ctx.lineWidth = 5;
-        ctx.beginPath(); ctx.arc(px, py, pr, 0, Math.PI * 2); ctx.stroke();
-        ctx.fillStyle = red ? 'rgba(214,69,80,0.9)' : 'rgba(240,216,120,0.85)';
-        ctx.font = `bold ${Math.max(15, Math.round(pr * 0.55))}px Georgia, serif`;
-        ctx.fillText(label, px, py);
+      function text(s, x, y, font, ink = IVORY, width = W) {
+        ctx.font = font;
+        ctx.fillStyle = ink;
+        ctx.fillText(s, x, y, width);
       }
+      function box(x, y, w, h, ink, fill) {
+        C.assets.roundRect(ctx, x - w / 2, y - h / 2, w, h, 9);
+        ctx.fillStyle = fill; ctx.fill();
+        ctx.strokeStyle = ink; ctx.lineWidth = 2; ctx.stroke();
+      }
+      for (const inset of [47, 54]) {
+        ctx.beginPath();
+        ctx.ellipse(0, 0, RX * unit - inset, RZ * unit - inset, 0, -1.1, Math.PI + 1.1);
+        ctx.closePath(); ctx.strokeStyle = GOLD;
+        ctx.lineWidth = inset === 47 ? 2.5 : 1; ctx.stroke();
+      }
+
+      // The two cards of each hand and the 3 + 2 board reveal use the
+      // exact same coordinates as the live dealer's release targets.
+      const card = ([x, , z]) => box(x * unit, z * unit, (C.layouts.CARD_W + 0.012) * unit,
+        (C.layouts.CARD_H + 0.012) * unit, '#d9c48abb', '#032a2444');
+      [...L.dealerSlots, ...L.playerSlots, ...L.boardSlots].forEach(card);
+      text('DEALER', 0, -302, 'bold 23px Georgia, serif', GOLD);
+      for (const sign of [-1, 1]) {
+        ctx.fillStyle = GOLD;
+        ctx.fillRect(sign * 118, -206, sign * 37, 2);
+        text('♠', sign * 179, -205, '36px Georgia, serif', GOLD);
+        ctx.fillRect(sign * 202, -206, sign * 35, 2);
+      }
+      text('PAIR OR BETTER TO QUALIFY', 0, -110, 'bold 24px Georgia, serif');
+      for (const [i, label] of ['FLOP', 'TURN', 'RIVER'].entries()) {
+        const x = L.boardSlots[[1, 3, 4][i]][0] * unit;
+        text(label, x, 75, 'bold 21px Arial, sans-serif', GOLD);
+      }
+      text('PLAYER', 0, 255, 'bold 23px Georgia, serif', GOLD);
+
+      function payouts(x, title, pays, guide) {
+        ctx.save(); ctx.translate(x, -61);
+        box(0, 0, 322, 306, GOLD, '#002b26a8');
+        text(title, 0, -125, 'bold 29px Georgia, serif', GOLD);
+        ctx.fillStyle = GOLD; ctx.fillRect(-142, -102, 284, 2);
+        if (pays) {
+          const ranks = Object.keys(pays).reverse();
+          ranks.forEach((rank, i) => {
+            const y = -80 + 34 * i;
+            ctx.textAlign = 'left';
+            text(C.uthPaytable.CAT_NAMES[rank], -140, y, 'bold 22px Arial, sans-serif', IVORY, 192);
+            ctx.textAlign = 'right';
+            text(pays[rank] === 1.5 ? '3 to 2' : pays[rank] + ' to 1', 140, y, 'bold 22px Arial, sans-serif', GOLD, 84);
+          });
+          if (ranks.length === 6) {
+            ctx.textAlign = 'center';
+            text('Other wins push', 0, 124, 'italic 23px Georgia, serif', GOLD);
+          }
+        } else {
+          guide.forEach((line, i) => text(line, 0, -48 + i * 77, 'bold 24px Georgia, serif', IVORY, 285));
+        }
+        ctx.restore();
+      }
+      payouts(-516, 'BLIND PAYS', C.uthPaytable?.BLIND_PAYS, ['Win the hand', 'Straight or better', 'Other wins push']);
+      payouts(516, 'TRIPS PAYS', C.uthPaytable?.TRIPS_PAYS, ['Optional wager', 'Three of a kind', 'or better']);
+
+      function bets(centre) {
+        for (const [key, { pos, r, label }] of Object.entries(L.spots)) {
+          const x = pos[0] * unit, y = pos[2] * unit;
+          ctx.beginPath(); ctx.arc(x, y, r * unit, 0, 2 * Math.PI);
+          ctx.fillStyle = key === 'trips' ? '#852c44' : key === 'play' ? '#193d60' : '#073c30';
+          ctx.fill(); ctx.strokeStyle = GOLD; ctx.lineWidth = 4; ctx.stroke();
+          ctx.beginPath(); ctx.arc(x, y, r * unit - 7, 0, 2 * Math.PI);
+          ctx.lineWidth = 1.5; ctx.stroke();
+          // Chip stacks sit in the small ring on the training station.
+          // Leave each name readable after the player commits.
+          if (centre) {
+            text(label, x, y - 27, 'bold 22px Arial, sans-serif', IVORY, r * unit * 1.2);
+            ctx.beginPath(); ctx.arc(x, y, 18, 0, 2 * Math.PI);
+            ctx.strokeStyle = '#efc47580'; ctx.stroke();
+          } else text(label, x, y, 'bold 27px Arial, sans-serif', IVORY, r * unit * 1.55);
+        }
+        text('=', 0, L.spots.ante.pos[2] * unit, 'bold 32px Georgia, serif', GOLD);
+      }
+      for (const deg of SEATS) {
+        const a = deg * Math.PI / 180;
+        ctx.save();
+        if (deg !== 90) {
+          const end = deg < 30 || deg > 150;
+          ctx.translate(unit * (end ? 1.24 : 0.70) * Math.sign(Math.cos(a)), unit * (end ? 0.15 : 0.46));
+          ctx.rotate(Math.atan2(-RZ * Math.cos(a), RX * Math.sin(a)));
+          ctx.scale(0.62, 0.62); ctx.translate(0, -L.spots.ante.pos[2] * unit);
+          ctx.globalAlpha = 0.73;
+        }
+        bets(deg === 90);
+        ctx.restore();
+      }
+
+      // Foil lettering follows the front lip of the table.
+      const title = [...'ULTIMATE TEXAS HOLD’EM'];
+      ctx.font = 'bold 42px Georgia, serif';
+      const widths = title.map(c => ctx.measureText(c).width + 6);
+      let cursor = -widths.reduce((a, b) => a + b) / 2;
+      title.forEach((letter, i) => {
+        const a = (cursor + widths[i] / 2) / 875;
+        cursor += widths[i];
+        ctx.save(); ctx.translate(875 * Math.sin(a), 460 * Math.cos(a));
+        ctx.rotate(Math.atan2(-460 * Math.sin(a), 875 * Math.cos(a)));
+        text(letter, 0, 0, 'bold 42px Georgia, serif');
+        ctx.restore();
+      });
+      ctx.restore();
+      C.assets.clothGrain(ctx, W, H);
     });
+    texture.anisotropy = 8;
+    return texture;
   }
 
-  // opts: { tierName, limitsText, minChipLabel, accent, withDealer }
+  // A bare pack on the felt. Count changes only reveal or hide instances,
+  // so peeling off a card never rebuilds the paper or the back print.
+  function makeDeck() {
+    const pack = C.cards.makePack(52, true);
+    const matrix = new THREE.Matrix4(), spacing = 0.00056;
+    for (let i = 0; i < 52; i++) pack.setMatrixAt(i, matrix.makeTranslation(0, (i + 1) * spacing, 0));
+    pack.userData.setCount = n => {
+      pack.count = Math.max(0, Math.min(52, n));
+      pack.visible = pack.count > 0;
+      pack.userData.count = pack.count;
+      pack.userData.surface = pack.count * spacing;
+    };
+    pack.userData.setCount(52);
+    return pack;
+  }
+
   C.floor.tables.uth = (opts = {}) => {
-    const A = C.assets;
-    const L = C.layouts.uth;
+    const A = C.assets, L = C.layouts.uth;
     const g = new THREE.Group();
+    const add = (name, part, pos) => {
+      part.name = name;
+      part.position.set(...pos);
+      g.add(part);
+      return part;
+    };
 
-    const rail = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, RAIL_H, 56), A.woodMaterial('#3a2214'));
-    rail.scale.set(RAIL_RX, 1, RAIL_RZ);
-    rail.position.y = RAIL_H / 2;
-    rail.castShadow = true; rail.receiveShadow = true;
-    g.add(rail);
-
-    const felt = new THREE.Mesh(
-      new THREE.CircleGeometry(1, 64),
-      new THREE.MeshStandardMaterial({ map: makeFeltTexture(), roughness: 0.9 }),
-    );
-    felt.rotation.x = -Math.PI / 2;
-    felt.scale.set(FELT_RX, FELT_RZ, 1);
-    felt.position.y = FELT_Y;
-    felt.receiveShadow = true;
-    g.add(felt);
-
-    // ghost card boxes: player, dealer, board
-    [...L.playerSlots, ...L.dealerSlots, ...L.boardSlots].forEach((slot) => {
-      const box = C.cards.makeCardBoxDecal();
-      box.position.set(slot[0], FELT_Y + 0.004, slot[2]);
-      g.add(box);
+    // One contour through the apron, leather and cloth. The straight back
+    // lets the trainee reach the rack without intersecting the upholstery.
+    const start = -Math.asin(BACK / RZ);
+    const contour = Array.from({ length: 97 }, (_, i) => {
+      const a = start + (Math.PI - 2 * start) * i / 96;
+      return new THREE.Vector2(RX * Math.cos(a), -RZ * Math.sin(a));
     });
-
-    // deck stub (single deck, not a shoe)
-    const deckBody = new THREE.Mesh(new THREE.BoxGeometry(0.13, 0.05, 0.19),
-      new THREE.MeshStandardMaterial({ color: '#111', roughness: 0.4, metalness: 0.2 }));
-    deckBody.position.set(L.deckPos[0], L.deckPos[1] + 0.031, L.deckPos[2]);
-    deckBody.castShadow = true;
-    g.add(deckBody);
-    const deckTrim = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.012, 0.21), A.goldMaterial());
-    deckTrim.position.set(L.deckPos[0], L.deckPos[1] + 0.006, L.deckPos[2]);
-    g.add(deckTrim);
-
-    // stools + ghost chips
-    const angles = SEAT_ANGLES_DEG.map(deg => deg * Math.PI / 180);
-    g.add(A.makeStools(angles.map(a => [Math.cos(a) * SEAT_RX, Math.sin(a) * SEAT_RZ])));
-    for (const i of GHOST_SEATS) {
-      const chips = C.chips.makeChipStack(500, 4);
-      chips.position.set(Math.cos(angles[i]) * CHIP_RX, FELT_Y + 0.02, Math.sin(angles[i]) * CHIP_RZ);
-      g.add(chips);
+    const shape = new THREE.Shape(contour);
+    shape.closePath();
+    const wood = A.woodMaterial('#311c16');
+    const apron = add('uth-apron', new THREE.Mesh(new THREE.ExtrudeGeometry(shape,
+      { depth: 0.17, bevelEnabled: false }), wood), [0, L.feltY - 0.173, 0]);
+    apron.rotation.x = -Math.PI / 2;
+    apron.castShadow = apron.receiveShadow = true;
+    for (const side of [-1, 1]) {
+      const post = add('uth-pedestal', new THREE.Mesh(new THREE.CylinderGeometry(0.19, 0.23, 0.61, 24), wood),
+        [0.62 * side, 0.345, 0]);
+      post.castShadow = true;
+      add('uth-foot', new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.3, 0.042, 24), wood), [0.62 * side, 0.021, 0]);
     }
+    const path = new THREE.CurvePath();
+    const points = contour.map(p => new THREE.Vector3(p.x, 0, -p.y));
+    points.forEach((p, i) => path.add(new THREE.LineCurve3(p, points[(i + 1) % points.length])));
+    const rail = add('uth-arm-rail', new THREE.Mesh(new THREE.TubeGeometry(path, 144, 0.045, 12, true),
+      A.armrestMaterial()), [0, L.feltY - 0.014, 0]);
+    rail.castShadow = rail.receiveShadow = true;
+    add('uth-trim', new THREE.Mesh(new THREE.TubeGeometry(path, 144, 0.004, 6, true),
+      A.goldMaterial()), [0, L.feltY - 0.132, 0]).userData.closeDetail = true;
 
-    let dealerRig = null;
+    const surface = new THREE.ShapeGeometry(shape);
+    const { position, uv } = surface.attributes;
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.5 + position.getX(i) / 3.2, 0.5 + position.getY(i) / 1.8);
+    const felt = add('uth-felt', new THREE.Mesh(surface, new THREE.MeshStandardMaterial({
+      map: makeFeltTexture(L), roughness: 1,
+    })), [0, L.feltY, 0]);
+    felt.rotation.x = -Math.PI / 2;
+    felt.receiveShadow = true;
+
+    add('uth-chip-rack', A.makeDealerRack([5000, 1000, 1000, 500, 500, 100, 100, 25], 0.16), L.rackPos);
+    g.userData.deck = add('uth-deck', makeDeck(), L.deckPos);
+    g.userData.discard = add('uth-discard', C.cards.makeDiscardTray(1), L.discardPos);
+    add('uth-stools', A.makeStools(SEATS.map(deg => {
+      const a = deg * Math.PI / 180;
+      return [Math.cos(a) * 1.8, Math.sin(a) * 1.1];
+    })), [0, 0, 0]);
+
     if (opts.withDealer) {
-      // a closed table's dealer is mid-training — already at the table, so
-      // no shift-change walk-in (it would collide with the training drills).
-      // Open table enters from the WEST (2.6m keeps the path clear of the
-      // OPENING-SOON dais at +3.6 world-x — the old east entry spawned him
-      // inside its rope posts).
-      const dealer = A.makeDealer({ seed: opts.dealerSeed, walkIn: opts.closed ? false : [-2.6, 0] });
-      dealer.position.set(0, 0, -1.25);
-      g.add(dealer);
+      const dealer = add('uth-dealer', A.makeDealer({ seed: opts.dealerSeed, walkIn: opts.closed ? false : [-2.6, 0] }),
+        [0, 0, -0.97]);
       dealer.userData.idle(C.app);
-      dealerRig = dealer.userData.rig;
+      g.userData.dealerRig = dealer.userData.rig;
     }
-    g.userData.dealerRig = dealerRig;
 
     if (opts.tierName) {
-      const plaque = A.makePlaque([opts.tierName.toUpperCase(), opts.limitsText, 'MIN CHIP ' + opts.minChipLabel]);
-      plaque.position.set(2.05, 0, 0.7);
+      const lines = opts.closed ? ['DEALER TRAINING', 'Ultimate Texas Hold’em', 'Practice chips only']
+        : [opts.tierName.toUpperCase(), opts.limitsText, 'MIN CHIP ' + opts.minChipLabel];
+      const plaque = add('uth-plaque', A.makePlaque(lines), [2.05, 0, 0.7]);
       plaque.rotation.y = -0.25;
-      g.add(plaque);
     }
 
     const pad = A.makeGlowPad(4.4, 3.2, opts.accent || '#c479ff');
     g.add(pad);
-    g.userData.highlight = (on) => pad.userData.setBright(on);
+    g.userData.highlight = on => pad.userData.setBright(on);
     g.userData.radius = 2.2;
-
     return g;
   };
 })();
@@ -15916,6 +16169,368 @@ THREE.SkeletonUtils = { clone };
     };
     app.onFrame(hook);
   };
+})();
+
+
+// ===== src/floor/uth-actions.js =====
+(() => {
+  const C = (globalThis.CASINO ??= {});
+  const GAP = 0.00056, SIZE = 52, HALF = SIZE / 2;
+  const mix = (a, b, t) => a + (b - a) * t;
+  const phase = (t, a, b) => Math.min(1, Math.max(0, (t - a) / (b - a)));
+  const ease = (t, a, b) => C.tween.easings.inOutCubic(phase(t, a, b));
+  const lift = t => 4 * t * (1 - t);
+
+  // One hand takes the top card from a flat pack. A short stroke pitches
+  // it face down. The hand recovers while the card travels to its box.
+  C.handPaths.PATHS.uthPitch = {
+    dur: 860, continuous: true, packet: true, grip: 'card', anchor: 'palm', hands: { L: [
+      { at: 0.12, ref: 'shoe', offset: [0, 0.066, 0] },
+      { at: 0.23, ref: 'shoe', event: 'grab' },
+      { at: 0.42, ref: 'shoe', offset: [-0.105, 0.057, 0.063] },
+      { at: 0.64, ref: 'target', ease: 'accelerate', event: 'release' },
+      { at: 0.72, ref: 'target', offset: [-0.034, 0.020, 0.044], ease: 'outCubic' },
+      { at: 1, ref: 'shoe', offset: [0, 0.074, -0.018], arc: 0.042 },
+    ] },
+  };
+  // Roll the near corner over its long edge. The opposite corner remains
+  // on the cloth. Mirror both the arc and the hand for the far two boxes.
+  C.handPaths.PATHS.uthTurn = {
+    dur: 555, continuous: true, packet: true, grip: 'card', anchor: 'palm', mirrorBySide: 'target', hands: { R: [
+      { at: 0.17, ref: 'shoe', offset: [0, 0.06, -0.025] },
+      { at: 0.28, ref: 'shoe', event: 'grab' },
+      { at: 0.39, ref: 'target', offset: [-0.043, -0.038, 0] },
+      { at: 0.50, ref: 'target' },
+      { at: 0.61, ref: 'target', offset: [0.043, -0.038, 0] },
+      { at: 0.72, ref: 'rim', event: 'release' },
+      { at: 0.83, ref: 'rim', offset: [0, 0.07, -0.05] },
+      { at: 1, rest: true },
+    ] },
+  };
+
+  function create(app, table) {
+    const L = C.layouts.uth;
+    const { deck, discard, dealerRig: rig } = table.userData;
+    const dealer = table.getObjectByName('uth-dealer');
+    const gen = app.roomGen;
+    const props = new Set(), cards = new Map(), stakes = new Map();
+    let disposed = false, cancelMotion;
+    const alive = () => !disposed && app.roomGen === gen;
+    function sound(name) {
+      if (alive() && table.userData.seated && !app.REDUCED) C.sound?.play(name);
+    }
+    const world = v => table.localToWorld(new THREE.Vector3(...v)).toArray();
+    const localPalm = side => {
+      const palm = rig.handContactWorld?.(side);
+      return palm && table.worldToLocal(palm.clone());
+    };
+    const add = (prop, name) => {
+      prop.name = name;
+      props.add(prop);
+      table.add(prop);
+      return prop;
+    };
+    const release = prop => { if (props.delete(prop)) C.cards.disposeProp(prop); };
+    const resetStock = () => { deck.userData.setCount(SIZE); discard.userData.setCount(0); };
+    // Shift weight onto the balls of the feet for the whole flop or
+    // turn/river sequence. The normal torso and arm solve handles the rest.
+    function reach(t) {
+      if (!dealer || app.REDUCED) return;
+      dealer.rotation.x = t * 0.275;
+      dealer.position.y = 0.12 * Math.sin(dealer.rotation.x);
+    }
+    function dispose() {
+      if (disposed) return;
+      disposed = true;
+      cancelMotion?.();
+      reach(0);
+      rig?.stop('arms');
+      props.forEach(release);
+      cards.clear();
+      stakes.clear();
+      resetStock();
+    }
+
+    // All props live under the table, including cards in transit. Convert
+    // only hand targets to world space for the south-facing dealer.
+    async function play(name, refs, ms, update) {
+      if (!alive()) return;
+      const onProgress = t => { if (alive()) update(t); };
+      if (rig && !app.REDUCED) await rig.play(app, name, {
+        refs: Object.fromEntries(Object.entries(refs).map(([key, pos]) => [key, world(pos)])),
+        onProgress, ms,
+      });
+      onProgress(1);
+    }
+
+    async function shuffle() {
+      if (app.REDUCED || !rig) return resetStock();
+      const used = discard.userData.count;
+      const [sx, , sz] = L.deckPos, [dx, , dz] = L.discardPos;
+      const y = L.feltY + GAP, z = -0.345;
+      const middle = [0, y + HALF * GAP, z], top = [0, y + SIZE * GAP, z];
+      const stock = add(C.cards.makePack(SIZE), 'uth-shuffle');
+      const pose = new THREE.Object3D();
+      function place(i, x, height, depth, roll = 0) {
+        pose.position.set(x, height, depth);
+        pose.rotation.z = roll;
+        pose.updateMatrix();
+        stock.setMatrixAt(i, pose.matrix);
+      }
+      function move(t, returning) {
+        const start = returning ? 0.23 : 0.18, end = returning ? 0.75 : 0.85;
+        const u = phase(t, start, end);
+        const travel = ease(t, returning ? 0.43 : 0.48, end);
+        for (let i = 0; i < SIZE; i++) {
+          const muck = !returning && i < used;
+          const base = muck ? 0.019 - GAP : returning ? 0 : -used * GAP;
+          const k = returning ? travel : 1 - travel;
+          place(i, (muck ? dx : sx) * k, y + i * GAP + base * k
+            + lift(u) * (returning ? 0.104 : 0.19), mix(z, muck ? dz : sz, k));
+        }
+        stock.instanceMatrix.needsUpdate = true;
+      }
+
+      // The bottom card on the right lands just after its left neighbour.
+      // Each leaf rotates about its outside edge until released by the thumb.
+      function riffle(t) {
+        const split = ease(t, 0.14, 0.33), flex = ease(t, 0.33, 0.44), join = ease(t, 0.73, 0.90);
+        for (let i = 0; i < SIZE; i++) {
+          const upper = i >= HALF, sign = upper ? 1 : -1, level = i % HALF;
+          const order = 2 * level + Number(upper), start = 0.44 + 0.235 * order / SIZE;
+          const fall = ease(t, start, start + 0.05), angle = flex * (1 - fall) * 0.36;
+          const spacing = (0.096 * split - 0.037 * flex - 0.009 * fall) * (1 - join);
+          const row = mix(mix(i, level, ease(split, 0.8, 1)), order, fall);
+          place(i, sign * spacing, y + row * GAP + Math.sin(angle) * C.layouts.CARD_W / 2
+            + (upper ? 0.017 * lift(split) : 0), z + sign * 0.006 * flex * (1 - join), sign * angle);
+        }
+        stock.instanceMatrix.needsUpdate = true;
+      }
+      function cut(t) {
+        const split = ease(t, 0.14, 0.39), raise = ease(t, 0.39, 0.55), join = ease(t, 0.55, 0.84);
+        for (let i = 0; i < SIZE; i++) {
+          const upper = i >= HALF;
+          const edge = upper ? 0.055 * lift(split) : 0.095 * raise * (1 - join);
+          const row = i + HALF * (upper ? -split : raise);
+          place(i, (upper ? 1 : -1) * 0.14 * (split - join), y + row * GAP + edge, z);
+        }
+        stock.instanceMatrix.needsUpdate = true;
+      }
+
+      move(0, false);
+      deck.userData.setCount(0);
+      discard.userData.setCount(0);
+      try {
+        await play('unloadShoe', {
+          shoe: [sx - 0.052, top[1] - used * GAP, sz],
+          rack: used ? [dx + 0.05, L.feltY + 0.019 + used * GAP, dz] : [-0.09, y + 0.01, z],
+          target: [0.055, top[1], z], rim: [-0.055, y + used * GAP, z],
+        }, 1000, t => move(t, false));
+        for (let i = 0; i < 2 && alive(); i++) {
+          let beat = 0;
+          await play('shuffleRiffle', { target: [0, y, z] }, 1330, t => {
+            riffle(t);
+            if (beat < 4 && t >= 0.44 + beat * 0.064) { sound('card'); beat++; }
+          });
+        }
+        await play('cutShoe', { shoe: top, rim: middle, rack: middle, target: top }, 1040, cut);
+        await play('loadPacket', { shoe: [0.055, top[1], z], target: [sx - 0.055, top[1], sz] },
+          810, t => move(t, true));
+      } finally {
+        release(stock);
+        if (alive()) resetStock();
+      }
+    }
+
+    async function deal({ zone, index, card }) {
+      const key = zone + '-' + index, to = L[zone + 'Slots'][index];
+      const mesh = add(C.cards.makeCard(card, 'red'), 'uth-' + key);
+      cards.set(key, mesh);
+      mesh.rotation.set(-Math.PI / 2, Math.PI, 0);
+      mesh.visible = false;
+      const from = [L.deckPos[0], L.feltY + deck.userData.surface, L.deckPos[2]];
+      const contact = p => [p[0] - 0.043, p[1] + 0.001, p[2] - 0.057];
+      const launch = [Math.max(0.075, to[0] * 0.72), L.cardY + (zone === 'player' ? 0.105 : 0.061),
+        zone === 'dealer' ? to[2] : -0.204];
+      let start;
+      await play('uthPitch', { shoe: contact(from), target: contact(launch) }, 860, t => {
+        if (t < 0.23) return;
+        if (!mesh.visible) {
+          mesh.visible = true;
+          deck.userData.setCount(deck.count - 1);
+        }
+        if (t < 0.64) {
+          const palm = localPalm('L');
+          if (palm) mesh.position.set(palm.x + 0.043, Math.max(L.cardY, palm.y - 0.001), palm.z + 0.057);
+          else mesh.position.set(...from);
+          mesh.rotation.z = 0.105 * lift(phase(t, 0.23, 0.64));
+          return;
+        }
+        if (!start) {
+          sound('card');
+          const palm = t < 0.70 && localPalm('L');
+          start = palm ? [palm.x + 0.043, Math.max(L.cardY, palm.y - 0.001), palm.z + 0.057] : launch;
+        }
+        const u = phase(t, 0.64, 1);
+        mesh.position.set(...C.cards.sampleCardSlide(start, to, u));
+        // Clear the two core chip stacks before touching down at the seat.
+        if (zone === 'player') mesh.position.y = mix(start[1], to[1], u * u);
+        mesh.rotation.z = (to[0] < 0 ? 1 : -1) * 0.048 * lift(u);
+      });
+      // Return to neutral instead of holding an active IK pose during a quiz.
+      if (zone === 'board' && index === 4) await play('baccaratRest', {}, 340, () => {});
+    }
+
+    function animate(ms, update) {
+      if (!alive()) return;
+      if (app.REDUCED) return update(1);
+      const start = performance.now();
+      return new Promise(resolve => {
+        const hook = () => {
+          const t = phase(performance.now() - start, 0, ms);
+          if (alive()) update(C.ik.smooth(t));
+          if (t === 1 || !alive()) hook.cancel();
+        };
+        cancelMotion = hook.cancel = () => { app.offFrame(hook); cancelMotion = null; resolve(); };
+        app.onFrame(hook);
+      });
+    }
+    async function reveal({ zone, index }) {
+      const mesh = cards.get(zone + '-' + index);
+      const [x, y, z] = L[zone + 'Slots'][index];
+      const sign = x > 0.05 ? 1 : -1;
+      const roll = u => {
+        const angle = sign * Math.PI * (1 - u);
+        if (u >= 0.5 && Math.abs(mesh.rotation.y) > Math.PI / 2) sound('card');
+        mesh.rotation.y = angle;
+        mesh.position.y = y + Math.abs(Math.sin(angle)) * C.layouts.CARD_W / 2;
+      };
+      // The player tables their own cards without a reach across the bets.
+      if (zone === 'player') return animate(380, roll);
+      if (zone === 'board' && dealer && !dealer.rotation.x) await animate(280, reach);
+      const edge = 0.061;
+      await play('uthTurn', {
+        shoe: [x + sign * edge, y, z - 0.079], target: [x, y + 0.07 + edge, z - 0.079],
+        rim: [x - sign * edge, y, z - 0.079],
+      }, 555, t => roll(phase(t, 0.28, 0.72)));
+      if (zone === 'board' && (index === 2 || index === 4)) await animate(280, t => reach(1 - t));
+    }
+
+    function stack(amount, name) {
+      const group = add(new THREE.Group(), name);
+      C.layouts.chipBreakdown(amount).forEach((value, i) => {
+        const chip = C.chips.makeChip(value);
+        chip.position.y = i * C.chips.CHIP_H;
+        group.add(chip);
+      });
+      return group;
+    }
+
+    async function bet({ spot, amount }) {
+      const chips = stack(amount, 'uth-stake-' + spot);
+      stakes.set(spot, chips);
+      chips.position.set(...L.chipSource);
+      chips.position.x *= Math.sign(L.spots[spot].pos[0]);
+      await C.chips.slideStack(app, chips, L.spots[spot].pos, { ms: 310 });
+      sound('chip');
+    }
+
+    async function settle({ spot, net }) {
+      const chips = stakes.get(spot);
+      if (!chips) return;
+      stakes.delete(spot);
+      const pos = L.spots[spot].pos;
+      if (net < 0) {
+        await C.tableMotion.transferStack(app, table, chips, L, false, pos, alive);
+        sound('chipSweep');
+        release(chips);
+        return;
+      }
+      const returning = [chips];
+      if (net > 0) {
+        const pay = stack(net, 'uth-profit-' + spot);
+        const beside = [pos[0] + 0.064 * Math.sign(pos[0]), pos[1], pos[2]];
+        await C.tableMotion.transferStack(app, table, pay, L, true, beside, alive);
+        returning.push(pay);
+      }
+      if (!alive()) return;
+      sound(net > 0 ? 'chip' : 'push');
+      // Hold the settled stacks in place so the payout can be checked
+      // separately from the original stake before both return to the seat.
+      await animate(550, () => {});
+      if (!alive()) return;
+      await Promise.all(returning.map((prop, i) => C.chips.slideStack(app, prop,
+        [Math.sign(pos[0]) * (L.chipSource[0] + i * 0.066), L.chipSource[1], L.chipSource[2]], { ms: 460 })));
+      returning.forEach(release);
+    }
+
+    async function collect() {
+      const all = [...cards.values()];
+      if (all.length && rig && !app.REDUCED) {
+        // The rake retrieves the two distant cards first. The hands can
+        // then square the shorter rows directly, without overextension.
+        const seat = [...cards].filter(([key]) => key.startsWith('player-')).map(([, mesh]) => mesh);
+        const center = [0, L.cardY, -0.32];
+        if (seat.length) {
+          const starts = seat.map(mesh => mesh.position.clone());
+          const target = new THREE.Vector3(...center);
+          const edge = [0, L.cardY, L.playerSlots[0][2]];
+          await C.tableMotion.gather(app, table, edge, center, t => {
+            if (alive()) seat.forEach((mesh, i) => {
+              mesh.position.copy(starts[i]).lerp(target, t);
+              mesh.position.y += (i + 1) * 0.0016 * t;
+            });
+          }, { radius: 0.098, alive });
+        }
+        const starts = all.map(mesh => mesh.position.clone());
+        const ends = all.map((_, i) => new THREE.Vector3(0, L.cardY + i * 0.0016, center[2]));
+        await play('squareRows', { target: center }, 970, t => {
+          const u = ease(t, 0.32, 0.76);
+          all.forEach((mesh, i) => {
+            mesh.position.copy(starts[i]).lerp(ends[i], u);
+          });
+        });
+        const [dx, , dz] = L.discardPos;
+        const height = discard.userData.surface;
+        const hidden = all.map(mesh => Math.cos(mesh.rotation.y) < 0);
+        let lastGrip;
+        await play('loadPacket', { shoe: [0, L.cardY + all.length * 0.0016, center[2]],
+          target: [dx, L.feltY + 0.118, dz] }, 950, t => {
+          if (t < 0.23) return;
+          if (t < 0.75) lastGrip = localPalm('R');
+          const drop = ease(t, 0.75, 0.95);
+          const angle = Math.PI * ease(t, 0.43, 0.74);
+          const x = mix(lastGrip?.x ?? 0, dx, drop), z = mix(lastGrip?.z ?? center[2], dz, drop);
+          const base = Math.max(L.cardY, (lastGrip?.y ?? L.cardY) - all.length * 0.0016);
+          all.forEach((mesh, i) => {
+            mesh.position.set(x, mix(base + i * 0.0016 + Math.sin(angle) * 0.07,
+              L.feltY + height + i * GAP, drop), z);
+            mesh.rotation.y = hidden[i] ? Math.PI : angle;
+          });
+        });
+      }
+      if (!alive()) return;
+      discard.userData.setCount(discard.userData.count + all.length);
+      all.forEach(release);
+      cards.clear();
+    }
+
+    async function perform(action) {
+      if (!alive()) return;
+      switch (action.type) {
+        case 'shuffle': return shuffle();
+        case 'deal': return deal(action);
+        case 'reveal': return reveal(action);
+        case 'bet': return bet(action);
+        case 'settle': return settle(action);
+        case 'collect': return collect();
+        default: throw new Error('Unknown UTH training action ' + action.type);
+      }
+    }
+    return { perform, dispose };
+  }
+
+  C.uthActions = { create };
 })();
 
 
@@ -16608,128 +17223,8 @@ THREE.SkeletonUtils = { clone };
     return pts;
   }
 
-  // ---- ambient training show ----
-  // The cage says DEALER TRAINING — so train. When the player is near, the
-  // closed table's dealer (the trainee) runs randomized dealing drills —
-  // card wash, riffle, pitching real cards to the slots, rack taps — while
-  // the supervisor watches, nods or shakes their head, and coaches through
-  // speech bubbles. Same proximity-gated loop idiom as baccarat-show.js;
-  // every rig call carries its own roomGen guard so a room rebuild mid-
-  // drill just falls through.
-  const TRAIN_NEAR = 9, TRAIN_CHECK = 0.8;
-  const TRAINER_OPEN = {
-    wash: '洗牌 Wash — big circles',
-    riffle: 'Riffle — even halves',
-    pitch: 'Pitch drill — keep it low',
-    rack: 'Rack drill — count them out',
-  };
-  const TRAINER_PRAISE = ['Good rhythm — keep it', '幾好 Nice hands', 'Clean — again', '好 Smooth'];
-  const TRAINER_FIX = ['再嚟一次 Again', 'Keep the deck low', '大圈啲 Bigger circles', 'Slow down — accuracy first'];
-  const TRAINEE_REPLY = ['明白 Got it', '收到 Yes', 'Ready — again'];
-  const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
-
-  function startTrainingShow(opts, trainerRoot) {
-    const app = C.app;
-    const tableGroup = opts.tableGroup;
-    const trainee = tableGroup?.userData.dealerRig;
-    const trainerRig = trainerRoot.userData.rig;
-    if (!trainee || !trainerRig || app.REDUCED) return;
-    const gen = app.roomGen;
-    const alive = () => app.roomGen === gen;
-    const L = C.layouts.uth;
-    tableGroup.updateMatrixWorld(true);
-    const toW = (p) => tableGroup.localToWorld(new THREE.Vector3(p[0], p[1], p[2])).toArray();
-    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-
-    const trainerHead = [opts.trainer.pos[0], 1.55, opts.trainer.pos[1]];
-    const traineeHead = toW([0, 1.55, -1.05]);
-    const feltTarget = toW([0, L.feltY, -0.30]);
-    const deckRef = toW([L.deckPos[0], L.feltY + 0.06, L.deckPos[2]]);
-    const rackRef = toW(L.dealerChipPos);
-
-    // Four reusable face-down practice cards, parked between drills.
-    let cards = null;
-    const practiceCards = () => (cards ??= Array.from({ length: 4 }, () => C.cards.makeCard(null)));
-    const practiceLayout = {
-      feltY: L.feltY, rackPos: L.dealerChipPos, shoePos: [0.54, L.feltY, -0.59],
-      shoeYaw: -Math.PI / 2, shoeMouth: [0.43, L.feltY + 0.053, -0.6],
-      discardPos: [-0.43, L.feltY, -0.6],
-    };
-    const drills = {
-      wash: () => C.tableMotion.shuffle(app, tableGroup, practiceLayout, { wash: true }),
-      riffle: () => C.tableMotion.shuffle(app, tableGroup, practiceLayout, { passes: 2 }),
-      pitch: async () => {
-        const slots = [L.playerSlots[0], L.playerSlots[1], L.dealerSlots[0], L.dealerSlots[1]];
-        const meshes = practiceCards();
-        for (let i = 0; i < slots.length && alive(); i++) {
-          const slot = toW(slots[i]);
-          meshes[i].rotation.set(-Math.PI / 2, Math.PI, 0);
-          await C.cards.dealCardWithDealer(app, trainee, meshes[i], deckRef,
-            [slot[0], L.feltY + 0.006, slot[2]], { ms: 380 });
-          // eslint-disable-next-line no-await-in-loop
-          await wait(150);
-        }
-        await wait(900);
-        if (alive()) await C.tableMotion.collect(app, tableGroup, meshes, practiceLayout);
-        meshes.forEach(mesh => mesh.removeFromParent());
-      },
-      rack: async () => {
-        await trainee.play(app, 'tapRack', { refs: { rack: rackRef } });
-      },
-    };
-    const drillKeys = Object.keys(drills);
-
-    async function verdict() {
-      trainerRig.lookAt(app, traineeHead);
-      if (Math.random() < 0.6) {
-        trainerRig.play(app, 'nod');
-        trainerRig.say(app, pick(TRAINER_PRAISE), { ms: 2200 });
-      } else {
-        trainerRig.play(app, 'headShake');
-        trainerRig.say(app, pick(TRAINER_FIX), { ms: 2200 });
-        trainee.lookAt(app, trainerHead);
-        trainee.play(app, 'nod');
-        trainee.say(app, pick(TRAINEE_REPLY), { ms: 1800 });
-      }
-      await wait(1400);
-      trainee.lookAt(app, feltTarget);
-    }
-
-    let running = false, wantRun = false, acc = 0;
-    async function loop() {
-      running = true;
-      await wait(2600);
-      while (wantRun && alive()) {
-        const key = pick(drillKeys);
-        trainerRig.say(app, TRAINER_OPEN[key], { ms: 2200 });
-        // eslint-disable-next-line no-await-in-loop
-        await drills[key]().catch((err) => { console.error('[training]', err); return wait(1500); });
-        if (!alive()) break;
-        // eslint-disable-next-line no-await-in-loop
-        await verdict();
-        // eslint-disable-next-line no-await-in-loop
-        await wait(1200 + Math.random() * 1800);
-      }
-      running = false;
-    }
-
-    const cx = (opts.rect.x0 + opts.rect.x1) / 2, cz = (opts.rect.z0 + opts.rect.z1) / 2;
-    const hook = (dt) => {
-      if (!alive()) return app.offFrame(hook);
-      acc += dt;
-      if (acc < TRAIN_CHECK) return;
-      acc = 0;
-      const p = app.player;
-      wantRun = !app.inputLocked && tableGroup.visible && Math.hypot(p.x - cx, p.z - cz) < TRAIN_NEAR;
-      if (wantRun && !running) loop();
-    };
-    hook.cancel = () => app.offFrame(hook);
-    app.onFrame(hook);
-  }
-
-  // opts: { rect: {x0,x1,z0,z1}, signLines, trainer: {pos:[x,z], lookAt:[x,z]},
-  //         tableGroup } — tableGroup is the closed table's own group; its
-  //         dealerRig becomes the trainee for the ambient training show.
+  // Keep the aisle barriers separate from the lesson camera and actors.
+  // Their collision chain remains in force throughout the demonstration.
   C.floor.buildMaintenanceZone = (opts) => {
     const s = C.app.scene, A = C.assets;
     const { x0, x1, z0, z1 } = opts.rect;
@@ -16844,7 +17339,7 @@ THREE.SkeletonUtils = { clone };
     beaconStem.position.y = BH * Math.cos(LEAN) + 0.02;
     sign.add(beaconStem);
     C.app.onFrame((dt, t) => {
-      beaconMat.color.setHSL(0.09, 1, 0.42 + 0.22 * Math.sin(t * 3.2));
+      if (g.visible && !C.app.REDUCED) beaconMat.color.setHSL(0.09, 1, 0.42 + 0.22 * Math.sin(t * 3.2));
     });
     // the sign faces -z (aisle side of the front rail): panel textures face
     // ±z already, so no yaw — just place it a step outside the rail line.
@@ -16872,14 +17367,15 @@ THREE.SkeletonUtils = { clone };
 
     // ---- supervisor watching the dealer — it IS dealer training
     if (opts.trainer) {
-      const t = A.makeDealer({ seed: 'trainer-supervisor', suit: '#2a3247', shirt: '#e8e4d8' });
+      const t = A.makeDealer({ seed: 'trainer-supervisor', observer: true, suit: '#2a3247', shirt: '#e8e4d8' });
       const [tx, tz] = opts.trainer.pos;
       const [lx, lz] = opts.trainer.lookAt;
       t.position.set(tx, 0, tz);
       t.rotation.y = Math.atan2(lx - tx, lz - tz);
-      g.add(t);
+      s.add(t);
+      C.app.registerStation?.(t, 0.55, 0.55);
       t.userData.idle(C.app);
-      startTrainingShow(opts, t);
+      C.floor.uthStation = { table: opts.tableGroup, mentor: t.userData.rig, barriers: g };
     }
 
     s.add(g);

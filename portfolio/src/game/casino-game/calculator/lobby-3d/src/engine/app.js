@@ -100,7 +100,8 @@
 
       let dirtySize = true, wakeUntil = 0;
       function resize() {
-        const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight);
+        const w = Math.max(1, canvas.clientWidth || innerWidth);
+        const h = Math.max(1, canvas.clientHeight || innerHeight);
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
         renderer.setDrawingBufferSize(w, h, C.renderBudget.pixelRatio(budget, w, h, devicePixelRatio));
@@ -188,6 +189,17 @@
       addEventListener('pageshow', wake);
       document.addEventListener('visibilitychange', () => { clearKeys(); look = null; wake(); });
       addEventListener('pointerdown', wake, { passive: true });
+      // A view of the training table is independent of the walkable floor.
+      // Watching from Practice never changes the player's position or access.
+      let trainingView = null;
+      C.app.setTrainingView = view => {
+        trainingView = view;
+        if (view) { glide = null; cancelFly(); }
+        look = null;
+        clearKeys();
+        dirtySize = true;
+        wake();
+      };
       const loop = (now) => {
         queued = false;
         if (covered()) return;
@@ -249,13 +261,17 @@
           P.eyeY += (C.floorplan.EYE - P.eyeY) * Math.min(1, dt * 3.5);
           if (Math.abs(P.eyeY - C.floorplan.EYE) < 0.01) P.eyeY = null;
         }
-        const eye = P.eyeY ?? C.floorplan.EYE;
-        camera.position.set(P.x, eye, P.z);
-        camera.lookAt(
-          P.x + Math.sin(P.yaw) * Math.cos(P.pitch),
-          eye + Math.sin(P.pitch),
-          P.z + Math.cos(P.yaw) * Math.cos(P.pitch),
-        );
+        if (trainingView) {
+          trainingView(camera);
+        } else {
+          const eye = P.eyeY ?? C.floorplan.EYE;
+          camera.position.set(P.x, eye, P.z);
+          camera.lookAt(
+            P.x + Math.sin(P.yaw) * Math.cos(P.pitch),
+            eye + Math.sin(P.pitch),
+            P.z + Math.cos(P.yaw) * Math.cos(P.pitch),
+          );
+        }
         visibility.update(camera);
         frameHooks.forEach((fn) => fn(dt, now / 1000));
         renderer.render(scene, camera);

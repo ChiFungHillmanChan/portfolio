@@ -433,7 +433,7 @@
     attachTailoring(group, bones);
     const bowTie = attachBowTie(group, bones.neck);
     group.scale.setScalar(0.96 + ((h >>> 9) % 9) * 0.01);   // 0.96–1.04
-    return { group, bones, mixer: new THREE.AnimationMixer(group), hash: h, bowTie };
+    return { group, bones, mixer: new THREE.AnimationMixer(group), hash: h, bowTie, observer: opts.observer };
   }
 
   // charImpl: same method contract as rig.js's rig object.
@@ -684,7 +684,9 @@
         const sign = side === 'L' ? 1 : -1;
         const sway = Math.sin(mixer.time * 1.65 + built.hash % 17 + sign * 0.35);
         const target = group.localToWorld(new THREE.Vector3(
-          sign * (0.18 + sway * 0.007), 1.055 + 0.006 * (sway + sign), 0.225 - 0.02 * sign + 0.008 * sway));
+          sign * ((built.observer ? 0.064 : 0.18) + sway * 0.007),
+          built.observer ? 0.977 + sign * 0.025 + sway * 0.004 : 1.055 + 0.006 * (sway + sign),
+          (built.observer ? 0.173 : 0.225) - 0.02 * sign + 0.008 * sway));
         const ch = armChains[side];
         if (carrySide === side) target.y += 0.10 * walkWeight;
         const moving = walkWeight > 0 && carrySide !== side ? [ch.upper, ch.fore, ch.hand].map(b => [b, b.quaternion.clone()]) : null;

@@ -122,20 +122,23 @@
     table.shoePitch = shoe.pitch;
   }
 
-  // ---------- uth (ellipse felt rx 1.504 / rz 0.846, FELT_Y 0.82)
+  // UTH training uses the centre seat. Cards, chip stacks and printed
+  // guides share these positions, including when the table faces south.
   const uth = {
-    feltY: 0.82, cardY: 0.85,
-    deckPos: [0.75, 0.82, -0.65],
-    chipSource: [0.95, 0.84, 0.42],
-    dealerChipPos: [0, 0.84, -0.62],
-    playerSlots: [[-0.11, 0.85, 0.55], [0.11, 0.85, 0.55]],
-    dealerSlots: [[-0.11, 0.85, -0.55], [0.11, 0.85, -0.55]],
-    boardSlots: [[-0.44, 0.85, 0], [-0.22, 0.85, 0], [0, 0.85, 0], [0.22, 0.85, 0], [0.44, 0.85, 0]],
+    feltY: 0.82, cardY: 0.823,
+    deckPos: [0.47, 0.82, -0.53],
+    discardPos: [-0.535, 0.82, -0.50],
+    rackPos: [0, 0.82, -0.62],
+    chipSource: [0.42, 0.823, 0.68],
+    dealerChipPos: [0, 0.90, -0.62],
+    playerSlots: [[-0.09, 0.823, 0.54], [0.09, 0.823, 0.54]],
+    dealerSlots: [[-0.09, 0.823, -0.32], [0.09, 0.823, -0.32]],
+    boardSlots: [-0.38, -0.19, 0, 0.19, 0.38].map(x => [x, 0.823, -0.02]),
     spots: {
-      ante:    { pos: [-0.34, 0.84, 0.30], r: 0.085, label: 'ANTE' },
-      blind:   { pos: [-0.12, 0.84, 0.30], r: 0.085, label: 'BLIND' },
-      jackpot: { pos: [0.10, 0.84, 0.30],  r: 0.06,  label: 'JP' },
-      trips:   { pos: [0.32, 0.84, 0.30],  r: 0.075, label: 'TRIPS' },
+      trips: { pos: [-0.345, 0.823, 0.25], r: 0.087, label: 'TRIPS' },
+      ante:  { pos: [-0.115, 0.823, 0.25], r: 0.095, label: 'ANTE' },
+      blind: { pos: [0.115, 0.823, 0.25], r: 0.095, label: 'BLIND' },
+      play:  { pos: [0.345, 0.823, 0.25], r: 0.095, label: 'PLAY' },
     },
     poseDeal: { pos: [0, 1.3, 0.95], look: [0, 0.85, -0.2] },
   };

@@ -36,7 +36,7 @@ export function buildFloorModel() {
           limitsText: 'Ante 100 – 1,000 · Buy-in 10,000',
           blurb: 'Online multiplayer vs the dealer.',
           href: null, closed: true,
-          closedNotice: 'Our dealers are training on this table. Multiplayer opens soon.',
+          closedNotice: 'Work through a hand with the supervisor or watch the dealer. Practice chips only.',
           minBet: 10000,
         }],
       };

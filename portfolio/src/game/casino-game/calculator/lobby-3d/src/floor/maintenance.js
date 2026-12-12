@@ -73,128 +73,8 @@
     return pts;
   }
 
-  // ---- ambient training show ----
-  // The cage says DEALER TRAINING — so train. When the player is near, the
-  // closed table's dealer (the trainee) runs randomized dealing drills —
-  // card wash, riffle, pitching real cards to the slots, rack taps — while
-  // the supervisor watches, nods or shakes their head, and coaches through
-  // speech bubbles. Same proximity-gated loop idiom as baccarat-show.js;
-  // every rig call carries its own roomGen guard so a room rebuild mid-
-  // drill just falls through.
-  const TRAIN_NEAR = 9, TRAIN_CHECK = 0.8;
-  const TRAINER_OPEN = {
-    wash: '洗牌 Wash — big circles',
-    riffle: 'Riffle — even halves',
-    pitch: 'Pitch drill — keep it low',
-    rack: 'Rack drill — count them out',
-  };
-  const TRAINER_PRAISE = ['Good rhythm — keep it', '幾好 Nice hands', 'Clean — again', '好 Smooth'];
-  const TRAINER_FIX = ['再嚟一次 Again', 'Keep the deck low', '大圈啲 Bigger circles', 'Slow down — accuracy first'];
-  const TRAINEE_REPLY = ['明白 Got it', '收到 Yes', 'Ready — again'];
-  const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
-
-  function startTrainingShow(opts, trainerRoot) {
-    const app = C.app;
-    const tableGroup = opts.tableGroup;
-    const trainee = tableGroup?.userData.dealerRig;
-    const trainerRig = trainerRoot.userData.rig;
-    if (!trainee || !trainerRig || app.REDUCED) return;
-    const gen = app.roomGen;
-    const alive = () => app.roomGen === gen;
-    const L = C.layouts.uth;
-    tableGroup.updateMatrixWorld(true);
-    const toW = (p) => tableGroup.localToWorld(new THREE.Vector3(p[0], p[1], p[2])).toArray();
-    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-
-    const trainerHead = [opts.trainer.pos[0], 1.55, opts.trainer.pos[1]];
-    const traineeHead = toW([0, 1.55, -1.05]);
-    const feltTarget = toW([0, L.feltY, -0.30]);
-    const deckRef = toW([L.deckPos[0], L.feltY + 0.06, L.deckPos[2]]);
-    const rackRef = toW(L.dealerChipPos);
-
-    // Four reusable face-down practice cards, parked between drills.
-    let cards = null;
-    const practiceCards = () => (cards ??= Array.from({ length: 4 }, () => C.cards.makeCard(null)));
-    const practiceLayout = {
-      feltY: L.feltY, rackPos: L.dealerChipPos, shoePos: [0.54, L.feltY, -0.59],
-      shoeYaw: -Math.PI / 2, shoeMouth: [0.43, L.feltY + 0.053, -0.6],
-      discardPos: [-0.43, L.feltY, -0.6],
-    };
-    const drills = {
-      wash: () => C.tableMotion.shuffle(app, tableGroup, practiceLayout, { wash: true }),
-      riffle: () => C.tableMotion.shuffle(app, tableGroup, practiceLayout, { passes: 2 }),
-      pitch: async () => {
-        const slots = [L.playerSlots[0], L.playerSlots[1], L.dealerSlots[0], L.dealerSlots[1]];
-        const meshes = practiceCards();
-        for (let i = 0; i < slots.length && alive(); i++) {
-          const slot = toW(slots[i]);
-          meshes[i].rotation.set(-Math.PI / 2, Math.PI, 0);
-          await C.cards.dealCardWithDealer(app, trainee, meshes[i], deckRef,
-            [slot[0], L.feltY + 0.006, slot[2]], { ms: 380 });
-          // eslint-disable-next-line no-await-in-loop
-          await wait(150);
-        }
-        await wait(900);
-        if (alive()) await C.tableMotion.collect(app, tableGroup, meshes, practiceLayout);
-        meshes.forEach(mesh => mesh.removeFromParent());
-      },
-      rack: async () => {
-        await trainee.play(app, 'tapRack', { refs: { rack: rackRef } });
-      },
-    };
-    const drillKeys = Object.keys(drills);
-
-    async function verdict() {
-      trainerRig.lookAt(app, traineeHead);
-      if (Math.random() < 0.6) {
-        trainerRig.play(app, 'nod');
-        trainerRig.say(app, pick(TRAINER_PRAISE), { ms: 2200 });
-      } else {
-        trainerRig.play(app, 'headShake');
-        trainerRig.say(app, pick(TRAINER_FIX), { ms: 2200 });
-        trainee.lookAt(app, trainerHead);
-        trainee.play(app, 'nod');
-        trainee.say(app, pick(TRAINEE_REPLY), { ms: 1800 });
-      }
-      await wait(1400);
-      trainee.lookAt(app, feltTarget);
-    }
-
-    let running = false, wantRun = false, acc = 0;
-    async function loop() {
-      running = true;
-      await wait(2600);
-      while (wantRun && alive()) {
-        const key = pick(drillKeys);
-        trainerRig.say(app, TRAINER_OPEN[key], { ms: 2200 });
-        // eslint-disable-next-line no-await-in-loop
-        await drills[key]().catch((err) => { console.error('[training]', err); return wait(1500); });
-        if (!alive()) break;
-        // eslint-disable-next-line no-await-in-loop
-        await verdict();
-        // eslint-disable-next-line no-await-in-loop
-        await wait(1200 + Math.random() * 1800);
-      }
-      running = false;
-    }
-
-    const cx = (opts.rect.x0 + opts.rect.x1) / 2, cz = (opts.rect.z0 + opts.rect.z1) / 2;
-    const hook = (dt) => {
-      if (!alive()) return app.offFrame(hook);
-      acc += dt;
-      if (acc < TRAIN_CHECK) return;
-      acc = 0;
-      const p = app.player;
-      wantRun = !app.inputLocked && tableGroup.visible && Math.hypot(p.x - cx, p.z - cz) < TRAIN_NEAR;
-      if (wantRun && !running) loop();
-    };
-    hook.cancel = () => app.offFrame(hook);
-    app.onFrame(hook);
-  }
-
-  // opts: { rect: {x0,x1,z0,z1}, signLines, trainer: {pos:[x,z], lookAt:[x,z]},
-  //         tableGroup } — tableGroup is the closed table's own group; its
-  //         dealerRig becomes the trainee for the ambient training show.
+  // Keep the aisle barriers separate from the lesson camera and actors.
+  // Their collision chain remains in force throughout the demonstration.
   C.floor.buildMaintenanceZone = (opts) => {
     const s = C.app.scene, A = C.assets;
     const { x0, x1, z0, z1 } = opts.rect;
@@ -309,7 +189,7 @@
     beaconStem.position.y = BH * Math.cos(LEAN) + 0.02;
     sign.add(beaconStem);
     C.app.onFrame((dt, t) => {
-      beaconMat.color.setHSL(0.09, 1, 0.42 + 0.22 * Math.sin(t * 3.2));
+      if (g.visible && !C.app.REDUCED) beaconMat.color.setHSL(0.09, 1, 0.42 + 0.22 * Math.sin(t * 3.2));
     });
     // the sign faces -z (aisle side of the front rail): panel textures face
     // ±z already, so no yaw — just place it a step outside the rail line.
@@ -337,14 +217,15 @@
 
     // ---- supervisor watching the dealer — it IS dealer training
     if (opts.trainer) {
-      const t = A.makeDealer({ seed: 'trainer-supervisor', suit: '#2a3247', shirt: '#e8e4d8' });
+      const t = A.makeDealer({ seed: 'trainer-supervisor', observer: true, suit: '#2a3247', shirt: '#e8e4d8' });
       const [tx, tz] = opts.trainer.pos;
       const [lx, lz] = opts.trainer.lookAt;
       t.position.set(tx, 0, tz);
       t.rotation.y = Math.atan2(lx - tx, lz - tz);
-      g.add(t);
+      s.add(t);
+      C.app.registerStation?.(t, 0.55, 0.55);
       t.userData.idle(C.app);
-      startTrainingShow(opts, t);
+      C.floor.uthStation = { table: opts.tableGroup, mentor: t.userData.rig, barriers: g };
     }
 
     s.add(g);

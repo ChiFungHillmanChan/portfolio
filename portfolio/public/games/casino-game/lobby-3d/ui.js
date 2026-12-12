@@ -260,19 +260,19 @@ export function sitdownCard({ table, gameName, walletClient, onNotNow, onPlay })
   return card;
 }
 
-// Closed-for-maintenance table (dealer training): informational only — there
-// is deliberately NO play link on this card, and the table model carries no
-// href either, so no code path can offer a way in.
-export function closedTableCard({ gameName, notice, onOk }) {
+// The training camera grants no seat or live play link.
+export function closedTableCard({ gameName, notice, onOk, onTrain }) {
   const card = el(`
     <div class="floor-card" role="dialog" aria-label="${gameName} closed for dealer training">
-      <h3>${gameName.toUpperCase()} — CLOSED</h3>
-      <p class="sub">Dealer training in progress · 荷官培訓中</p>
+      <h3>${gameName}</h3>
+      <p class="sub">Closed for dealer training · 荷官培訓中</p>
       <p class="row">${notice || 'This table is temporarily closed.'}</p>
       <div class="actions">
-        <button type="button" class="btn-dim">OK</button>
+        <button type="button" class="btn-primary">Start dealer training</button>
+        <button type="button" class="btn-dim">Not now</button>
       </div>
     </div>`);
+  card.querySelector('.btn-primary').addEventListener('click', onTrain);
   card.querySelector('.btn-dim').addEventListener('click', onOk);
   return card;
 }
@@ -429,15 +429,18 @@ export function cashierCard({ walletClient, onReset, onExchange }) {
   return card;
 }
 
-export function practiceCard() {
-  return el(`
+export function practiceCard(onTrain) {
+  const card = el(`
     <div class="floor-card" role="dialog" aria-label="Practice zone">
       <h3>PRACTICE ZONE</h3>
       <p class="sub">Trainers, counting and theory — free, no sign-in.</p>
       <div class="actions">
-        <a class="btn-primary" href="../index.html#practiceZone">Open Practice</a>
+        <button type="button" class="btn-primary">UTH dealer training</button>
+        <a class="btn-dim" href="../index.html#practiceZone">Open Practice</a>
       </div>
     </div>`);
+  card.querySelector('button').addEventListener('click', onTrain);
+  return card;
 }
 
 // ---------- the bar: bartender's rotating strategy tip ----------
