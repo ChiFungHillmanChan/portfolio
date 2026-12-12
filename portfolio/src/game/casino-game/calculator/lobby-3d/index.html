@@ -8049,6 +8049,7 @@ THREE.SkeletonUtils = { clone };
         return null;
       },
       handContactWorld: (side) => impl.handContactWorld?.(side) ?? facade.handWorld(side),
+      gripRake: (...args) => impl.gripRake(...args),
       walkTo: (a, target, options) => impl.walkTo?.(a, target, options) ?? Promise.resolve(),
       // The actual hand bone object (not just its world position) — Task 9
       // parents props (e.g. the roulette dolly) to it between an IK path's
@@ -9789,7 +9790,48 @@ THREE.SkeletonUtils = { clone };
     return true;
   }
 
-  function makeHumanRig({ suit = '#1a1a1a', shirt = '#f2f0e8', seed = '' } = {}) {
+  // Beside a rail, +Z is toward the cloth in the dealer root's frame.
+  // Take a shallow step back before turning, keeping short moves more
+  // square to the table. Both skeletons use the same lane and arm rhythm.
+  function railStride(start, destination, grip) {
+    const dx = destination.x - start.x;
+    const turn = C.ik.smooth((Math.abs(dx) - 0.16) / 0.62);
+    const yaw = Math.sign(dx) * Math.PI / 2 * turn;
+    return {
+      yaw,
+      // Give the trailing arm room on the outward carry. On the
+      // return stroke the blade has to stay within reach of the felt.
+      back: grip === 'rake' ? Math.min(dx > 0 ? 0.31 : 0.105, Math.abs(dx) * 0.40)
+        : Math.min(0.20, Math.abs(dx) * 0.21),
+      railElbow: sign => grip === 'rake' && sign * yaw < 0,
+      tuck(wrist, sign, weight, phase) {
+        // Keep the elbows bent and swing the forearms opposite the feet.
+        const swing = -sign * Math.cos(phase * Math.PI * 2);
+        const tucked = this.railElbow(sign);
+        wrist.x += (sign * (tucked ? 0.19 : 0.14) - wrist.x) * weight;
+        wrist.y += (0.033 + 0.011 * swing) * weight;
+        const forward = tucked ? 0.16 + 0.025 * swing : 0.185 + 0.045 * swing;
+        wrist.z += (forward - wrist.z) * weight;
+        // The free arm follows the chest, not the feet. Otherwise the
+        // forward arm crosses the hand holding the rake on the way out.
+        if (tucked) {
+          wrist.applyAxisAngle(new THREE.Vector3(0, 1, 0), -yaw * 0.62 * weight);
+        }
+      },
+    };
+  }
+
+  // The handle runs across the fingers, diagonally toward the thumb.
+  // Roll about the shaft as the blade swings out over the layout.
+  function rakeFrame(side, axis, roll, skew) {
+    const palm = new THREE.Vector3(0, -1, 0);
+    palm.addScaledVector(axis, axis.y).normalize().applyAxisAngle(axis, roll);
+    const fingers = palm.clone().cross(axis).multiplyScalar(side === 'R' ? 1 : -1)
+      .addScaledVector(axis, skew).normalize();
+    return { fingers, palm };
+  }
+
+  function makeHumanRig({ suit = '#1a1a1a', shirt = '#f2f0e8', seed = '', railHeight } = {}) {
     const h = hashSeed(seed || Math.floor(performance.now()));
     // >>> keeps the shifted index unsigned — a signed >> on a hash above 2^31
     // went negative, so HAIRS[-4]/VESTS[-4] were undefined and THREE fell
@@ -9966,7 +10008,7 @@ THREE.SkeletonUtils = { clone };
 
       group.updateMatrixWorld(true);
       const shoulderPos = shoulder.getWorldPosition(new THREE.Vector3());
-      const target = new THREE.Vector3(sign * 0.22, 1.04, 0.23);
+      const target = new THREE.Vector3(sign * 0.22, railHeight ? railHeight + 0.21 : 1.04, 0.23);
       if (C.ik) {
         const solve = C.ik.solveTwoBone({ shoulder: shoulderPos.toArray(), target: target.toArray(),
           upperLen: UPPER, foreLen: FORE, pole: [sign * 0.45, -1, -0.1] });
@@ -10065,12 +10107,44 @@ THREE.SkeletonUtils = { clone };
       return wrist.localToWorld(new THREE.Vector3(0, -0.017, 0.068).add(gripOffset[side]));
     }
 
-    function poseArm(side, target, palmAnchor, proximity = 0, deal, wheelPitch = 0) {
+    function gripRake(side, contact, axis, roll, pressure, bend) {
+      if (!contact) {
+        clearLean();
+        gripOffset[side].set(0, 0, 0);
+        poseDigits(side);
+        for (const joint of ['shoulder', 'elbow', 'wrist']) {
+          const bone = joints[joint + side];
+          bone.quaternion.copy(bone.userData.restQ);
+        }
+        return;
+      }
+      if (!travelCancel) {
+        clearLean();
+        const sign = side === 'L' ? 1 : -1;
+        serviceLean = 0.37 * bend;
+        serviceSide = sign * 0.29 * bend;
+        spine.rotation.x += serviceLean;
+        spine.rotation.z -= serviceSide;
+        neutralLook = neck.rotation.clone();
+        neck.rotation.x += 0.28 * bend;
+        const other = side === 'R' ? 'L' : 'R';
+        poseArm(other, group.localToWorld(joints['wrist' + other].userData.basePos.clone()), false);
+      }
+      gripOffset[side].set(0, -0.013, 0.012).multiplyScalar(pressure);
+      const rake = rakeFrame(side, axis, roll, 0.08);
+      rake.weight = Math.max(bend, pressure);
+      poseArm(side, contact, true, 0, null, 0, rake);
+      poseDigits(side, 'rake', pressure);
+      return handContactWorld(side);
+    }
+
+    function poseArm(side, target, palmAnchor, proximity = 0, deal, wheelPitch = 0, rake) {
       const shoulder = joints['shoulder' + side], elbow = joints['elbow' + side], wrist = joints['wrist' + side];
       const rootQ = group.getWorldQuaternion(new THREE.Quaternion());
       const scale = group.getWorldScale(new THREE.Vector3()).x;
       const flare = 0.48 - 0.31 * proximity;
-      const pole = new THREE.Vector3(side === 'L' ? flare : -flare, -1, -0.1).applyQuaternion(rootQ);
+      const pole = new THREE.Vector3(side === 'L' ? flare : -flare, -1, rake ? -0.62 : -0.1);
+      pole.applyQuaternion(rake && group.parent ? group.parent.getWorldQuaternion(new THREE.Quaternion()) : rootQ);
       const wristTarget = target.clone();
       const passes = palmAnchor ? (gripOffset[side].lengthSq() ? 5 : 3) : 1;
       for (let pass = 0; pass < passes; pass++) {
@@ -10107,6 +10181,11 @@ THREE.SkeletonUtils = { clone };
           up.crossVectors(forward, right);
         }
         const handQ = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, forward));
+        if (rake) {
+          up.copy(rake.palm).negate();
+          const basis = new THREE.Matrix4().makeBasis(right.crossVectors(up, rake.fingers), up, rake.fingers);
+          handQ.slerp(new THREE.Quaternion().setFromRotationMatrix(basis), rake.weight);
+        }
         wrist.quaternion.copy(elbow.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(handQ));
         if (palmAnchor) {
           const delta = target.clone().sub(handContactWorld(side));
@@ -10268,7 +10347,8 @@ THREE.SkeletonUtils = { clone };
       const duration = ms || Math.max(350, distance / 0.9 * 1000);
       if (app.REDUCED) { group.position.copy(destination); return Promise.resolve(); }
       const token = ++tokens.body, gen = app.roomGen, t0 = performance.now();
-      const yaw = Math.atan2(destination.x - start.x, destination.z - start.z);
+      const rail = railHeight && railStride(start, destination, grip);
+      const yaw = rail?.yaw ?? Math.atan2(destination.x - start.x, destination.z - start.z);
       const travelQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
       return new Promise(resolve => {
         const hook = () => {
@@ -10277,10 +10357,12 @@ THREE.SkeletonUtils = { clone };
           const progress = C.ik.strideProgress(t);
           const weight = C.ik.smooth(Math.min(t, 1 - t) / 0.18);
           group.position.lerpVectors(start, destination, progress);
+          if (rail) group.position.z -= rail.back * weight;
           group.quaternion.slerpQuaternions(facing, travelQ, weight);
           if (grip === 'rake') {
-            spine.rotation.y += 0.46 * weight - serviceYaw;
-            serviceYaw = 0.46 * weight;
+            const turn = (rail ? -yaw * 0.52 : 0.46) * weight;
+            spine.rotation.y += turn - serviceYaw;
+            serviceYaw = turn;
           }
           // Alternate stance and swing on a distance clock. In stance the
           // ankle travels backwards relative to the hips exactly as fast
@@ -10315,6 +10397,10 @@ THREE.SkeletonUtils = { clone };
                 }
                 poseArm(side, group.localToWorld(held), true);
                 poseDigits(side, grip, weight);
+              } else if (rail) {
+                const wrist = joints['wrist' + side].userData.basePos.clone();
+                rail.tuck(wrist, sign, weight, phase);
+                poseArm(side, group.localToWorld(wrist), false);
               } else arm.rotation.x += (0.26 + sign * 0.19 * Math.cos(phase * Math.PI * 2)) * weight;
             }
           }
@@ -10470,10 +10556,10 @@ THREE.SkeletonUtils = { clone };
       return hook;
     }
 
-    return { group, joints, play, stop, say, lookAt, setIdle, walkTo, handContactWorld, dispose };
+    return { group, joints, play, stop, say, lookAt, setIdle, walkTo, handContactWorld, gripRake, dispose };
   }
 
-  C.rig = { makeHumanRig, isVisible };
+  C.rig = { makeHumanRig, isVisible, railStride, rakeFrame };
   C.rigPalettes = { SKINS, HAIRS, VESTS };
 })();
 
@@ -10914,7 +11000,8 @@ THREE.SkeletonUtils = { clone };
     attachTailoring(group, bones);
     const bowTie = attachBowTie(group, bones.neck);
     group.scale.setScalar(0.96 + ((h >>> 9) % 9) * 0.01);   // 0.96–1.04
-    return { group, bones, mixer: new THREE.AnimationMixer(group), hash: h, bowTie, observer: opts.observer };
+    return { group, bones, mixer: new THREE.AnimationMixer(group), hash: h, bowTie,
+      observer: opts.observer, railHeight: opts.railHeight };
   }
 
   // charImpl: same method contract as rig.js's rig object.
@@ -10975,7 +11062,7 @@ THREE.SkeletonUtils = { clone };
         // Small objects sit between the thumb and opposing fingertips,
         // further from the wrist than a flat card under the palm.
         pinch: Object.fromEntries(Object.entries({
-          chip: [0.082, 0.046, 0.015], ball: [0.060, 0.068, 0.012], rake: [0.042, 0.067, 0],
+          chip: [0.082, 0.046, 0.015], ball: [0.060, 0.068, 0.012], rake: [0.016, 0.014, 0],
           press: [0.133, 0.029, 0.022], pinch: [0.065, 0.044, 0.026], curl: [0, 0.013, 0],
         }).map(([name, [reach, depth, inset]]) => [name,
           bindFingers.clone().multiplyScalar(reach).addScaledVector(bindPalm, depth)
@@ -11004,7 +11091,7 @@ THREE.SkeletonUtils = { clone };
         const pose = bone.quaternion.clone();
         if (digit === 4 && joint === 0) {
           // Oppose the thumb to the working finger for each grip.
-          const opposition = { ball: 0.50, chip: 0.34, rake: 0.46, service: 0.32, card: 0.47, open: 0.39,
+          const opposition = { ball: 0.50, chip: 0.34, rake: 0.16, service: 0.32, card: 0.47, open: 0.39,
             pinch: 0.47, press: 0.38 };
           pose.multiply(_q1.setFromAxisAngle(oppose, opposition[name] || 0.08));
         }
@@ -11054,11 +11141,15 @@ THREE.SkeletonUtils = { clone };
       ch.foreLen = ch.hand.position.length() * ch.fore.getWorldScale(_v1).x;
       ch.upper.getWorldPosition(_v3);
       const s = [_v3.x, _v3.y, _v3.z];
-      group.getWorldQuaternion(_q1);
+      // With a long handle, keep the elbow back relative to the rail as
+      // the feet turn. The walk's forward axis can be across the body.
+      const freeArm = side !== carrySide && rail?.railElbow(side === 'L' ? 1 : -1);
+      ((ch.rake || freeArm) && group.parent ? group.parent : group).getWorldQuaternion(_q1);
       // This GLB's anatomical left is +X. Reversing the signs bends both
       // elbows inward through the ribcage when the hands reach forward.
       const flare = 0.48 - 0.31 * (ch.twinned || 0);
-      _v2.set(side === 'L' ? flare : -flare, -1, -0.10).applyQuaternion(_q1);
+      const back = ch.rake ? 0.62 : 0.10 + (freeArm ? 0.46 * walkWeight : 0);
+      _v2.set(side === 'L' ? flare : -flare, -1, -back).applyQuaternion(_q1);
       const r = C.ik.solveTwoBone({
         shoulder: s, target: [targetW.x, targetW.y, targetW.z],
         upperLen: ch.upperLen, foreLen: ch.foreLen, pole: [_v2.x, _v2.y, _v2.z],
@@ -11119,8 +11210,9 @@ THREE.SkeletonUtils = { clone };
       palm.addScaledVector(fingers, -fingers.dot(palm)).normalize();
       if (ch.deal) palm.applyAxisAngle(fingers, ch.deal.roll);
       _m1.makeBasis(fingers, palm, _v2.crossVectors(fingers, palm));
-      const targetWorldQ = _q1.setFromRotationMatrix(_m1)
-        .multiply(ch.handBindBasisInvQ).multiply(ch.handBindWorldQ);
+      const targetWorldQ = _q1.setFromRotationMatrix(_m1);
+      if (ch.rake) targetWorldQ.slerp(ch.rake.rotation, ch.rake.weight);
+      targetWorldQ.multiply(ch.handBindBasisInvQ).multiply(ch.handBindWorldQ);
       const localQ = ch.fore.getWorldQuaternion(_q2).invert().multiply(targetWorldQ);
       // Pronation happens in the forearm. Separate axial twist from
       // wrist flexion so the skin and cuff follow the turning radius.
@@ -11160,36 +11252,75 @@ THREE.SkeletonUtils = { clone };
       }
     }
 
+    // Solve after the locomotion layer. The true grip on the skinned
+    // hand lies 102 mm along the fingers and 36 mm below the wrist in
+    // bind space, with the index end of the shaft 0.31 forward per unit.
+    let raking = false;
+    function gripRake(side, contact, axis, roll, pressure, bend) {
+      if (!contact) return; // the next mixer tick restores the neutral pose
+      raking = true;
+      if (bend) {
+        const free = side === 'R' ? 'L' : 'R';
+        const brace = handContactWorld(free);
+        applyLean({ fwd: 0.43 * bend, yaw: 0, side: (side === 'L' ? 0.32 : -0.32) * bend });
+        bones.neck.rotation.x += 0.26 * bend;
+        applyPalmIK(free, brace, 1);
+      }
+      const ch = armChains[side];
+      const frame = C.rig.rakeFrame(side, axis, roll, 0.31);
+      _m1.makeBasis(frame.fingers, frame.palm, _v2.crossVectors(frame.fingers, frame.palm));
+      ch.rake = { rotation: new THREE.Quaternion().setFromRotationMatrix(_m1), weight: Math.max(bend, pressure) };
+      ch.gripOffset.copy(ch.pinch.rake).multiplyScalar(pressure);
+      applyPalmIK(side, contact, 1);
+      ch.rake = null;
+      for (const { bone, poses } of fingers[side]) {
+        bone.quaternion.copy(poses.open).slerp(poses.rake, pressure);
+      }
+      return handContactWorld(side);
+    }
+
     function applyNeutralArms() {
-      if (!idleAction || mocapArmsToken !== null || (walkWeight === 1 && !carrySide)) return;
+      // The formal clip swings the fingertips as low as 0.61 m. Only
+      // use its arm motion in open space, never beside a padded rail.
+      const swingWeight = rail ? 0 : walkWeight;
+      if (!idleAction || mocapArmsToken !== null || (swingWeight === 1 && !carrySide)) return;
       // Keep the stride in the direction of travel, but turn the upper
       // body toward the cloth and close the carrying hand on the shaft.
       if (carrySide && carryGrip === 'rake') {
-        applyLean({ yaw: 0.46 * walkWeight, fwd: 0.12 * walkWeight, side: 0.05 * walkWeight });
-        bones.neck.rotation.y += 0.38 * walkWeight;
+        const turn = rail ? -rail.yaw * 0.43 : 0.46;
+        applyLean({ yaw: turn * walkWeight, fwd: 0.08 * walkWeight, side: 0 });
+        bones.neck.rotation.y += (rail ? -rail.yaw * 0.24 : 0.38) * walkWeight;
         bones.neck.rotation.x += 0.26 * walkWeight;
       }
       // Relax the wrists inward. Slightly stagger the two hands and let
       // the resting forearms breathe with the torso instead of pinning
       // them to a symmetrical pair of world points.
       for (const side of ['L', 'R']) {
-        if (walkWeight === 1 && carrySide !== side) continue;
+        if (swingWeight === 1 && carrySide !== side) continue;
         const sign = side === 'L' ? 1 : -1;
         const sway = Math.sin(mixer.time * 1.65 + built.hash % 17 + sign * 0.35);
-        const target = group.localToWorld(new THREE.Vector3(
+        const target = new THREE.Vector3(
           sign * ((built.observer ? 0.064 : 0.18) + sway * 0.007),
           built.observer ? 0.977 + sign * 0.025 + sway * 0.004 : 1.055 + 0.006 * (sway + sign),
-          (built.observer ? 0.173 : 0.225) - 0.02 * sign + 0.008 * sway));
+          (built.observer ? 0.173 : 0.225) - 0.02 * sign + 0.008 * sway);
+        // Clear the raised sorter even on short dealers.
+        // The left hand carries the marker hanging below the fingers.
+        if (built.railHeight) {
+          const clearance = side === 'L' ? 0.265 : 0.21;
+          target.y = (built.railHeight + clearance + 0.006 * sway) / group.scale.y;
+        }
+        if (rail && carrySide !== side) rail.tuck(target, sign, walkWeight, walkPhase);
+        group.localToWorld(target);
         const ch = armChains[side];
-        if (carrySide === side) target.y += 0.10 * walkWeight;
+        if (carrySide === side) target.y += (rail && side === 'L' ? 0.06 : 0.10) * walkWeight;
         if (carrySide === side && carryGrip === 'rake') {
           target.addScaledVector(_v1.set(0.15, -0.045, -0.085).applyQuaternion(group.getWorldQuaternion(_q1)), walkWeight);
           ch.gripOffset.copy(ch.pinch.rake).multiplyScalar(walkWeight);
         }
-        const moving = walkWeight > 0 && carrySide !== side ? [ch.upper, ch.fore, ch.hand].map(b => [b, b.quaternion.clone()]) : null;
+        const moving = swingWeight > 0 && carrySide !== side ? [ch.upper, ch.fore, ch.hand].map(b => [b, b.quaternion.clone()]) : null;
         applyArmIK(side, target, 1);
         applyHandOrient(side, 1);
-        if (moving) for (const [b, q] of moving) b.quaternion.slerp(q, walkWeight);
+        if (moving) for (const [b, q] of moving) b.quaternion.slerp(q, swingWeight);
       }
     }
 
@@ -11349,7 +11480,7 @@ THREE.SkeletonUtils = { clone };
         // rotate the left shoulder forward as the target gets farther.
         if (path.markerReach) {
           const reach = path.markerReach(local.z);
-          keys.push({ at, yaw: -0.44 * reach, fwd: 0.24 + 0.78 * reach, side: -0.09 * reach });
+          keys.push({ at, yaw: -0.44 * reach, fwd: 0.24 + 0.84 * reach, side: -0.09 * reach });
           continue;
         }
         // Idle mocap puts the right shoulder 11 cm behind its partner.
@@ -11533,7 +11664,8 @@ THREE.SkeletonUtils = { clone };
       bone, rotation: bone.quaternion.clone(), position: bone.position.clone(),
     }));
     function driveFrame(dt, force = false) {
-      const idle = !force && !tempDriveRefs && !recovery;
+      const idle = !force && !tempDriveRefs && !recovery && !raking;
+      raking = false;
       lodAcc += dt;
       if (idle && !C.rig.isVisible(group)) return;
       const distance = app.camera ? group.getWorldPosition(_v1).distanceTo(app.camera.position) : 0;
@@ -11665,6 +11797,7 @@ THREE.SkeletonUtils = { clone };
     // moves back 0.049 local metres per 50 ms. Match that measured speed
     // even when table scripts override the duration or the frame rate dips.
     const WALK_SPEED = 0.98;
+    let rail = null, walkPhase = 0;
     let travelFinish = null, advanceWalk = null, walkWeight = 0, carrySide = null, carryGrip = 'chip';
     function walkIn(enterWorld) {
       if (app.REDUCED || !idleAction) return Promise.resolve();
@@ -11696,9 +11829,13 @@ THREE.SkeletonUtils = { clone };
         return Promise.resolve();
       }
       const token = ++tokens.body, gen = app.roomGen;
-      const yaw = Math.atan2(destination.x - start.x, destination.z - start.z);
+      rail = built.railHeight && C.rig.railStride(start, destination, grip);
+      const yaw = rail?.yaw ?? Math.atan2(destination.x - start.x, destination.z - start.z);
       const forward = new THREE.Quaternion().setFromAxisAngle(_v1.set(0, 1, 0), yaw);
-      if (entering) group.quaternion.copy(forward);
+      if (entering) {
+        group.quaternion.copy(forward);
+        if (rail) group.position.z -= rail.back;
+      }
       const action = mixer.clipAction(clip);
       action.reset().setLoop(THREE.LoopRepeat, Infinity).play();
       action.paused = true;
@@ -11713,6 +11850,7 @@ THREE.SkeletonUtils = { clone };
           if (done) return;
           done = true;
           walking = false;
+          rail = null;
           walkWeight = 0;
           carrySide = null;
           advanceWalk = null;
@@ -11738,8 +11876,10 @@ THREE.SkeletonUtils = { clone };
           const turnIn = entering ? 1 : C.ik.smooth(t / 0.19);
           const turnOut = C.ik.smooth((1 - t) / 0.20);
           group.position.lerpVectors(start, destination, d / distance);
+          if (rail) group.position.z -= rail.back * turnIn * turnOut;
           group.quaternion.slerpQuaternions(facing, forward, turnIn * turnOut);
           action.time = (d / (WALK_SPEED * group.scale.x)) % clip.duration;
+          walkPhase = action.time / clip.duration;
           walkWeight = C.ik.smooth(Math.min(t, 1 - t) / 0.17);
           action.setEffectiveWeight(walkWeight);
           idleAction?.setEffectiveWeight(1 - walkWeight);
@@ -11839,7 +11979,7 @@ THREE.SkeletonUtils = { clone };
       group.parent?.remove(group);
     }
 
-    return { group, bones, mixer, tokens, play, stop, say, lookAt, setIdle, walkIn, walkTo, handContactWorld, dispose };
+    return { group, bones, mixer, tokens, play, stop, say, lookAt, setIdle, walkIn, walkTo, handContactWorld, gripRake, dispose };
   }
 
   function attach(app, root, opts, onReady) {
@@ -12293,7 +12433,7 @@ THREE.SkeletonUtils = { clone };
     chip: [[.32,.44,.21], [.14,.76,.35], [.26,.40,.19], [.30,.37,.18], [-.37,.235,.17]],
     ball: [[.27,.65,.32], [.43,.90,.46], [.39,.79,.38], [.42,.70,.35], [-.14,.24,.22]],
     snap: [[.20,.36,.16], [.70,1.44,.85], [.48,.96,.48], [.50,.89,.42], [-.51,.10,.08]],
-    rake: [[.52,.98,.54], [.58,1.04,.60], [.63,1.05,.62], [.69,1.02,.58], [-.09,.32,.24]],
+    rake: [[.73,1.35,.92], [.84,1.41,.98], [.83,1.42,.92], [.80,1.31,.88], [-.34,.24,.38]],
     service: [[.24,.45,.25], [.30,.50,.28], [.34,.58,.30], [.38,.62,.32], [-.18,.28,.17]],
   };
 
@@ -12504,13 +12644,6 @@ THREE.SkeletonUtils = { clone };
     ] } },
     rouletteLaunch: wheelLaunch(1),
     rouletteLaunchReverse: wheelLaunch(-1),
-    rouletteRake: { dur: 910, continuous: true, grip: 'rake', anchor: 'palm', hands: { R: [
-      { at: 0.12, ref: 'rack', offset: [0, 0.045, 0], event: 'grab' },
-      { at: 0.33, ref: 'target', arc: 0.04, event: 'contact' },
-      { at: 0.76, ref: 'rack' },
-      { at: 0.90, ref: 'rack', offset: [0, 0.055, 0], event: 'release' },
-      { at: 1, rest: true },
-    ] } },
     // Cut a stack between the opposed thumb and fingers. Lift vertically
     // before moving over the brass rim, then set the stack down squarely.
     rouletteBank: { dur: 820, continuous: true, grip: 'chip', anchor: 'palm', hands: { L: [
@@ -14385,7 +14518,7 @@ THREE.SkeletonUtils = { clone };
     // The toe plates, brass foot rail and upholstered player rail
     // follow the footprint of the playing surface, never the betting grid.
     const wood = A.woodMaterial('#402218'), brass = brassMaterial();
-    const hide = new THREE.MeshStandardMaterial({ color: '#391d20', roughness: 0.54 });
+    const hide = new THREE.MeshStandardMaterial({ color: '#171821', roughness: 0.43 });
     const block = (size, pos, mat) => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(...size), mat);
       m.position.set(...pos); m.castShadow = true; m.receiveShadow = true; g.add(m);
@@ -14399,8 +14532,37 @@ THREE.SkeletonUtils = { clone };
       if (axis === 'z') m.rotation.x = Math.PI / 2;
       m.castShadow = true; g.add(m); return m;
     };
-    block([3.4, 0.19, 1.6], [0, RAIL_H - 0.095, 0], wood);
-    block([3.408, 0.012, 1.608], [0, 0.658, 0], brass);
+    // One D-ended deck under the wheel and betting layout. Cut the drop
+    // through both layers so chips can actually disappear below the cloth.
+    const wheelX = -2.35, inletX = -1.319, inletZ = -0.63;
+    const surface = FELT_Y + 0.02;
+    function deckShape(end, halfDepth) {
+      const shape = new THREE.Shape();
+      shape.moveTo(end, -halfDepth);
+      shape.lineTo(wheelX, -halfDepth);
+      shape.absarc(wheelX, 0, halfDepth, -Math.PI / 2, -Math.PI * 1.5, true);
+      // Leave the dealer a shallow recess beside the bowl.
+      shape.lineTo(-2.13, halfDepth - 0.06);
+      shape.lineTo(-1.93, halfDepth - 0.06);
+      shape.lineTo(-1.85, halfDepth);
+      shape.lineTo(end, halfDepth);
+      shape.closePath();
+      const drop = new THREE.Path();
+      drop.absarc(inletX, -inletZ, 0.071, 0, Math.PI * 2);
+      shape.holes.push(drop);
+      return shape;
+    }
+    const apron = (end, depth, y, height, mat) => {
+      const mesh = new THREE.Mesh(new THREE.ExtrudeGeometry(deckShape(end, depth), {
+        depth: height, bevelEnabled: false, curveSegments: 24,
+      }), mat);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.y = y;
+      mesh.castShadow = mesh.receiveShadow = true;
+      g.add(mesh);
+    };
+    apron(1.70, 0.80, RAIL_H - 0.19, 0.227, wood);
+    apron(1.704, 0.804, 0.652, 0.012, brass);
     for (const x of [-1.12, 1.12]) {
       block([0.36, 0.59, 1.025], [x, 0.345, 0], wood);
       block([0.41, 0.054, 1.115], [x, 0.027, 0], hide);
@@ -14410,15 +14572,28 @@ THREE.SkeletonUtils = { clone };
     }
     rod(0.026, 2.79, [0, 0.182, 0.66], brass);
     const feltMat = new THREE.MeshStandardMaterial({ map: makeFeltLayoutTexture(), roughness: 0.96, metalness: 0 });
-    const feltTop = block([FELT.FW, 0.04, FELT.FD], [0, FELT_Y, 0], [wood, wood, feltMat, wood, wood, wood]);
+    const layout = new THREE.ShapeGeometry(deckShape(FELT.FW / 2, FELT.FD / 2), 24);
+    // The extended apron takes the unprinted edge colour. Keep the UVs of
+    // every printed cell identical to the hit map on the original rectangle.
+    const { position, uv } = layout.attributes;
+    for (let i = 0; i < uv.count; i++) {
+      uv.setXY(i, 0.5 + position.getX(i) / FELT.FW, 0.5 + position.getY(i) / FELT.FD);
+    }
+    const feltTop = new THREE.Mesh(layout, feltMat);
+    feltTop.rotation.x = -Math.PI / 2;
+    feltTop.position.y = surface;
+    feltTop.receiveShadow = true;
     feltTop.name = 'roulette-felt';
+    g.add(feltTop);
     // Rounded padded rail with an inset seam and a gilded inner fillet.
     for (const sign of [-1, 1]) {
-      const roll = rod(0.064, 3.36, [0, 0.838, sign * 0.80], hide);
+      const start = sign === 1 ? wheelX : -1.17;
+      const length = 1.68 - start, mid = start + length / 2;
+      const roll = rod(0.064, length, [mid, 0.838, sign * 0.80], hide);
       roll.scale.z = 1.12;
-      rod(0.005, 3.36, [0, 0.887, sign * 0.754], brass);
-      rod(0.003, 3.36, [0, 0.897, sign * 0.828], brass);
-      for (const x of [-1.68, 1.68]) {
+      rod(0.005, length, [mid, 0.887, sign * 0.754], brass);
+      rod(0.003, length, [mid, 0.897, sign * 0.828], brass);
+      for (const x of [start, 1.68]) {
         const corner = new THREE.Mesh(new THREE.SphereGeometry(0.065, 20, 14), hide);
         corner.position.set(x, 0.838, sign * 0.80); corner.castShadow = true; g.add(corner);
       }
@@ -14426,19 +14601,19 @@ THREE.SkeletonUtils = { clone };
     rod(0.064, 1.60, [1.68, 0.838, 0], hide, 'z');
     rod(0.005, 1.51, [1.636, 0.887, 0], brass, 'z');
 
-    // wheel bowl on a pedestal at the west end of the table
-    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.71, 0.76, 0.34, 48),
+    // Support the round end under the inset wheel.
+    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.71, 0.76, 0.19, 48),
       A.woodMaterial('#241408'));
-    bowl.position.set(-2.35, 0.61, 0);
+    bowl.position.set(wheelX, 0.535, 0);
     bowl.castShadow = true; bowl.receiveShadow = true;
     g.add(bowl);
     const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.44, 0.46, 24),
       A.woodMaterial('#241408'));
-    pedestal.position.set(-2.35, 0.22, 0);
+    pedestal.position.set(wheelX, 0.22, 0);
     pedestal.castShadow = true; pedestal.receiveShadow = true;
     g.add(pedestal);
     const wheelMount = new THREE.Group();
-    wheelMount.position.set(-2.35, 0.78, 0);
+    wheelMount.position.set(wheelX, 0.78, 0);
     const wheel = buildWheel(wheelMount);
     g.add(wheelMount);
 
@@ -14448,26 +14623,32 @@ THREE.SkeletonUtils = { clone };
     betLayer.name = 'roulette-bets';
     let actionGeneration = 0;
     g.add(betLayer);
-    // Decorative inventory never changes height. Batch all chips of a
-    // denomination, leaving real wagers and the dealer's cuts independent.
-    const inventory = (value, first, second = 0) => {
+    // Hundreds of stationary chips share a lighter disc and the actual
+    // denomination prints. Their undersides are never exposed.
+    const stockDisc = new THREE.CylinderGeometry(C.chips.CHIP_RADIUS, C.chips.CHIP_RADIUS, C.chips.CHIP_H - 0.0002, 20);
+    stockDisc.groups.pop(); // Keep only the edge and top print groups.
+    const inventory = (value, counts, locate) => {
       const chip = C.chips.makeChip(value);
-      const stock = new THREE.InstancedMesh(chip.geometry, chip.material, first + second);
+      const stock = new THREE.InstancedMesh(stockDisc, chip.material, counts.reduce((a, b) => a + b));
       const pose = new THREE.Object3D();
-      for (let i = 0; i < stock.count; i++) {
-        pose.position.set(i < first ? 0 : 0.08, (i < first ? i : i - first) * C.chips.CHIP_H, 0);
-        pose.rotation.y = Math.random() * 0.3 - 0.15;
-        pose.updateMatrix();
-        stock.setMatrixAt(i, pose.matrix);
-      }
+      let index = 0;
+      counts.forEach((count, column) => {
+        const [x, z] = locate ? locate(column) : [0, 0];
+        for (let i = 0; i < count; i++) {
+          pose.position.set(x, i * C.chips.CHIP_H, z);
+          pose.rotation.y = Math.random() * 0.3 - 0.15;
+          pose.updateMatrix();
+          stock.setMatrixAt(index++, pose.matrix);
+        }
+      });
       stock.userData.value = value;
       stock.castShadow = stock.receiveShadow = true;
       return stock;
     };
-    const c1 = inventory(500, 6);
+    const c1 = inventory(500, [6]);
     c1.position.set(0.35, FELT_Y + 0.02 + C.chips.CHIP_H / 2, 0.05);
     betLayer.add(c1);
-    const c2 = inventory(100, 4);
+    const c2 = inventory(100, [4]);
     c2.position.set(0.05, FELT_Y + 0.02 + C.chips.CHIP_H / 2, 0.52);
     betLayer.add(c2);
 
@@ -14483,19 +14664,26 @@ THREE.SkeletonUtils = { clone };
       return bundle;
     };
 
-    // dealer chip bank on the plain apron between the wheel and the layout
-    // (NOT on the printed betting grid) — rack turned to run across the table
-    block([0.224, 0.036, 0.67], [-1.44, 0.878, 0], wood);
-    for (const x of [-1.544, -1.336]) rod(0.007, 0.67, [x, 0.899, 0], brass, 'z');
-    for (let i = 0; i < 5; i++) {
-      rod(0.005, 0.204, [-1.44, 0.898, -0.325 + i * 0.1625], brass);
-    }
-    [100, 500, 1000, 5000].forEach((v, i) => {
-      const stock = inventory(v, 7 + i % 2, 6 + i % 2);
-      stock.userData.closeDetail = true;
-      stock.name = 'roulette-reserve';
-      stock.position.set(-1.48, 0.896 + C.chips.CHIP_H / 2, -0.244 + i * 0.1625);
-      g.add(stock);
+    // Fan the colour bank around the stationary bowl. Shorter reserve
+    // cuts sit on the outside of each high-value colour, clear of zero.
+    [100, 1, 500, 10, 1000, 50, 5000].forEach((value, band) => {
+      function addStock(name, row, counts) {
+        const stock = inventory(value, counts, column => {
+          const radius = 0.783 + PITCH * (row + Math.floor(column / 2));
+          const angle = -0.30 + band * 0.166 + (column % 2) * 0.075;
+          return [radius * Math.cos(angle), radius * Math.sin(angle)];
+        });
+        stock.name = name;
+        stock.userData.closeDetail = true;
+        stock.position.set(wheelX, surface + C.chips.CHIP_H / 2, 0);
+        g.add(stock);
+      }
+      const full = 17 - band % 3;
+      addStock('roulette-colour-bank', 0, [full, full - 1, full - 3, full - 2]);
+      if (band % 2 === 0) {
+        const count = 7 + (band / 2) % 2;
+        addStock('roulette-reserve', 2, [count, count - 1]);
+      }
     });
 
     // Keep sorted receipts in the rear well, separate from payout cuts.
@@ -14508,42 +14696,84 @@ THREE.SkeletonUtils = { clone };
     receipts.name = 'roulette-bank-receipts';
     g.add(receipts);
 
-    // Flush intake on the open side of the bank. Three output sleeves
-    // sit between it and the dolly stand, entirely off the printed track.
-    const inletX = -1.319, inletZ = -0.63;
+    // Countersunk stainless hopper. Only the small impeller at the foot
+    // of the tapered throat turns as chips pass through the deck.
     const sorter = new THREE.Group();
     sorter.name = 'roulette-chip-separator';
-    sorter.userData.closeDetail = true;
     g.add(sorter);
-    const steel = new THREE.MeshStandardMaterial({ color: '#273336', metalness: 0.46, roughness: 0.38 });
-    const rubber = new THREE.MeshStandardMaterial({ color: '#101617', roughness: 0.91 });
+    const steel = new THREE.MeshStandardMaterial({ color: '#98a5b2', metalness: 0.59, roughness: 0.29 });
+    const enamel = new THREE.MeshStandardMaterial({ color: '#26314a', metalness: 0.27, roughness: 0.31 });
+    const rubber = new THREE.MeshStandardMaterial({ color: '#0b1019', roughness: 0.87 });
     const part = (geometry, material, x, y, z) => {
       const mesh = new THREE.Mesh(geometry, material);
       mesh.position.set(x, y, z);
+      mesh.receiveShadow = true;
       sorter.add(mesh);
       return mesh;
     };
-    const rim = (radius, tube, x, y, z) => {
-      const mesh = part(new THREE.TorusGeometry(radius, tube, 8, 32), brass, x, y, z);
-      mesh.rotation.x = Math.PI / 2;
-      return mesh;
-    };
-    part(new THREE.BoxGeometry(0.153, 0.031, 0.167), steel, -1.462, 0.8755, inletZ);
-    part(new THREE.CylinderGeometry(0.067, 0.067, 0.002, 40), rubber, inletX, 0.861, inletZ);
-    rim(0.066, 0.003, inletX, 0.862, inletZ);
-    const feeder = part(new THREE.CylinderGeometry(0.047, 0.047, 0.002, 32), steel, inletX, 0.863, inletZ);
+    const profile = [[0.079, 0], [0.077, 0.002], [0.068, 0.002], [0.065, 0],
+      [0.051, -0.022], [0.048, -0.035], [0.048, -0.103]];
+    const funnel = part(new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), 48),
+      steel, inletX, surface, inletZ);
+    funnel.name = 'roulette-chip-drop';
+    const feeder = part(new THREE.CylinderGeometry(0.049, 0.049, 0.004, 32), rubber, inletX, surface - 0.103, inletZ);
     feeder.name = 'roulette-feeder';
-    for (let i = 0; i < 3; i++) {
-      const vane = new THREE.Mesh(new THREE.BoxGeometry(0.041, 0.002, 0.005), brass);
-      vane.rotation.y = i * Math.PI / 3;
-      vane.position.y = 0.001;
-      feeder.add(vane);
-    }
-    const sleeves = [[-1.498, -0.666], [-1.425, -0.666], [-1.461, -0.595]];
-    for (const [x, z] of sleeves) {
-      part(new THREE.CylinderGeometry(0.031, 0.031, 0.003, 24), rubber, x, 0.892, z);
-      rim(0.031, 0.002, x, 0.894, z);
-    }
+    ringParts(feeder, new THREE.BoxGeometry(0.081, 0.004, 0.006), enamel, 3, (pose, i) => {
+      pose.rotation.y = i * Math.PI / 3;
+      pose.position.y = 0.004;
+    }).userData.closeDetail = true;
+
+    // Inclined seven-channel chipper. The live cuts rise onto a level
+    // picking shelf below the rails, out of the returning rake's path.
+    const rackX = -1.63, lanePitch = 0.061, lanes = 7;
+    // Keep the leading edge low enough for the thumb to pass over the
+    // empty sleeves when returning a cut to the working bank.
+    const shelfHeight = 0.024, shelfY = surface + shelfHeight, outletY = shelfY + 0.019;
+    const rise = 0.052, rearZ = -0.79, frontZ = -0.645, run = frontZ - rearZ;
+    const bevel = 0.004, sideHeight = shelfHeight - 2 * bevel;
+    const casing = new THREE.Shape();
+    casing.moveTo(rearZ, 0);
+    casing.lineTo(rearZ, sideHeight + rise);
+    casing.lineTo(frontZ, sideHeight);
+    casing.lineTo(-0.557, sideHeight);
+    casing.lineTo(-0.557, 0);
+    casing.closePath();
+    const body = part(new THREE.ExtrudeGeometry(casing, {
+      depth: lanes * lanePitch, bevelSegments: 3, bevelSize: bevel, bevelThickness: bevel,
+    }), enamel, rackX + lanes * lanePitch / 2, surface + bevel, 0);
+    body.name = 'roulette-sorter-casing';
+    body.rotation.y = -Math.PI / 2;
+    body.castShadow = true;
+    const slope = Math.atan2(rise, run), channelLength = Math.hypot(rise, run);
+    const ramp = new THREE.Group();
+    ramp.position.set(rackX, shelfY + rise / 2, (frontZ + rearZ) / 2);
+    ramp.rotation.x = slope;
+    sorter.add(ramp);
+    const channels = new THREE.Mesh(new THREE.BoxGeometry(lanes * lanePitch, 0.004, channelLength), rubber);
+    channels.position.y = 0.002;
+    ramp.add(channels);
+    const divider = (pose, i) => pose.position.set((i - lanes / 2) * lanePitch, 0.013, 0);
+    const bars = ringParts(ramp, new THREE.BoxGeometry(0.008, 0.018, channelLength), enamel, lanes + 1, divider);
+    bars.name = 'roulette-sorter-bars';
+    bars.castShadow = true;
+    ringParts(ramp, new THREE.CylinderGeometry(0.004, 0.004, channelLength, 12), steel, lanes + 1, (pose, i) => {
+      divider(pose, i);
+      pose.position.y = 0.022;
+      pose.rotation.x = Math.PI / 2;
+    }).userData.closeDetail = true;
+    const stop = new THREE.Mesh(new THREE.BoxGeometry(0.438, 0.035, 0.014), enamel);
+    stop.position.set(0, 0.015, -channelLength / 2 + 0.004);
+    ramp.add(stop);
+    const sleeves = [3, 1, -1].map(i => [rackX + lanePitch * i, -0.595]);
+    const well = (pose, i) => pose.position.set(sleeves[i][0], outletY, sleeves[i][1]);
+    ringParts(sorter, new THREE.CylinderGeometry(0.031, 0.036, outletY - shelfY, 32), rubber, sleeves.length, (pose, i) => {
+      well(pose, i);
+      pose.position.y = (shelfY + outletY) / 2;
+    });
+    ringParts(sorter, new THREE.TorusGeometry(0.03, 0.002, 8, 32), steel, sleeves.length, (pose, i) => {
+      well(pose, i);
+      pose.rotation.x = Math.PI / 2;
+    }).userData.closeDetail = true;
     // The separator owns its contents across the iframe's repeated
     // setBets calls. A new spin or leaving the seat clears it.
     const contents = new THREE.Group();
@@ -14557,7 +14787,7 @@ THREE.SkeletonUtils = { clone };
       // (world +Z = south): the table sits perpendicular to the aisle, so a
       // pit-lane (±X) entry would cross the neighbouring table, and the old
       // local -x path spawned him at the wheel end INSIDE the tote board.
-      dealer = A.makeDealer({ seed: opts.dealerSeed, walkIn: [0, 2.2] });
+      dealer = A.makeDealer({ seed: opts.dealerSeed, walkIn: [0, 2.2], railHeight: 0.905 });
       dealer.position.set(...DEALER_HOME);
       g.add(dealer);
       dealer.userData.idle(C.app);
@@ -14618,17 +14848,16 @@ THREE.SkeletonUtils = { clone };
       const actor = dealer?.children[0] || dealer;
       return actor ? g.worldToLocal(actor.getWorldPosition(new THREE.Vector3())) : new THREE.Vector3(...DEALER_HOME);
     };
-    const walkDealer = async (destination, ms, carry, grip) => {
-      if (!dealerRig?.walkTo || C.app.REDUCED) return false;
+    const walkDealer = (destination, ms, carry, grip) => {
+      if (!dealerRig?.walkTo || C.app.REDUCED) return Promise.resolve();
       const foot = dealerFoot();
       const distance = Math.hypot(destination[0] - foot.x, destination[2] - foot.z);
-      if (distance < 0.025) return true;
-      await dealerRig.walkTo(C.app, toW(destination), { ms: ms || Math.max(340, distance / 1.22 * 1000), carry, grip });
-      return true;
+      if (distance < 0.025) return Promise.resolve();
+      return dealerRig.walkTo(C.app, toW(destination), { ms: ms || Math.max(340, distance / 1.22 * 1000), carry, grip });
     };
 
     // dolly: gold cylinder marker, parked (hidden) at the rack
-    const markerSlot = [-1.585, FELT_Y + 0.02, -0.619];
+    const markerSlot = [-1.602, surface, -0.509];
     const dolly = new THREE.Group();
     dolly.name = 'roulette-dolly';
     const dBase = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.034, 0.05, 24), brass);
@@ -14809,36 +15038,154 @@ THREE.SkeletonUtils = { clone };
       }
     }
 
-    // The head stays square to the cloth. Only the shaft pivots, about
-    // the brass joint, so it always passes through the dealer's hand.
+    // At rest the blade hangs edge-on below the dealer rail. The same
+    // handle comes out of the clips, clears the padding, then turns flat.
     const rake = new THREE.Group();
     rake.name = 'roulette-rake';
-    // A fixed long handle also reaches the outside bets on a diagonal.
-    const shaftLength = 1.76;
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.009, shaftLength, 10), A.woodMaterial('#51331e'));
+    const shaftLength = 1.62, jointHeight = 0.017;
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.009, shaftLength, 12), A.woodMaterial('#764524'));
     shaft.name = 'roulette-rake-shaft';
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.010, 0.024, 12), brass);
+    cap.position.y = shaftLength / 2 - 0.012;
+    shaft.add(cap);
+    const head = new THREE.Group();
+    head.position.y = jointHeight;
     const crossbar = new THREE.Mesh(new THREE.BoxGeometry(0.228, 0.024, 0.025), brass);
-    crossbar.position.y = 0.012;
-    const joint = new THREE.Mesh(new THREE.SphereGeometry(0.013, 12, 8), brass);
-    joint.position.y = 0.017;
-    rake.add(shaft, crossbar, joint);
+    crossbar.position.y = 0.012 - jointHeight;
+    head.add(crossbar, new THREE.Mesh(new THREE.SphereGeometry(0.013, 12, 8), brass));
     for (const x of [-0.107, 0.107]) {
       const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.013, 0.021, 0.055), brass);
-      tooth.position.set(x, 0.012, -0.017); rake.add(tooth);
+      tooth.position.set(x, 0.012 - jointHeight, -0.017); head.add(tooth);
     }
-    rake.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-    rake.visible = false; g.add(rake);
+    rake.add(shaft, head);
+    rake.traverse(o => { if (o.isMesh) o.castShadow = true; });
+    g.add(rake);
     let activeRakeStop = null;
     const up = new THREE.Vector3(0, 1, 0);
     const edge = C.chips.CHIP_RADIUS + 0.0125;
     const cloth = FELT_Y + 0.02;
-    function poseRake(grip, x, y, z, yaw = 0) {
-      rake.visible = true;
-      rake.position.set(x, y, z);
-      rake.rotation.y = yaw;
-      const axis = grip.clone().sub(rake.position).applyAxisAngle(up, -yaw).sub(joint.position).normalize();
-      shaft.position.copy(joint.position).addScaledVector(axis, shaftLength / 2);
+    const parked = new THREE.Vector3(0.05, 0.645, -0.86);
+    const handleAt = x => new THREE.Vector3(x, parked.y + jointHeight + (parked.x - x) * 0.048, parked.z);
+    for (const x of [-1.10, -0.17]) {
+      const clip = block([0.036, 0.021, 0.091], [x, handleAt(x).y - 0.019, -0.834], brass);
+      clip.name = 'roulette-rake-clip';
+      block([0.036, 0.015, 0.011], [x, handleAt(x).y - 0.004, -0.874], brass);
+    }
+    function pointShaft(grip) {
+      const axis = grip.clone().sub(rake.position).applyAxisAngle(up, -rake.rotation.y).sub(head.position).normalize();
+      shaft.position.copy(head.position).addScaledVector(axis, shaftLength / 2);
       shaft.quaternion.setFromUnitVectors(up, axis);
+    }
+    rake.position.copy(parked);
+    head.rotation.z = Math.PI / 2;
+    pointShaft(handleAt(-1.3));
+    // Keep a stationary display of the tool in the clips while the hand
+    // approaches or releases. Geometry and materials are shared.
+    const stored = rake.clone();
+    stored.name = 'roulette-rake-stowed';
+    stored.children[0].name = '';
+    g.add(stored);
+    rake.visible = false;
+
+    // One grip from pickup to return. Drive after the walking pose, even
+    // between two strokes, so the idle mixer cannot reopen the fingers.
+    function takeRake(side, active) {
+      const sign = side === 'L' ? 1 : -1;
+      const handle = handleAt(side === 'L' ? -1.27 : -1.45);
+      const station = [handle.x - sign * 0.25, 0, -1.18];
+      const smooth = C.ik.smooth;
+      let draw, finish;
+      const stop = () => {
+        C.app.offFrame(frame);
+        if (activeRakeStop !== stop) return;
+        activeRakeStop = null;
+        rake.visible = false;
+        stored.visible = true;
+        if (!active()) dealerRig.stop('body');
+        dealerRig.gripRake(side, null);
+        finish?.();
+      };
+      const frame = () => {
+        if (!active()) return stop();
+        draw();
+      };
+      frame.cancel = stop;
+      activeRakeStop = stop;
+      const animate = (ms, motion) => new Promise(resolve => {
+        const start = performance.now();
+        finish = resolve;
+        draw = () => {
+          const t = Math.min(1, (performance.now() - start) / ms);
+          motion(t);
+          if (t === 1 && finish) { finish(); finish = null; }
+        };
+        C.app.onFrame(frame);
+      });
+      const pose = (grip, blade, yaw, fold = 0, pressure = 1, bend = 0) => {
+        const axis = blade.clone().addScaledVector(up, jointHeight).sub(grip).normalize();
+        const turn = smooth(Math.atan2(axis.z, axis.x) / 1.55);
+        const roll = side === 'L' ? -1.85 + 0.52 * turn : 1.18 * turn + 0.42 * bend;
+        const contact = dealerRig.gripRake(side, g.localToWorld(grip.clone()),
+          axis.applyQuaternion(g.getWorldQuaternion(new THREE.Quaternion())), roll, pressure, bend);
+        rake.visible = pressure === 1;
+        stored.visible = !rake.visible;
+        if (!rake.visible) return;
+        rake.position.copy(blade);
+        rake.rotation.y = yaw;
+        head.rotation.z = fold * Math.PI / 2;
+        pointShaft(g.worldToLocal(contact));
+      };
+      // A comfortable diagonal carry, clear of the marker and the other
+      // arm. Slide the handle through the fist as the blade reaches out.
+      const carry = (blade, yaw = 0, weight = 0) => {
+        const foot = dealerFoot();
+        const grip = new THREE.Vector3(foot.x + sign * 0.25, 1.115, foot.z + 0.31);
+        const tip = new THREE.Vector3(foot.x + 0.19, 1.079, -0.075);
+        if (blade) {
+          const reach = smooth((blade.z + 0.64) / 1.15);
+          grip.x += Math.max(-0.10, Math.min(0.10, blade.x - foot.x)) * weight;
+          grip.z += (0.18 * reach - 0.092) * weight;
+          grip.y -= (0.055 - 0.036 * reach) * weight;
+          tip.lerp(blade, weight);
+        }
+        pose(grip, tip, yaw);
+      };
+      let rest;
+      const dock = returning => {
+        if (!returning) rest = palm(side);
+        const duration = side === 'L' ? 1170 : 1020;
+        return animate(returning ? duration - 95 : duration, progress => {
+          const t = returning ? 1 - progress : progress;
+          const reach = smooth(t / 0.29), pressure = smooth((t - 0.25) / 0.11);
+          const pull = smooth((t - 0.36) / 0.10), lift = smooth((t - 0.40) / 0.26);
+          const turn = C.ik.strideProgress(Math.max(0, (t - 0.62) / 0.38), 0.24);
+          const grip = rest.clone().lerp(handle, reach);
+          // Clear the lip on the aisle side, then lift and rotate inward.
+          grip.z -= 0.078 * (pull - turn) + 0.072 * Math.sin(Math.PI * reach);
+          grip.y += (1.115 - handle.y) * lift;
+          grip.z += (station[2] + 0.31 - handle.z) * turn;
+          const blade = parked.clone();
+          blade.z -= 0.078 * pull;
+          blade.y += (1.079 - parked.y) * lift;
+          blade.lerp(new THREE.Vector3(station[0] + 0.19, 1.079, -0.075), turn);
+          // Swing the long end in an arc so the butt passes outside
+          // the hip. A straight interpolation cuts across the jacket.
+          const arc = Math.sin(Math.PI * turn);
+          grip.x += (side === 'L' ? 0.06 + 0.20 * turn : -0.075) * arc;
+          grip.z += 0.074 * arc;
+          blade.x += (side === 'L' ? 0.32 : 0.09) * arc;
+          blade.z += (side === 'L' ? 0.73 : 0.21) * arc;
+          pose(grip, blade, 0, 1 - turn, pressure, reach * (1 - lift));
+        });
+      };
+      const walk = (to, ms, guide = () => carry()) => {
+        C.app.offFrame(frame);
+        const trip = walkDealer(to, ms, side, 'rake');
+        draw = guide;
+        C.app.onFrame(frame);
+        return trip;
+      };
+      return { station, dock, animate, carry, walk, stop };
     }
 
     // Splits and corners on the same line can differ by rounding.
@@ -14902,8 +15249,7 @@ THREE.SkeletonUtils = { clone };
 
     // Only start moving each row when the blade, or a stack already
     // touching it, reaches the next stack. Preserve a separate footprint.
-    async function sweep({ stacks, shift }, x, active, ms) {
-      activeRakeStop?.();
+    async function sweep({ stacks, shift }, x, tool, ms) {
       const rows = stacks.map(stack => ({ stack, start: stack.position.clone(), gap: 0 }))
         .sort((a, b) => b.start.z - a.start.z);
       rows.forEach((row, i) => {
@@ -14922,39 +15268,27 @@ THREE.SkeletonUtils = { clone };
             finishZ = Math.max(finishZ, position.z + PITCH + row.gap);
         }
       }
-      const stop = () => { rake.visible = false; if (activeRakeStop === stop) activeRakeStop = null; };
-      activeRakeStop = stop;
-      const stroke = t => {
-        if (!active() || activeRakeStop !== stop) return;
+      let sounded = false;
+      await tool.animate(ms, t => {
         const sideways = shift ? C.ik.smooth((t - 0.33) / 0.12) : 0;
         const travel = shift ? C.ik.smooth((t - 0.45) / 0.31) : C.ik.smooth((t - 0.33) / 0.43);
-        // Reach over the dolly before dropping the blade behind a loss.
-        const reach = Math.min(C.ik.smooth((t - 0.12) / 0.14), C.ik.smooth((0.90 - t) / 0.14));
-        const lower = Math.min(C.ik.smooth((t - 0.26) / 0.07), C.ik.smooth((0.90 - t) / 0.14));
+        const reach = Math.min(C.ik.smooth(t / 0.23), C.ik.smooth((1 - t) / 0.14));
+        const lower = Math.min(C.ik.smooth((t - 0.21) / 0.12), C.ik.smooth((0.89 - t) / 0.13));
         const z = farZ + (finishZ - farZ) * travel;
-        const grip = palm('R');
-        if (grip && t >= 0.12 && t < 0.90) {
-          poseRake(grip, x - shift * (1 - sideways), cloth + (1 - lower) * 0.21,
-            finishZ + (z - finishZ) * reach + edge);
-        } else rake.visible = false;
+        tool.carry(new THREE.Vector3(x - shift * (1 - sideways), cloth + (1 - lower) * 0.21, z + edge), 0, reach);
         if (t < 0.33) return;
+        if (!sounded) { sounded = true; C.sound?.play?.('chipSweep'); }
         for (const { stack, start, gap } of rows) {
           stack.position.x = start.x + shift * sideways;
           stack.position.z = Math.min(start.z, z - gap);
         }
-      };
-      try {
-        await rigPlay('rouletteRake', {
-          target: toW([x - 0.04, 1.015, -0.38]), rack: toW([x - 0.16, 1.04, -0.66]),
-        }, { ms, on: { contact: () => C.sound?.play?.('chipSweep') }, onProgress: stroke });
-        stroke(1);
-      } finally { stop(); }
+      });
     }
 
     // Turn the rake sideways and sweep the open layout on the walk
     // back. The toe reaches out to the next group as the preceding one
     // slides into the apron. Shorten the draw before a protected bet.
-    async function feedSeparator(stacks, protectedSpots, active) {
+    async function feedSeparator(stacks, protectedSpots, active, tool) {
       const files = [];
       for (const stack of stacks.slice().sort(byFile)) {
         const { x, z } = stack.position;
@@ -14973,15 +15307,12 @@ THREE.SkeletonUtils = { clone };
         }
       }
       const right = Math.max(...files.map(file => file.x + file.gap));
-      // During a long side-step toward the wheel, the left arm faces
-      // the table. Keep the short apron pass in the precision hand.
-      const side = files.some(file => file.z > -0.40) ? 'L' : 'R';
-      await walkDealer([Math.min(1.49, right + 0.15), 0, BANK[2]]);
+      await tool.walk([Math.min(1.49, right + 0.15), 0, BANK[2]]);
       if (!active()) return;
       const from = dealerFoot().x;
       // Pace the stroke by distance along the curve. This slows its
       // sideways travel when drawing the rake around winning bets.
-      const path = [{ x: right, z: inletZ, distance: 0 }];
+      const path = [];
       const steps = Math.max(1, Math.ceil((right - inletX) / 0.018));
       for (let i = 0; i <= steps; i++) {
         const blade = right + (inletX - right) * i / steps;
@@ -14997,23 +15328,29 @@ THREE.SkeletonUtils = { clone };
           toe = Math.min(toe, p.z - 0.16 + clearance * 1.3);
         }
         const last = path.at(-1);
-        path.push({ x: blade, z: toe, distance: last.distance + Math.hypot(last.x - blade, last.z - toe) });
+        path.push({ x: blade, z: toe, distance: last ? last.distance + Math.hypot(last.x - blade, last.z - toe) : 0 });
       }
       const length = path.at(-1).distance;
+      // Plant the toe behind the first group before the feet start moving.
+      const turn = (point, weight) => {
+        const lower = C.ik.smooth((weight - 0.58) / 0.42);
+        tool.carry(new THREE.Vector3(point.x + edge, cloth + (1 - lower) * 0.21, point.z),
+          Math.PI / 2 * weight, C.ik.smooth(weight / 0.76));
+      };
+      const apron = files.every(file => file.z < -0.4);
+      await tool.animate(apron ? 260 : 390, t => turn(path[0], C.ik.smooth(t)));
+      if (!active()) return;
       let segment = 1, contacted = false;
       const guide = () => {
         if (!active()) return;
-        const progress = Math.min(1, Math.max(0, (from - dealerFoot().x) / (from - BANK[0])));
+        const progress = Math.min(1, Math.max(0, (from - dealerFoot().x) / (from - tool.station[0])));
         const distance = progress * length;
         while (segment < path.length - 1 && distance >= path[segment].distance) segment++;
         const a = path[segment - 1], b = path[segment];
         const t = a.distance === b.distance ? 1 : (distance - a.distance) / (b.distance - a.distance);
         const blade = a.x + (b.x - a.x) * t;
         const toe = a.z + (b.z - a.z) * t;
-        const grip = palm(side);
-        const lift = segment === 1 ? 0.16 * (1 - C.ik.smooth(t)) : 0;
-        if (grip) poseRake(grip, blade + edge, cloth + lift, toe, Math.PI / 2);
-        if (segment === 1) return;
+        tool.carry(new THREE.Vector3(blade + edge, cloth, toe), Math.PI / 2, 1);
         if (!contacted) { contacted = true; C.sound?.play?.('chipSweep'); }
         for (const file of files) {
           const travel = file.x - blade + file.gap;
@@ -15024,27 +15361,54 @@ THREE.SkeletonUtils = { clone };
           for (const { stack, z, lane } of file.rows) {
             stack.position.x = x;
             stack.position.z = inletZ + (z - inletZ + (lane - z) * gather) * funnel;
-            if (x <= inletX + 0.001) stack.visible = false;
+            // Fall into the throat only when the rim supports less than
+            // half the chip. Finish the final group after the walk stops.
+            const drop = C.ik.smooth(1 - (x - inletX) / 0.035);
+            stack.position.y = CHIP_Y - drop * 0.066;
+            if (x <= inletX + 0.001 && file.gap > 0) stack.visible = false;
           }
         }
         feeder.rotation.y = progress * Math.PI * 4;
       };
-      const stop = () => {
-        C.app.offFrame(guide); rake.visible = false;
-        if (activeRakeStop === stop) activeRakeStop = null;
-      };
-      activeRakeStop = stop;
-      try {
-        const walk = walkDealer(BANK, Math.max(740, (from - BANK[0]) * 950, length * 480), side, 'rake');
-        C.app.onFrame(guide);
-        await walk;
-        if (!active()) return;
-        guide();
+      await tool.walk(tool.station, Math.max(490, (from - tool.station[0]) * 920, length * 465), guide);
+      if (!active()) return;
+      guide();
+      await tool.animate(330, t => {
+        turn(path.at(-1), 1 - C.ik.smooth((t - 0.35) / 0.65));
         for (const stack of stacks) {
-          stack.visible = false;
-          contents.add(stack);
+          if (!stack.visible) continue;
+          stack.position.y = CHIP_Y - 0.066 - 0.037 * C.ik.smooth(t / 0.35);
+          if (t >= 0.35) stack.visible = false;
         }
-      } finally { stop(); }
+      });
+      if (!active()) return;
+      for (const stack of stacks) {
+        stack.visible = false;
+        stack.position.set(inletX, CHIP_Y, inletZ);
+        contents.add(stack);
+      }
+    }
+
+    async function collectLosses(losses, protectedSpots, active) {
+      const strokes = precisionPulls(losses, protectedSpots);
+      const narrow = strokes.reduce((count, stroke) => count + stroke.stacks.length, 0) === losses.length;
+      const tool = takeRake(narrow ? 'R' : 'L', active);
+      try {
+        await walkDealer(tool.station);
+        if (!active()) return;
+        await tool.dock(false);
+        for (const stroke of strokes) {
+          if (!active()) return;
+          const x = (stroke.left + stroke.right) / 2;
+          const stance = Math.min(1.49, x + 0.15);
+          if (Math.abs(stance - dealerFoot().x) > 0.23) await tool.walk([stance, 0, BANK[2]]);
+          if (!active()) return;
+          await sweep(stroke, x, tool, stroke.careful || stroke.shift ? 1050 : 910);
+        }
+        if (!active()) return;
+        await feedSeparator(losses, protectedSpots, active, tool);
+        if (active()) await tool.dock(true);
+      } finally { tool.stop(); }
     }
 
     // Separate the actual chips by colour and physical size. Keep the
@@ -15074,6 +15438,45 @@ THREE.SkeletonUtils = { clone };
       return contents.children.slice();
     }
 
+    // Eject each sorted cut between its guides, slide it down the ramp,
+    // and level it on the pickup shelf. Wide plaques bypass the guides.
+    function presentCut(cut, index) {
+      const [x, z] = sleeves[index];
+      const y = outletY + C.chips.CHIP_H / 2;
+      const height = cut.children.length * C.chips.CHIP_H;
+      cut.visible = true;
+      if (cut.userData.size > lanePitch - 0.008 || C.app.REDUCED) {
+        cut.position.set(x, y - height, z);
+        return moveStack(cut, [x, y, z], 380 + cut.children.length * 45);
+      }
+      const top = rearZ + 0.043;
+      const riseMs = 175 + 28 * cut.children.length;
+      const start = performance.now() + index * 55;
+      const room = C.app.roomGen;
+      return new Promise(resolve => {
+        const frame = () => {
+          if (room !== C.app.roomGen) return frame.cancel();
+          const elapsed = performance.now() - start;
+          const lift = C.ik.smooth(elapsed / riseMs);
+          const slide = C.ik.smooth((elapsed - riseMs) / 360);
+          const position = top + (z - top) * slide;
+          const level = C.ik.smooth((position - frontZ + 0.062) / 0.055);
+          const surfaceY = shelfY + 0.007 + (frontZ - position) * rise / run;
+          cut.rotation.x = slope * (1 - level);
+          cut.position.set(x, surfaceY + (y - surfaceY) * level - (height + 0.009) * (1 - lift), position);
+          if (slide === 1) frame.cancel();
+        };
+        frame.cancel = () => {
+          C.app.offFrame(frame);
+          delete cut.userData.chipSlide;
+          resolve();
+        };
+        cut.userData.chipSlide = frame;
+        C.app.onFrame(frame);
+        frame();
+      });
+    }
+
     let sorting = false;
     const emptySeparator = () => {
       sorting = false;
@@ -15093,13 +15496,7 @@ THREE.SkeletonUtils = { clone };
         await walkDealer(BANK);
         for (let i = 0; i < cuts.length && active(); i += sleeves.length) {
           const batch = cuts.slice(i, i + sleeves.length);
-          await Promise.all(batch.map((cut, j) => {
-            const [x, z] = sleeves[j];
-            const y = 0.895 + C.chips.CHIP_H / 2;
-            cut.position.set(x, y - cut.children.length * C.chips.CHIP_H, z);
-            cut.visible = true;
-            return moveStack(cut, [x, y, z], 380 + cut.children.length * 45);
-          }));
+          await Promise.all(batch.map(presentCut));
           for (const [j, cut] of batch.entries()) {
             if (!active()) return;
             const to = [-1.498 + j * PITCH, CUT_LOCAL[1], -0.505];
@@ -15150,20 +15547,9 @@ THREE.SkeletonUtils = { clone };
         for (const { x, z } of winningSpots) {
           if (stackNear(x, z)?.children.length > 12) protectedSpots.push({ x: x + PITCH, z });
         }
-        const strokes = precisionPulls(losses, protectedSpots);
-        for (const stroke of strokes) {
-          const x = (stroke.left + stroke.right) / 2;
-          // Use the arm's reach for neighbouring pulls instead of making
-          // the dealer turn and walk again for every narrow row.
-          const stance = Math.min(1.49, x + 0.15);
-          if (Math.abs(stance - dealerFoot().x) > 0.23) await walkDealer([stance, 0, BANK[2]]);
-          if (!active()) return;
-          const ms = stroke.careful || stroke.shift ? 910 : Math.max(520, Math.min(810, 2950 / strokes.length));
-          await sweep(stroke, x, active, ms);
-          if (!active()) return;
-        }
-        if (losses.length) await feedSeparator(losses, protectedSpots, active);
-        else if (winningSpots.length) await walkDealer(BANK);
+        if (losses.length) await collectLosses(losses, protectedSpots, active);
+        if (!active()) return;
+        if (winningSpots.length) await walkDealer(BANK);
         if (!active()) return;
         if (winningSpots.length) onBank?.();
       } else {

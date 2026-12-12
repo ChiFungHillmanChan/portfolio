@@ -433,7 +433,8 @@
     attachTailoring(group, bones);
     const bowTie = attachBowTie(group, bones.neck);
     group.scale.setScalar(0.96 + ((h >>> 9) % 9) * 0.01);   // 0.96–1.04
-    return { group, bones, mixer: new THREE.AnimationMixer(group), hash: h, bowTie, observer: opts.observer };
+    return { group, bones, mixer: new THREE.AnimationMixer(group), hash: h, bowTie,
+      observer: opts.observer, railHeight: opts.railHeight };
   }
 
   // charImpl: same method contract as rig.js's rig object.
@@ -494,7 +495,7 @@
         // Small objects sit between the thumb and opposing fingertips,
         // further from the wrist than a flat card under the palm.
         pinch: Object.fromEntries(Object.entries({
-          chip: [0.082, 0.046, 0.015], ball: [0.060, 0.068, 0.012], rake: [0.042, 0.067, 0],
+          chip: [0.082, 0.046, 0.015], ball: [0.060, 0.068, 0.012], rake: [0.016, 0.014, 0],
           press: [0.133, 0.029, 0.022], pinch: [0.065, 0.044, 0.026], curl: [0, 0.013, 0],
         }).map(([name, [reach, depth, inset]]) => [name,
           bindFingers.clone().multiplyScalar(reach).addScaledVector(bindPalm, depth)
@@ -523,7 +524,7 @@
         const pose = bone.quaternion.clone();
         if (digit === 4 && joint === 0) {
           // Oppose the thumb to the working finger for each grip.
-          const opposition = { ball: 0.50, chip: 0.34, rake: 0.46, service: 0.32, card: 0.47, open: 0.39,
+          const opposition = { ball: 0.50, chip: 0.34, rake: 0.16, service: 0.32, card: 0.47, open: 0.39,
             pinch: 0.47, press: 0.38 };
           pose.multiply(_q1.setFromAxisAngle(oppose, opposition[name] || 0.08));
         }
@@ -573,11 +574,15 @@
       ch.foreLen = ch.hand.position.length() * ch.fore.getWorldScale(_v1).x;
       ch.upper.getWorldPosition(_v3);
       const s = [_v3.x, _v3.y, _v3.z];
-      group.getWorldQuaternion(_q1);
+      // With a long handle, keep the elbow back relative to the rail as
+      // the feet turn. The walk's forward axis can be across the body.
+      const freeArm = side !== carrySide && rail?.railElbow(side === 'L' ? 1 : -1);
+      ((ch.rake || freeArm) && group.parent ? group.parent : group).getWorldQuaternion(_q1);
       // This GLB's anatomical left is +X. Reversing the signs bends both
       // elbows inward through the ribcage when the hands reach forward.
       const flare = 0.48 - 0.31 * (ch.twinned || 0);
-      _v2.set(side === 'L' ? flare : -flare, -1, -0.10).applyQuaternion(_q1);
+      const back = ch.rake ? 0.62 : 0.10 + (freeArm ? 0.46 * walkWeight : 0);
+      _v2.set(side === 'L' ? flare : -flare, -1, -back).applyQuaternion(_q1);
       const r = C.ik.solveTwoBone({
         shoulder: s, target: [targetW.x, targetW.y, targetW.z],
         upperLen: ch.upperLen, foreLen: ch.foreLen, pole: [_v2.x, _v2.y, _v2.z],
@@ -638,8 +643,9 @@
       palm.addScaledVector(fingers, -fingers.dot(palm)).normalize();
       if (ch.deal) palm.applyAxisAngle(fingers, ch.deal.roll);
       _m1.makeBasis(fingers, palm, _v2.crossVectors(fingers, palm));
-      const targetWorldQ = _q1.setFromRotationMatrix(_m1)
-        .multiply(ch.handBindBasisInvQ).multiply(ch.handBindWorldQ);
+      const targetWorldQ = _q1.setFromRotationMatrix(_m1);
+      if (ch.rake) targetWorldQ.slerp(ch.rake.rotation, ch.rake.weight);
+      targetWorldQ.multiply(ch.handBindBasisInvQ).multiply(ch.handBindWorldQ);
       const localQ = ch.fore.getWorldQuaternion(_q2).invert().multiply(targetWorldQ);
       // Pronation happens in the forearm. Separate axial twist from
       // wrist flexion so the skin and cuff follow the turning radius.
@@ -679,36 +685,75 @@
       }
     }
 
+    // Solve after the locomotion layer. The true grip on the skinned
+    // hand lies 102 mm along the fingers and 36 mm below the wrist in
+    // bind space, with the index end of the shaft 0.31 forward per unit.
+    let raking = false;
+    function gripRake(side, contact, axis, roll, pressure, bend) {
+      if (!contact) return; // the next mixer tick restores the neutral pose
+      raking = true;
+      if (bend) {
+        const free = side === 'R' ? 'L' : 'R';
+        const brace = handContactWorld(free);
+        applyLean({ fwd: 0.43 * bend, yaw: 0, side: (side === 'L' ? 0.32 : -0.32) * bend });
+        bones.neck.rotation.x += 0.26 * bend;
+        applyPalmIK(free, brace, 1);
+      }
+      const ch = armChains[side];
+      const frame = C.rig.rakeFrame(side, axis, roll, 0.31);
+      _m1.makeBasis(frame.fingers, frame.palm, _v2.crossVectors(frame.fingers, frame.palm));
+      ch.rake = { rotation: new THREE.Quaternion().setFromRotationMatrix(_m1), weight: Math.max(bend, pressure) };
+      ch.gripOffset.copy(ch.pinch.rake).multiplyScalar(pressure);
+      applyPalmIK(side, contact, 1);
+      ch.rake = null;
+      for (const { bone, poses } of fingers[side]) {
+        bone.quaternion.copy(poses.open).slerp(poses.rake, pressure);
+      }
+      return handContactWorld(side);
+    }
+
     function applyNeutralArms() {
-      if (!idleAction || mocapArmsToken !== null || (walkWeight === 1 && !carrySide)) return;
+      // The formal clip swings the fingertips as low as 0.61 m. Only
+      // use its arm motion in open space, never beside a padded rail.
+      const swingWeight = rail ? 0 : walkWeight;
+      if (!idleAction || mocapArmsToken !== null || (swingWeight === 1 && !carrySide)) return;
       // Keep the stride in the direction of travel, but turn the upper
       // body toward the cloth and close the carrying hand on the shaft.
       if (carrySide && carryGrip === 'rake') {
-        applyLean({ yaw: 0.46 * walkWeight, fwd: 0.12 * walkWeight, side: 0.05 * walkWeight });
-        bones.neck.rotation.y += 0.38 * walkWeight;
+        const turn = rail ? -rail.yaw * 0.43 : 0.46;
+        applyLean({ yaw: turn * walkWeight, fwd: 0.08 * walkWeight, side: 0 });
+        bones.neck.rotation.y += (rail ? -rail.yaw * 0.24 : 0.38) * walkWeight;
         bones.neck.rotation.x += 0.26 * walkWeight;
       }
       // Relax the wrists inward. Slightly stagger the two hands and let
       // the resting forearms breathe with the torso instead of pinning
       // them to a symmetrical pair of world points.
       for (const side of ['L', 'R']) {
-        if (walkWeight === 1 && carrySide !== side) continue;
+        if (swingWeight === 1 && carrySide !== side) continue;
         const sign = side === 'L' ? 1 : -1;
         const sway = Math.sin(mixer.time * 1.65 + built.hash % 17 + sign * 0.35);
-        const target = group.localToWorld(new THREE.Vector3(
+        const target = new THREE.Vector3(
           sign * ((built.observer ? 0.064 : 0.18) + sway * 0.007),
           built.observer ? 0.977 + sign * 0.025 + sway * 0.004 : 1.055 + 0.006 * (sway + sign),
-          (built.observer ? 0.173 : 0.225) - 0.02 * sign + 0.008 * sway));
+          (built.observer ? 0.173 : 0.225) - 0.02 * sign + 0.008 * sway);
+        // Clear the raised sorter even on short dealers.
+        // The left hand carries the marker hanging below the fingers.
+        if (built.railHeight) {
+          const clearance = side === 'L' ? 0.265 : 0.21;
+          target.y = (built.railHeight + clearance + 0.006 * sway) / group.scale.y;
+        }
+        if (rail && carrySide !== side) rail.tuck(target, sign, walkWeight, walkPhase);
+        group.localToWorld(target);
         const ch = armChains[side];
-        if (carrySide === side) target.y += 0.10 * walkWeight;
+        if (carrySide === side) target.y += (rail && side === 'L' ? 0.06 : 0.10) * walkWeight;
         if (carrySide === side && carryGrip === 'rake') {
           target.addScaledVector(_v1.set(0.15, -0.045, -0.085).applyQuaternion(group.getWorldQuaternion(_q1)), walkWeight);
           ch.gripOffset.copy(ch.pinch.rake).multiplyScalar(walkWeight);
         }
-        const moving = walkWeight > 0 && carrySide !== side ? [ch.upper, ch.fore, ch.hand].map(b => [b, b.quaternion.clone()]) : null;
+        const moving = swingWeight > 0 && carrySide !== side ? [ch.upper, ch.fore, ch.hand].map(b => [b, b.quaternion.clone()]) : null;
         applyArmIK(side, target, 1);
         applyHandOrient(side, 1);
-        if (moving) for (const [b, q] of moving) b.quaternion.slerp(q, walkWeight);
+        if (moving) for (const [b, q] of moving) b.quaternion.slerp(q, swingWeight);
       }
     }
 
@@ -868,7 +913,7 @@
         // rotate the left shoulder forward as the target gets farther.
         if (path.markerReach) {
           const reach = path.markerReach(local.z);
-          keys.push({ at, yaw: -0.44 * reach, fwd: 0.24 + 0.78 * reach, side: -0.09 * reach });
+          keys.push({ at, yaw: -0.44 * reach, fwd: 0.24 + 0.84 * reach, side: -0.09 * reach });
           continue;
         }
         // Idle mocap puts the right shoulder 11 cm behind its partner.
@@ -1052,7 +1097,8 @@
       bone, rotation: bone.quaternion.clone(), position: bone.position.clone(),
     }));
     function driveFrame(dt, force = false) {
-      const idle = !force && !tempDriveRefs && !recovery;
+      const idle = !force && !tempDriveRefs && !recovery && !raking;
+      raking = false;
       lodAcc += dt;
       if (idle && !C.rig.isVisible(group)) return;
       const distance = app.camera ? group.getWorldPosition(_v1).distanceTo(app.camera.position) : 0;
@@ -1184,6 +1230,7 @@
     // moves back 0.049 local metres per 50 ms. Match that measured speed
     // even when table scripts override the duration or the frame rate dips.
     const WALK_SPEED = 0.98;
+    let rail = null, walkPhase = 0;
     let travelFinish = null, advanceWalk = null, walkWeight = 0, carrySide = null, carryGrip = 'chip';
     function walkIn(enterWorld) {
       if (app.REDUCED || !idleAction) return Promise.resolve();
@@ -1215,9 +1262,13 @@
         return Promise.resolve();
       }
       const token = ++tokens.body, gen = app.roomGen;
-      const yaw = Math.atan2(destination.x - start.x, destination.z - start.z);
+      rail = built.railHeight && C.rig.railStride(start, destination, grip);
+      const yaw = rail?.yaw ?? Math.atan2(destination.x - start.x, destination.z - start.z);
       const forward = new THREE.Quaternion().setFromAxisAngle(_v1.set(0, 1, 0), yaw);
-      if (entering) group.quaternion.copy(forward);
+      if (entering) {
+        group.quaternion.copy(forward);
+        if (rail) group.position.z -= rail.back;
+      }
       const action = mixer.clipAction(clip);
       action.reset().setLoop(THREE.LoopRepeat, Infinity).play();
       action.paused = true;
@@ -1232,6 +1283,7 @@
           if (done) return;
           done = true;
           walking = false;
+          rail = null;
           walkWeight = 0;
           carrySide = null;
           advanceWalk = null;
@@ -1257,8 +1309,10 @@
           const turnIn = entering ? 1 : C.ik.smooth(t / 0.19);
           const turnOut = C.ik.smooth((1 - t) / 0.20);
           group.position.lerpVectors(start, destination, d / distance);
+          if (rail) group.position.z -= rail.back * turnIn * turnOut;
           group.quaternion.slerpQuaternions(facing, forward, turnIn * turnOut);
           action.time = (d / (WALK_SPEED * group.scale.x)) % clip.duration;
+          walkPhase = action.time / clip.duration;
           walkWeight = C.ik.smooth(Math.min(t, 1 - t) / 0.17);
           action.setEffectiveWeight(walkWeight);
           idleAction?.setEffectiveWeight(1 - walkWeight);
@@ -1358,7 +1412,7 @@
       group.parent?.remove(group);
     }
 
-    return { group, bones, mixer, tokens, play, stop, say, lookAt, setIdle, walkIn, walkTo, handContactWorld, dispose };
+    return { group, bones, mixer, tokens, play, stop, say, lookAt, setIdle, walkIn, walkTo, handContactWorld, gripRake, dispose };
   }
 
   function attach(app, root, opts, onReady) {

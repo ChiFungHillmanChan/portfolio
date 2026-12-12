@@ -190,13 +190,6 @@
     ] } },
     rouletteLaunch: wheelLaunch(1),
     rouletteLaunchReverse: wheelLaunch(-1),
-    rouletteRake: { dur: 910, continuous: true, grip: 'rake', anchor: 'palm', hands: { R: [
-      { at: 0.12, ref: 'rack', offset: [0, 0.045, 0], event: 'grab' },
-      { at: 0.33, ref: 'target', arc: 0.04, event: 'contact' },
-      { at: 0.76, ref: 'rack' },
-      { at: 0.90, ref: 'rack', offset: [0, 0.055, 0], event: 'release' },
-      { at: 1, rest: true },
-    ] } },
     // Cut a stack between the opposed thumb and fingers. Lift vertically
     // before moving over the brass rim, then set the stack down squarely.
     rouletteBank: { dur: 820, continuous: true, grip: 'chip', anchor: 'palm', hands: { L: [

@@ -158,3 +158,27 @@ test('procedural hands meet both shuffle edges before notifying the pack and kee
   await travel;
   assert.equal(hooks.size, 0);
 });
+
+test('fallback roulette walks keep both hands clear of the rail through turns and marker carries', async () => {
+  const { app, context, tick, hooks } = fixture();
+  const railHeight = 0.905;
+  const dealer = context.CASINO.assets.makeDealer({ seed: 'rail-walk', railHeight });
+  dealer.position.set(-1.53, 0, -1);
+  const rig = dealer.userData.rig;
+  const tips = [];
+  dealer.traverse(o => { if (o.name === 'FingerTip' || o.name === 'ThumbTip') tips.push(o); });
+  assert.equal(tips.length, 10);
+  let time = 0;
+  for (const [x, z, carry] of [[1.45, -0.88, 'L'], [-1.53, -1]]) {
+    const walk = rig.walkTo(app, [x, 0, z], { ms: 2400, carry });
+    for (let i = 1; i <= 100; i++) {
+      tick(time += 24);
+      for (const tip of tips) {
+        assert.ok(tip.getWorldPosition(new context.THREE.Vector3()).y > 1.036 + 0.015, 'finger clears the sorter');
+      }
+      if (carry) assert.ok(rig.handContactWorld(carry).y > railHeight + 0.096);
+    }
+    await walk;
+    assert.equal(hooks.size, 0);
+  }
+});

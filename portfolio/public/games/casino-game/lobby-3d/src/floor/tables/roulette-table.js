@@ -774,7 +774,7 @@
     // The toe plates, brass foot rail and upholstered player rail
     // follow the footprint of the playing surface, never the betting grid.
     const wood = A.woodMaterial('#402218'), brass = brassMaterial();
-    const hide = new THREE.MeshStandardMaterial({ color: '#391d20', roughness: 0.54 });
+    const hide = new THREE.MeshStandardMaterial({ color: '#171821', roughness: 0.43 });
     const block = (size, pos, mat) => {
       const m = new THREE.Mesh(new THREE.BoxGeometry(...size), mat);
       m.position.set(...pos); m.castShadow = true; m.receiveShadow = true; g.add(m);
@@ -788,8 +788,37 @@
       if (axis === 'z') m.rotation.x = Math.PI / 2;
       m.castShadow = true; g.add(m); return m;
     };
-    block([3.4, 0.19, 1.6], [0, RAIL_H - 0.095, 0], wood);
-    block([3.408, 0.012, 1.608], [0, 0.658, 0], brass);
+    // One D-ended deck under the wheel and betting layout. Cut the drop
+    // through both layers so chips can actually disappear below the cloth.
+    const wheelX = -2.35, inletX = -1.319, inletZ = -0.63;
+    const surface = FELT_Y + 0.02;
+    function deckShape(end, halfDepth) {
+      const shape = new THREE.Shape();
+      shape.moveTo(end, -halfDepth);
+      shape.lineTo(wheelX, -halfDepth);
+      shape.absarc(wheelX, 0, halfDepth, -Math.PI / 2, -Math.PI * 1.5, true);
+      // Leave the dealer a shallow recess beside the bowl.
+      shape.lineTo(-2.13, halfDepth - 0.06);
+      shape.lineTo(-1.93, halfDepth - 0.06);
+      shape.lineTo(-1.85, halfDepth);
+      shape.lineTo(end, halfDepth);
+      shape.closePath();
+      const drop = new THREE.Path();
+      drop.absarc(inletX, -inletZ, 0.071, 0, Math.PI * 2);
+      shape.holes.push(drop);
+      return shape;
+    }
+    const apron = (end, depth, y, height, mat) => {
+      const mesh = new THREE.Mesh(new THREE.ExtrudeGeometry(deckShape(end, depth), {
+        depth: height, bevelEnabled: false, curveSegments: 24,
+      }), mat);
+      mesh.rotation.x = -Math.PI / 2;
+      mesh.position.y = y;
+      mesh.castShadow = mesh.receiveShadow = true;
+      g.add(mesh);
+    };
+    apron(1.70, 0.80, RAIL_H - 0.19, 0.227, wood);
+    apron(1.704, 0.804, 0.652, 0.012, brass);
     for (const x of [-1.12, 1.12]) {
       block([0.36, 0.59, 1.025], [x, 0.345, 0], wood);
       block([0.41, 0.054, 1.115], [x, 0.027, 0], hide);
@@ -799,15 +828,28 @@
     }
     rod(0.026, 2.79, [0, 0.182, 0.66], brass);
     const feltMat = new THREE.MeshStandardMaterial({ map: makeFeltLayoutTexture(), roughness: 0.96, metalness: 0 });
-    const feltTop = block([FELT.FW, 0.04, FELT.FD], [0, FELT_Y, 0], [wood, wood, feltMat, wood, wood, wood]);
+    const layout = new THREE.ShapeGeometry(deckShape(FELT.FW / 2, FELT.FD / 2), 24);
+    // The extended apron takes the unprinted edge colour. Keep the UVs of
+    // every printed cell identical to the hit map on the original rectangle.
+    const { position, uv } = layout.attributes;
+    for (let i = 0; i < uv.count; i++) {
+      uv.setXY(i, 0.5 + position.getX(i) / FELT.FW, 0.5 + position.getY(i) / FELT.FD);
+    }
+    const feltTop = new THREE.Mesh(layout, feltMat);
+    feltTop.rotation.x = -Math.PI / 2;
+    feltTop.position.y = surface;
+    feltTop.receiveShadow = true;
     feltTop.name = 'roulette-felt';
+    g.add(feltTop);
     // Rounded padded rail with an inset seam and a gilded inner fillet.
     for (const sign of [-1, 1]) {
-      const roll = rod(0.064, 3.36, [0, 0.838, sign * 0.80], hide);
+      const start = sign === 1 ? wheelX : -1.17;
+      const length = 1.68 - start, mid = start + length / 2;
+      const roll = rod(0.064, length, [mid, 0.838, sign * 0.80], hide);
       roll.scale.z = 1.12;
-      rod(0.005, 3.36, [0, 0.887, sign * 0.754], brass);
-      rod(0.003, 3.36, [0, 0.897, sign * 0.828], brass);
-      for (const x of [-1.68, 1.68]) {
+      rod(0.005, length, [mid, 0.887, sign * 0.754], brass);
+      rod(0.003, length, [mid, 0.897, sign * 0.828], brass);
+      for (const x of [start, 1.68]) {
         const corner = new THREE.Mesh(new THREE.SphereGeometry(0.065, 20, 14), hide);
         corner.position.set(x, 0.838, sign * 0.80); corner.castShadow = true; g.add(corner);
       }
@@ -815,19 +857,19 @@
     rod(0.064, 1.60, [1.68, 0.838, 0], hide, 'z');
     rod(0.005, 1.51, [1.636, 0.887, 0], brass, 'z');
 
-    // wheel bowl on a pedestal at the west end of the table
-    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.71, 0.76, 0.34, 48),
+    // Support the round end under the inset wheel.
+    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.71, 0.76, 0.19, 48),
       A.woodMaterial('#241408'));
-    bowl.position.set(-2.35, 0.61, 0);
+    bowl.position.set(wheelX, 0.535, 0);
     bowl.castShadow = true; bowl.receiveShadow = true;
     g.add(bowl);
     const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.44, 0.46, 24),
       A.woodMaterial('#241408'));
-    pedestal.position.set(-2.35, 0.22, 0);
+    pedestal.position.set(wheelX, 0.22, 0);
     pedestal.castShadow = true; pedestal.receiveShadow = true;
     g.add(pedestal);
     const wheelMount = new THREE.Group();
-    wheelMount.position.set(-2.35, 0.78, 0);
+    wheelMount.position.set(wheelX, 0.78, 0);
     const wheel = buildWheel(wheelMount);
     g.add(wheelMount);
 
@@ -837,26 +879,32 @@
     betLayer.name = 'roulette-bets';
     let actionGeneration = 0;
     g.add(betLayer);
-    // Decorative inventory never changes height. Batch all chips of a
-    // denomination, leaving real wagers and the dealer's cuts independent.
-    const inventory = (value, first, second = 0) => {
+    // Hundreds of stationary chips share a lighter disc and the actual
+    // denomination prints. Their undersides are never exposed.
+    const stockDisc = new THREE.CylinderGeometry(C.chips.CHIP_RADIUS, C.chips.CHIP_RADIUS, C.chips.CHIP_H - 0.0002, 20);
+    stockDisc.groups.pop(); // Keep only the edge and top print groups.
+    const inventory = (value, counts, locate) => {
       const chip = C.chips.makeChip(value);
-      const stock = new THREE.InstancedMesh(chip.geometry, chip.material, first + second);
+      const stock = new THREE.InstancedMesh(stockDisc, chip.material, counts.reduce((a, b) => a + b));
       const pose = new THREE.Object3D();
-      for (let i = 0; i < stock.count; i++) {
-        pose.position.set(i < first ? 0 : 0.08, (i < first ? i : i - first) * C.chips.CHIP_H, 0);
-        pose.rotation.y = Math.random() * 0.3 - 0.15;
-        pose.updateMatrix();
-        stock.setMatrixAt(i, pose.matrix);
-      }
+      let index = 0;
+      counts.forEach((count, column) => {
+        const [x, z] = locate ? locate(column) : [0, 0];
+        for (let i = 0; i < count; i++) {
+          pose.position.set(x, i * C.chips.CHIP_H, z);
+          pose.rotation.y = Math.random() * 0.3 - 0.15;
+          pose.updateMatrix();
+          stock.setMatrixAt(index++, pose.matrix);
+        }
+      });
       stock.userData.value = value;
       stock.castShadow = stock.receiveShadow = true;
       return stock;
     };
-    const c1 = inventory(500, 6);
+    const c1 = inventory(500, [6]);
     c1.position.set(0.35, FELT_Y + 0.02 + C.chips.CHIP_H / 2, 0.05);
     betLayer.add(c1);
-    const c2 = inventory(100, 4);
+    const c2 = inventory(100, [4]);
     c2.position.set(0.05, FELT_Y + 0.02 + C.chips.CHIP_H / 2, 0.52);
     betLayer.add(c2);
 
@@ -872,19 +920,26 @@
       return bundle;
     };
 
-    // dealer chip bank on the plain apron between the wheel and the layout
-    // (NOT on the printed betting grid) — rack turned to run across the table
-    block([0.224, 0.036, 0.67], [-1.44, 0.878, 0], wood);
-    for (const x of [-1.544, -1.336]) rod(0.007, 0.67, [x, 0.899, 0], brass, 'z');
-    for (let i = 0; i < 5; i++) {
-      rod(0.005, 0.204, [-1.44, 0.898, -0.325 + i * 0.1625], brass);
-    }
-    [100, 500, 1000, 5000].forEach((v, i) => {
-      const stock = inventory(v, 7 + i % 2, 6 + i % 2);
-      stock.userData.closeDetail = true;
-      stock.name = 'roulette-reserve';
-      stock.position.set(-1.48, 0.896 + C.chips.CHIP_H / 2, -0.244 + i * 0.1625);
-      g.add(stock);
+    // Fan the colour bank around the stationary bowl. Shorter reserve
+    // cuts sit on the outside of each high-value colour, clear of zero.
+    [100, 1, 500, 10, 1000, 50, 5000].forEach((value, band) => {
+      function addStock(name, row, counts) {
+        const stock = inventory(value, counts, column => {
+          const radius = 0.783 + PITCH * (row + Math.floor(column / 2));
+          const angle = -0.30 + band * 0.166 + (column % 2) * 0.075;
+          return [radius * Math.cos(angle), radius * Math.sin(angle)];
+        });
+        stock.name = name;
+        stock.userData.closeDetail = true;
+        stock.position.set(wheelX, surface + C.chips.CHIP_H / 2, 0);
+        g.add(stock);
+      }
+      const full = 17 - band % 3;
+      addStock('roulette-colour-bank', 0, [full, full - 1, full - 3, full - 2]);
+      if (band % 2 === 0) {
+        const count = 7 + (band / 2) % 2;
+        addStock('roulette-reserve', 2, [count, count - 1]);
+      }
     });
 
     // Keep sorted receipts in the rear well, separate from payout cuts.
@@ -897,42 +952,84 @@
     receipts.name = 'roulette-bank-receipts';
     g.add(receipts);
 
-    // Flush intake on the open side of the bank. Three output sleeves
-    // sit between it and the dolly stand, entirely off the printed track.
-    const inletX = -1.319, inletZ = -0.63;
+    // Countersunk stainless hopper. Only the small impeller at the foot
+    // of the tapered throat turns as chips pass through the deck.
     const sorter = new THREE.Group();
     sorter.name = 'roulette-chip-separator';
-    sorter.userData.closeDetail = true;
     g.add(sorter);
-    const steel = new THREE.MeshStandardMaterial({ color: '#273336', metalness: 0.46, roughness: 0.38 });
-    const rubber = new THREE.MeshStandardMaterial({ color: '#101617', roughness: 0.91 });
+    const steel = new THREE.MeshStandardMaterial({ color: '#98a5b2', metalness: 0.59, roughness: 0.29 });
+    const enamel = new THREE.MeshStandardMaterial({ color: '#26314a', metalness: 0.27, roughness: 0.31 });
+    const rubber = new THREE.MeshStandardMaterial({ color: '#0b1019', roughness: 0.87 });
     const part = (geometry, material, x, y, z) => {
       const mesh = new THREE.Mesh(geometry, material);
       mesh.position.set(x, y, z);
+      mesh.receiveShadow = true;
       sorter.add(mesh);
       return mesh;
     };
-    const rim = (radius, tube, x, y, z) => {
-      const mesh = part(new THREE.TorusGeometry(radius, tube, 8, 32), brass, x, y, z);
-      mesh.rotation.x = Math.PI / 2;
-      return mesh;
-    };
-    part(new THREE.BoxGeometry(0.153, 0.031, 0.167), steel, -1.462, 0.8755, inletZ);
-    part(new THREE.CylinderGeometry(0.067, 0.067, 0.002, 40), rubber, inletX, 0.861, inletZ);
-    rim(0.066, 0.003, inletX, 0.862, inletZ);
-    const feeder = part(new THREE.CylinderGeometry(0.047, 0.047, 0.002, 32), steel, inletX, 0.863, inletZ);
+    const profile = [[0.079, 0], [0.077, 0.002], [0.068, 0.002], [0.065, 0],
+      [0.051, -0.022], [0.048, -0.035], [0.048, -0.103]];
+    const funnel = part(new THREE.LatheGeometry(profile.map(([r, y]) => new THREE.Vector2(r, y)), 48),
+      steel, inletX, surface, inletZ);
+    funnel.name = 'roulette-chip-drop';
+    const feeder = part(new THREE.CylinderGeometry(0.049, 0.049, 0.004, 32), rubber, inletX, surface - 0.103, inletZ);
     feeder.name = 'roulette-feeder';
-    for (let i = 0; i < 3; i++) {
-      const vane = new THREE.Mesh(new THREE.BoxGeometry(0.041, 0.002, 0.005), brass);
-      vane.rotation.y = i * Math.PI / 3;
-      vane.position.y = 0.001;
-      feeder.add(vane);
-    }
-    const sleeves = [[-1.498, -0.666], [-1.425, -0.666], [-1.461, -0.595]];
-    for (const [x, z] of sleeves) {
-      part(new THREE.CylinderGeometry(0.031, 0.031, 0.003, 24), rubber, x, 0.892, z);
-      rim(0.031, 0.002, x, 0.894, z);
-    }
+    ringParts(feeder, new THREE.BoxGeometry(0.081, 0.004, 0.006), enamel, 3, (pose, i) => {
+      pose.rotation.y = i * Math.PI / 3;
+      pose.position.y = 0.004;
+    }).userData.closeDetail = true;
+
+    // Inclined seven-channel chipper. The live cuts rise onto a level
+    // picking shelf below the rails, out of the returning rake's path.
+    const rackX = -1.63, lanePitch = 0.061, lanes = 7;
+    // Keep the leading edge low enough for the thumb to pass over the
+    // empty sleeves when returning a cut to the working bank.
+    const shelfHeight = 0.024, shelfY = surface + shelfHeight, outletY = shelfY + 0.019;
+    const rise = 0.052, rearZ = -0.79, frontZ = -0.645, run = frontZ - rearZ;
+    const bevel = 0.004, sideHeight = shelfHeight - 2 * bevel;
+    const casing = new THREE.Shape();
+    casing.moveTo(rearZ, 0);
+    casing.lineTo(rearZ, sideHeight + rise);
+    casing.lineTo(frontZ, sideHeight);
+    casing.lineTo(-0.557, sideHeight);
+    casing.lineTo(-0.557, 0);
+    casing.closePath();
+    const body = part(new THREE.ExtrudeGeometry(casing, {
+      depth: lanes * lanePitch, bevelSegments: 3, bevelSize: bevel, bevelThickness: bevel,
+    }), enamel, rackX + lanes * lanePitch / 2, surface + bevel, 0);
+    body.name = 'roulette-sorter-casing';
+    body.rotation.y = -Math.PI / 2;
+    body.castShadow = true;
+    const slope = Math.atan2(rise, run), channelLength = Math.hypot(rise, run);
+    const ramp = new THREE.Group();
+    ramp.position.set(rackX, shelfY + rise / 2, (frontZ + rearZ) / 2);
+    ramp.rotation.x = slope;
+    sorter.add(ramp);
+    const channels = new THREE.Mesh(new THREE.BoxGeometry(lanes * lanePitch, 0.004, channelLength), rubber);
+    channels.position.y = 0.002;
+    ramp.add(channels);
+    const divider = (pose, i) => pose.position.set((i - lanes / 2) * lanePitch, 0.013, 0);
+    const bars = ringParts(ramp, new THREE.BoxGeometry(0.008, 0.018, channelLength), enamel, lanes + 1, divider);
+    bars.name = 'roulette-sorter-bars';
+    bars.castShadow = true;
+    ringParts(ramp, new THREE.CylinderGeometry(0.004, 0.004, channelLength, 12), steel, lanes + 1, (pose, i) => {
+      divider(pose, i);
+      pose.position.y = 0.022;
+      pose.rotation.x = Math.PI / 2;
+    }).userData.closeDetail = true;
+    const stop = new THREE.Mesh(new THREE.BoxGeometry(0.438, 0.035, 0.014), enamel);
+    stop.position.set(0, 0.015, -channelLength / 2 + 0.004);
+    ramp.add(stop);
+    const sleeves = [3, 1, -1].map(i => [rackX + lanePitch * i, -0.595]);
+    const well = (pose, i) => pose.position.set(sleeves[i][0], outletY, sleeves[i][1]);
+    ringParts(sorter, new THREE.CylinderGeometry(0.031, 0.036, outletY - shelfY, 32), rubber, sleeves.length, (pose, i) => {
+      well(pose, i);
+      pose.position.y = (shelfY + outletY) / 2;
+    });
+    ringParts(sorter, new THREE.TorusGeometry(0.03, 0.002, 8, 32), steel, sleeves.length, (pose, i) => {
+      well(pose, i);
+      pose.rotation.x = Math.PI / 2;
+    }).userData.closeDetail = true;
     // The separator owns its contents across the iframe's repeated
     // setBets calls. A new spin or leaving the seat clears it.
     const contents = new THREE.Group();
@@ -946,7 +1043,7 @@
       // (world +Z = south): the table sits perpendicular to the aisle, so a
       // pit-lane (±X) entry would cross the neighbouring table, and the old
       // local -x path spawned him at the wheel end INSIDE the tote board.
-      dealer = A.makeDealer({ seed: opts.dealerSeed, walkIn: [0, 2.2] });
+      dealer = A.makeDealer({ seed: opts.dealerSeed, walkIn: [0, 2.2], railHeight: 0.905 });
       dealer.position.set(...DEALER_HOME);
       g.add(dealer);
       dealer.userData.idle(C.app);
@@ -1007,17 +1104,16 @@
       const actor = dealer?.children[0] || dealer;
       return actor ? g.worldToLocal(actor.getWorldPosition(new THREE.Vector3())) : new THREE.Vector3(...DEALER_HOME);
     };
-    const walkDealer = async (destination, ms, carry, grip) => {
-      if (!dealerRig?.walkTo || C.app.REDUCED) return false;
+    const walkDealer = (destination, ms, carry, grip) => {
+      if (!dealerRig?.walkTo || C.app.REDUCED) return Promise.resolve();
       const foot = dealerFoot();
       const distance = Math.hypot(destination[0] - foot.x, destination[2] - foot.z);
-      if (distance < 0.025) return true;
-      await dealerRig.walkTo(C.app, toW(destination), { ms: ms || Math.max(340, distance / 1.22 * 1000), carry, grip });
-      return true;
+      if (distance < 0.025) return Promise.resolve();
+      return dealerRig.walkTo(C.app, toW(destination), { ms: ms || Math.max(340, distance / 1.22 * 1000), carry, grip });
     };
 
     // dolly: gold cylinder marker, parked (hidden) at the rack
-    const markerSlot = [-1.585, FELT_Y + 0.02, -0.619];
+    const markerSlot = [-1.602, surface, -0.509];
     const dolly = new THREE.Group();
     dolly.name = 'roulette-dolly';
     const dBase = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.034, 0.05, 24), brass);
@@ -1198,36 +1294,154 @@
       }
     }
 
-    // The head stays square to the cloth. Only the shaft pivots, about
-    // the brass joint, so it always passes through the dealer's hand.
+    // At rest the blade hangs edge-on below the dealer rail. The same
+    // handle comes out of the clips, clears the padding, then turns flat.
     const rake = new THREE.Group();
     rake.name = 'roulette-rake';
-    // A fixed long handle also reaches the outside bets on a diagonal.
-    const shaftLength = 1.76;
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.009, shaftLength, 10), A.woodMaterial('#51331e'));
+    const shaftLength = 1.62, jointHeight = 0.017;
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.009, shaftLength, 12), A.woodMaterial('#764524'));
     shaft.name = 'roulette-rake-shaft';
+    const cap = new THREE.Mesh(new THREE.CylinderGeometry(0.010, 0.010, 0.024, 12), brass);
+    cap.position.y = shaftLength / 2 - 0.012;
+    shaft.add(cap);
+    const head = new THREE.Group();
+    head.position.y = jointHeight;
     const crossbar = new THREE.Mesh(new THREE.BoxGeometry(0.228, 0.024, 0.025), brass);
-    crossbar.position.y = 0.012;
-    const joint = new THREE.Mesh(new THREE.SphereGeometry(0.013, 12, 8), brass);
-    joint.position.y = 0.017;
-    rake.add(shaft, crossbar, joint);
+    crossbar.position.y = 0.012 - jointHeight;
+    head.add(crossbar, new THREE.Mesh(new THREE.SphereGeometry(0.013, 12, 8), brass));
     for (const x of [-0.107, 0.107]) {
       const tooth = new THREE.Mesh(new THREE.BoxGeometry(0.013, 0.021, 0.055), brass);
-      tooth.position.set(x, 0.012, -0.017); rake.add(tooth);
+      tooth.position.set(x, 0.012 - jointHeight, -0.017); head.add(tooth);
     }
-    rake.traverse((o) => { if (o.isMesh) o.castShadow = true; });
-    rake.visible = false; g.add(rake);
+    rake.add(shaft, head);
+    rake.traverse(o => { if (o.isMesh) o.castShadow = true; });
+    g.add(rake);
     let activeRakeStop = null;
     const up = new THREE.Vector3(0, 1, 0);
     const edge = C.chips.CHIP_RADIUS + 0.0125;
     const cloth = FELT_Y + 0.02;
-    function poseRake(grip, x, y, z, yaw = 0) {
-      rake.visible = true;
-      rake.position.set(x, y, z);
-      rake.rotation.y = yaw;
-      const axis = grip.clone().sub(rake.position).applyAxisAngle(up, -yaw).sub(joint.position).normalize();
-      shaft.position.copy(joint.position).addScaledVector(axis, shaftLength / 2);
+    const parked = new THREE.Vector3(0.05, 0.645, -0.86);
+    const handleAt = x => new THREE.Vector3(x, parked.y + jointHeight + (parked.x - x) * 0.048, parked.z);
+    for (const x of [-1.10, -0.17]) {
+      const clip = block([0.036, 0.021, 0.091], [x, handleAt(x).y - 0.019, -0.834], brass);
+      clip.name = 'roulette-rake-clip';
+      block([0.036, 0.015, 0.011], [x, handleAt(x).y - 0.004, -0.874], brass);
+    }
+    function pointShaft(grip) {
+      const axis = grip.clone().sub(rake.position).applyAxisAngle(up, -rake.rotation.y).sub(head.position).normalize();
+      shaft.position.copy(head.position).addScaledVector(axis, shaftLength / 2);
       shaft.quaternion.setFromUnitVectors(up, axis);
+    }
+    rake.position.copy(parked);
+    head.rotation.z = Math.PI / 2;
+    pointShaft(handleAt(-1.3));
+    // Keep a stationary display of the tool in the clips while the hand
+    // approaches or releases. Geometry and materials are shared.
+    const stored = rake.clone();
+    stored.name = 'roulette-rake-stowed';
+    stored.children[0].name = '';
+    g.add(stored);
+    rake.visible = false;
+
+    // One grip from pickup to return. Drive after the walking pose, even
+    // between two strokes, so the idle mixer cannot reopen the fingers.
+    function takeRake(side, active) {
+      const sign = side === 'L' ? 1 : -1;
+      const handle = handleAt(side === 'L' ? -1.27 : -1.45);
+      const station = [handle.x - sign * 0.25, 0, -1.18];
+      const smooth = C.ik.smooth;
+      let draw, finish;
+      const stop = () => {
+        C.app.offFrame(frame);
+        if (activeRakeStop !== stop) return;
+        activeRakeStop = null;
+        rake.visible = false;
+        stored.visible = true;
+        if (!active()) dealerRig.stop('body');
+        dealerRig.gripRake(side, null);
+        finish?.();
+      };
+      const frame = () => {
+        if (!active()) return stop();
+        draw();
+      };
+      frame.cancel = stop;
+      activeRakeStop = stop;
+      const animate = (ms, motion) => new Promise(resolve => {
+        const start = performance.now();
+        finish = resolve;
+        draw = () => {
+          const t = Math.min(1, (performance.now() - start) / ms);
+          motion(t);
+          if (t === 1 && finish) { finish(); finish = null; }
+        };
+        C.app.onFrame(frame);
+      });
+      const pose = (grip, blade, yaw, fold = 0, pressure = 1, bend = 0) => {
+        const axis = blade.clone().addScaledVector(up, jointHeight).sub(grip).normalize();
+        const turn = smooth(Math.atan2(axis.z, axis.x) / 1.55);
+        const roll = side === 'L' ? -1.85 + 0.52 * turn : 1.18 * turn + 0.42 * bend;
+        const contact = dealerRig.gripRake(side, g.localToWorld(grip.clone()),
+          axis.applyQuaternion(g.getWorldQuaternion(new THREE.Quaternion())), roll, pressure, bend);
+        rake.visible = pressure === 1;
+        stored.visible = !rake.visible;
+        if (!rake.visible) return;
+        rake.position.copy(blade);
+        rake.rotation.y = yaw;
+        head.rotation.z = fold * Math.PI / 2;
+        pointShaft(g.worldToLocal(contact));
+      };
+      // A comfortable diagonal carry, clear of the marker and the other
+      // arm. Slide the handle through the fist as the blade reaches out.
+      const carry = (blade, yaw = 0, weight = 0) => {
+        const foot = dealerFoot();
+        const grip = new THREE.Vector3(foot.x + sign * 0.25, 1.115, foot.z + 0.31);
+        const tip = new THREE.Vector3(foot.x + 0.19, 1.079, -0.075);
+        if (blade) {
+          const reach = smooth((blade.z + 0.64) / 1.15);
+          grip.x += Math.max(-0.10, Math.min(0.10, blade.x - foot.x)) * weight;
+          grip.z += (0.18 * reach - 0.092) * weight;
+          grip.y -= (0.055 - 0.036 * reach) * weight;
+          tip.lerp(blade, weight);
+        }
+        pose(grip, tip, yaw);
+      };
+      let rest;
+      const dock = returning => {
+        if (!returning) rest = palm(side);
+        const duration = side === 'L' ? 1170 : 1020;
+        return animate(returning ? duration - 95 : duration, progress => {
+          const t = returning ? 1 - progress : progress;
+          const reach = smooth(t / 0.29), pressure = smooth((t - 0.25) / 0.11);
+          const pull = smooth((t - 0.36) / 0.10), lift = smooth((t - 0.40) / 0.26);
+          const turn = C.ik.strideProgress(Math.max(0, (t - 0.62) / 0.38), 0.24);
+          const grip = rest.clone().lerp(handle, reach);
+          // Clear the lip on the aisle side, then lift and rotate inward.
+          grip.z -= 0.078 * (pull - turn) + 0.072 * Math.sin(Math.PI * reach);
+          grip.y += (1.115 - handle.y) * lift;
+          grip.z += (station[2] + 0.31 - handle.z) * turn;
+          const blade = parked.clone();
+          blade.z -= 0.078 * pull;
+          blade.y += (1.079 - parked.y) * lift;
+          blade.lerp(new THREE.Vector3(station[0] + 0.19, 1.079, -0.075), turn);
+          // Swing the long end in an arc so the butt passes outside
+          // the hip. A straight interpolation cuts across the jacket.
+          const arc = Math.sin(Math.PI * turn);
+          grip.x += (side === 'L' ? 0.06 + 0.20 * turn : -0.075) * arc;
+          grip.z += 0.074 * arc;
+          blade.x += (side === 'L' ? 0.32 : 0.09) * arc;
+          blade.z += (side === 'L' ? 0.73 : 0.21) * arc;
+          pose(grip, blade, 0, 1 - turn, pressure, reach * (1 - lift));
+        });
+      };
+      const walk = (to, ms, guide = () => carry()) => {
+        C.app.offFrame(frame);
+        const trip = walkDealer(to, ms, side, 'rake');
+        draw = guide;
+        C.app.onFrame(frame);
+        return trip;
+      };
+      return { station, dock, animate, carry, walk, stop };
     }
 
     // Splits and corners on the same line can differ by rounding.
@@ -1291,8 +1505,7 @@
 
     // Only start moving each row when the blade, or a stack already
     // touching it, reaches the next stack. Preserve a separate footprint.
-    async function sweep({ stacks, shift }, x, active, ms) {
-      activeRakeStop?.();
+    async function sweep({ stacks, shift }, x, tool, ms) {
       const rows = stacks.map(stack => ({ stack, start: stack.position.clone(), gap: 0 }))
         .sort((a, b) => b.start.z - a.start.z);
       rows.forEach((row, i) => {
@@ -1311,39 +1524,27 @@
             finishZ = Math.max(finishZ, position.z + PITCH + row.gap);
         }
       }
-      const stop = () => { rake.visible = false; if (activeRakeStop === stop) activeRakeStop = null; };
-      activeRakeStop = stop;
-      const stroke = t => {
-        if (!active() || activeRakeStop !== stop) return;
+      let sounded = false;
+      await tool.animate(ms, t => {
         const sideways = shift ? C.ik.smooth((t - 0.33) / 0.12) : 0;
         const travel = shift ? C.ik.smooth((t - 0.45) / 0.31) : C.ik.smooth((t - 0.33) / 0.43);
-        // Reach over the dolly before dropping the blade behind a loss.
-        const reach = Math.min(C.ik.smooth((t - 0.12) / 0.14), C.ik.smooth((0.90 - t) / 0.14));
-        const lower = Math.min(C.ik.smooth((t - 0.26) / 0.07), C.ik.smooth((0.90 - t) / 0.14));
+        const reach = Math.min(C.ik.smooth(t / 0.23), C.ik.smooth((1 - t) / 0.14));
+        const lower = Math.min(C.ik.smooth((t - 0.21) / 0.12), C.ik.smooth((0.89 - t) / 0.13));
         const z = farZ + (finishZ - farZ) * travel;
-        const grip = palm('R');
-        if (grip && t >= 0.12 && t < 0.90) {
-          poseRake(grip, x - shift * (1 - sideways), cloth + (1 - lower) * 0.21,
-            finishZ + (z - finishZ) * reach + edge);
-        } else rake.visible = false;
+        tool.carry(new THREE.Vector3(x - shift * (1 - sideways), cloth + (1 - lower) * 0.21, z + edge), 0, reach);
         if (t < 0.33) return;
+        if (!sounded) { sounded = true; C.sound?.play?.('chipSweep'); }
         for (const { stack, start, gap } of rows) {
           stack.position.x = start.x + shift * sideways;
           stack.position.z = Math.min(start.z, z - gap);
         }
-      };
-      try {
-        await rigPlay('rouletteRake', {
-          target: toW([x - 0.04, 1.015, -0.38]), rack: toW([x - 0.16, 1.04, -0.66]),
-        }, { ms, on: { contact: () => C.sound?.play?.('chipSweep') }, onProgress: stroke });
-        stroke(1);
-      } finally { stop(); }
+      });
     }
 
     // Turn the rake sideways and sweep the open layout on the walk
     // back. The toe reaches out to the next group as the preceding one
     // slides into the apron. Shorten the draw before a protected bet.
-    async function feedSeparator(stacks, protectedSpots, active) {
+    async function feedSeparator(stacks, protectedSpots, active, tool) {
       const files = [];
       for (const stack of stacks.slice().sort(byFile)) {
         const { x, z } = stack.position;
@@ -1362,15 +1563,12 @@
         }
       }
       const right = Math.max(...files.map(file => file.x + file.gap));
-      // During a long side-step toward the wheel, the left arm faces
-      // the table. Keep the short apron pass in the precision hand.
-      const side = files.some(file => file.z > -0.40) ? 'L' : 'R';
-      await walkDealer([Math.min(1.49, right + 0.15), 0, BANK[2]]);
+      await tool.walk([Math.min(1.49, right + 0.15), 0, BANK[2]]);
       if (!active()) return;
       const from = dealerFoot().x;
       // Pace the stroke by distance along the curve. This slows its
       // sideways travel when drawing the rake around winning bets.
-      const path = [{ x: right, z: inletZ, distance: 0 }];
+      const path = [];
       const steps = Math.max(1, Math.ceil((right - inletX) / 0.018));
       for (let i = 0; i <= steps; i++) {
         const blade = right + (inletX - right) * i / steps;
@@ -1386,23 +1584,29 @@
           toe = Math.min(toe, p.z - 0.16 + clearance * 1.3);
         }
         const last = path.at(-1);
-        path.push({ x: blade, z: toe, distance: last.distance + Math.hypot(last.x - blade, last.z - toe) });
+        path.push({ x: blade, z: toe, distance: last ? last.distance + Math.hypot(last.x - blade, last.z - toe) : 0 });
       }
       const length = path.at(-1).distance;
+      // Plant the toe behind the first group before the feet start moving.
+      const turn = (point, weight) => {
+        const lower = C.ik.smooth((weight - 0.58) / 0.42);
+        tool.carry(new THREE.Vector3(point.x + edge, cloth + (1 - lower) * 0.21, point.z),
+          Math.PI / 2 * weight, C.ik.smooth(weight / 0.76));
+      };
+      const apron = files.every(file => file.z < -0.4);
+      await tool.animate(apron ? 260 : 390, t => turn(path[0], C.ik.smooth(t)));
+      if (!active()) return;
       let segment = 1, contacted = false;
       const guide = () => {
         if (!active()) return;
-        const progress = Math.min(1, Math.max(0, (from - dealerFoot().x) / (from - BANK[0])));
+        const progress = Math.min(1, Math.max(0, (from - dealerFoot().x) / (from - tool.station[0])));
         const distance = progress * length;
         while (segment < path.length - 1 && distance >= path[segment].distance) segment++;
         const a = path[segment - 1], b = path[segment];
         const t = a.distance === b.distance ? 1 : (distance - a.distance) / (b.distance - a.distance);
         const blade = a.x + (b.x - a.x) * t;
         const toe = a.z + (b.z - a.z) * t;
-        const grip = palm(side);
-        const lift = segment === 1 ? 0.16 * (1 - C.ik.smooth(t)) : 0;
-        if (grip) poseRake(grip, blade + edge, cloth + lift, toe, Math.PI / 2);
-        if (segment === 1) return;
+        tool.carry(new THREE.Vector3(blade + edge, cloth, toe), Math.PI / 2, 1);
         if (!contacted) { contacted = true; C.sound?.play?.('chipSweep'); }
         for (const file of files) {
           const travel = file.x - blade + file.gap;
@@ -1413,27 +1617,54 @@
           for (const { stack, z, lane } of file.rows) {
             stack.position.x = x;
             stack.position.z = inletZ + (z - inletZ + (lane - z) * gather) * funnel;
-            if (x <= inletX + 0.001) stack.visible = false;
+            // Fall into the throat only when the rim supports less than
+            // half the chip. Finish the final group after the walk stops.
+            const drop = C.ik.smooth(1 - (x - inletX) / 0.035);
+            stack.position.y = CHIP_Y - drop * 0.066;
+            if (x <= inletX + 0.001 && file.gap > 0) stack.visible = false;
           }
         }
         feeder.rotation.y = progress * Math.PI * 4;
       };
-      const stop = () => {
-        C.app.offFrame(guide); rake.visible = false;
-        if (activeRakeStop === stop) activeRakeStop = null;
-      };
-      activeRakeStop = stop;
-      try {
-        const walk = walkDealer(BANK, Math.max(740, (from - BANK[0]) * 950, length * 480), side, 'rake');
-        C.app.onFrame(guide);
-        await walk;
-        if (!active()) return;
-        guide();
+      await tool.walk(tool.station, Math.max(490, (from - tool.station[0]) * 920, length * 465), guide);
+      if (!active()) return;
+      guide();
+      await tool.animate(330, t => {
+        turn(path.at(-1), 1 - C.ik.smooth((t - 0.35) / 0.65));
         for (const stack of stacks) {
-          stack.visible = false;
-          contents.add(stack);
+          if (!stack.visible) continue;
+          stack.position.y = CHIP_Y - 0.066 - 0.037 * C.ik.smooth(t / 0.35);
+          if (t >= 0.35) stack.visible = false;
         }
-      } finally { stop(); }
+      });
+      if (!active()) return;
+      for (const stack of stacks) {
+        stack.visible = false;
+        stack.position.set(inletX, CHIP_Y, inletZ);
+        contents.add(stack);
+      }
+    }
+
+    async function collectLosses(losses, protectedSpots, active) {
+      const strokes = precisionPulls(losses, protectedSpots);
+      const narrow = strokes.reduce((count, stroke) => count + stroke.stacks.length, 0) === losses.length;
+      const tool = takeRake(narrow ? 'R' : 'L', active);
+      try {
+        await walkDealer(tool.station);
+        if (!active()) return;
+        await tool.dock(false);
+        for (const stroke of strokes) {
+          if (!active()) return;
+          const x = (stroke.left + stroke.right) / 2;
+          const stance = Math.min(1.49, x + 0.15);
+          if (Math.abs(stance - dealerFoot().x) > 0.23) await tool.walk([stance, 0, BANK[2]]);
+          if (!active()) return;
+          await sweep(stroke, x, tool, stroke.careful || stroke.shift ? 1050 : 910);
+        }
+        if (!active()) return;
+        await feedSeparator(losses, protectedSpots, active, tool);
+        if (active()) await tool.dock(true);
+      } finally { tool.stop(); }
     }
 
     // Separate the actual chips by colour and physical size. Keep the
@@ -1463,6 +1694,45 @@
       return contents.children.slice();
     }
 
+    // Eject each sorted cut between its guides, slide it down the ramp,
+    // and level it on the pickup shelf. Wide plaques bypass the guides.
+    function presentCut(cut, index) {
+      const [x, z] = sleeves[index];
+      const y = outletY + C.chips.CHIP_H / 2;
+      const height = cut.children.length * C.chips.CHIP_H;
+      cut.visible = true;
+      if (cut.userData.size > lanePitch - 0.008 || C.app.REDUCED) {
+        cut.position.set(x, y - height, z);
+        return moveStack(cut, [x, y, z], 380 + cut.children.length * 45);
+      }
+      const top = rearZ + 0.043;
+      const riseMs = 175 + 28 * cut.children.length;
+      const start = performance.now() + index * 55;
+      const room = C.app.roomGen;
+      return new Promise(resolve => {
+        const frame = () => {
+          if (room !== C.app.roomGen) return frame.cancel();
+          const elapsed = performance.now() - start;
+          const lift = C.ik.smooth(elapsed / riseMs);
+          const slide = C.ik.smooth((elapsed - riseMs) / 360);
+          const position = top + (z - top) * slide;
+          const level = C.ik.smooth((position - frontZ + 0.062) / 0.055);
+          const surfaceY = shelfY + 0.007 + (frontZ - position) * rise / run;
+          cut.rotation.x = slope * (1 - level);
+          cut.position.set(x, surfaceY + (y - surfaceY) * level - (height + 0.009) * (1 - lift), position);
+          if (slide === 1) frame.cancel();
+        };
+        frame.cancel = () => {
+          C.app.offFrame(frame);
+          delete cut.userData.chipSlide;
+          resolve();
+        };
+        cut.userData.chipSlide = frame;
+        C.app.onFrame(frame);
+        frame();
+      });
+    }
+
     let sorting = false;
     const emptySeparator = () => {
       sorting = false;
@@ -1482,13 +1752,7 @@
         await walkDealer(BANK);
         for (let i = 0; i < cuts.length && active(); i += sleeves.length) {
           const batch = cuts.slice(i, i + sleeves.length);
-          await Promise.all(batch.map((cut, j) => {
-            const [x, z] = sleeves[j];
-            const y = 0.895 + C.chips.CHIP_H / 2;
-            cut.position.set(x, y - cut.children.length * C.chips.CHIP_H, z);
-            cut.visible = true;
-            return moveStack(cut, [x, y, z], 380 + cut.children.length * 45);
-          }));
+          await Promise.all(batch.map(presentCut));
           for (const [j, cut] of batch.entries()) {
             if (!active()) return;
             const to = [-1.498 + j * PITCH, CUT_LOCAL[1], -0.505];
@@ -1539,20 +1803,9 @@
         for (const { x, z } of winningSpots) {
           if (stackNear(x, z)?.children.length > 12) protectedSpots.push({ x: x + PITCH, z });
         }
-        const strokes = precisionPulls(losses, protectedSpots);
-        for (const stroke of strokes) {
-          const x = (stroke.left + stroke.right) / 2;
-          // Use the arm's reach for neighbouring pulls instead of making
-          // the dealer turn and walk again for every narrow row.
-          const stance = Math.min(1.49, x + 0.15);
-          if (Math.abs(stance - dealerFoot().x) > 0.23) await walkDealer([stance, 0, BANK[2]]);
-          if (!active()) return;
-          const ms = stroke.careful || stroke.shift ? 910 : Math.max(520, Math.min(810, 2950 / strokes.length));
-          await sweep(stroke, x, active, ms);
-          if (!active()) return;
-        }
-        if (losses.length) await feedSeparator(losses, protectedSpots, active);
-        else if (winningSpots.length) await walkDealer(BANK);
+        if (losses.length) await collectLosses(losses, protectedSpots, active);
+        if (!active()) return;
+        if (winningSpots.length) await walkDealer(BANK);
         if (!active()) return;
         if (winningSpots.length) onBank?.();
       } else {

@@ -24,7 +24,48 @@
     return true;
   }
 
-  function makeHumanRig({ suit = '#1a1a1a', shirt = '#f2f0e8', seed = '' } = {}) {
+  // Beside a rail, +Z is toward the cloth in the dealer root's frame.
+  // Take a shallow step back before turning, keeping short moves more
+  // square to the table. Both skeletons use the same lane and arm rhythm.
+  function railStride(start, destination, grip) {
+    const dx = destination.x - start.x;
+    const turn = C.ik.smooth((Math.abs(dx) - 0.16) / 0.62);
+    const yaw = Math.sign(dx) * Math.PI / 2 * turn;
+    return {
+      yaw,
+      // Give the trailing arm room on the outward carry. On the
+      // return stroke the blade has to stay within reach of the felt.
+      back: grip === 'rake' ? Math.min(dx > 0 ? 0.31 : 0.105, Math.abs(dx) * 0.40)
+        : Math.min(0.20, Math.abs(dx) * 0.21),
+      railElbow: sign => grip === 'rake' && sign * yaw < 0,
+      tuck(wrist, sign, weight, phase) {
+        // Keep the elbows bent and swing the forearms opposite the feet.
+        const swing = -sign * Math.cos(phase * Math.PI * 2);
+        const tucked = this.railElbow(sign);
+        wrist.x += (sign * (tucked ? 0.19 : 0.14) - wrist.x) * weight;
+        wrist.y += (0.033 + 0.011 * swing) * weight;
+        const forward = tucked ? 0.16 + 0.025 * swing : 0.185 + 0.045 * swing;
+        wrist.z += (forward - wrist.z) * weight;
+        // The free arm follows the chest, not the feet. Otherwise the
+        // forward arm crosses the hand holding the rake on the way out.
+        if (tucked) {
+          wrist.applyAxisAngle(new THREE.Vector3(0, 1, 0), -yaw * 0.62 * weight);
+        }
+      },
+    };
+  }
+
+  // The handle runs across the fingers, diagonally toward the thumb.
+  // Roll about the shaft as the blade swings out over the layout.
+  function rakeFrame(side, axis, roll, skew) {
+    const palm = new THREE.Vector3(0, -1, 0);
+    palm.addScaledVector(axis, axis.y).normalize().applyAxisAngle(axis, roll);
+    const fingers = palm.clone().cross(axis).multiplyScalar(side === 'R' ? 1 : -1)
+      .addScaledVector(axis, skew).normalize();
+    return { fingers, palm };
+  }
+
+  function makeHumanRig({ suit = '#1a1a1a', shirt = '#f2f0e8', seed = '', railHeight } = {}) {
     const h = hashSeed(seed || Math.floor(performance.now()));
     // >>> keeps the shifted index unsigned — a signed >> on a hash above 2^31
     // went negative, so HAIRS[-4]/VESTS[-4] were undefined and THREE fell
@@ -201,7 +242,7 @@
 
       group.updateMatrixWorld(true);
       const shoulderPos = shoulder.getWorldPosition(new THREE.Vector3());
-      const target = new THREE.Vector3(sign * 0.22, 1.04, 0.23);
+      const target = new THREE.Vector3(sign * 0.22, railHeight ? railHeight + 0.21 : 1.04, 0.23);
       if (C.ik) {
         const solve = C.ik.solveTwoBone({ shoulder: shoulderPos.toArray(), target: target.toArray(),
           upperLen: UPPER, foreLen: FORE, pole: [sign * 0.45, -1, -0.1] });
@@ -300,12 +341,44 @@
       return wrist.localToWorld(new THREE.Vector3(0, -0.017, 0.068).add(gripOffset[side]));
     }
 
-    function poseArm(side, target, palmAnchor, proximity = 0, deal, wheelPitch = 0) {
+    function gripRake(side, contact, axis, roll, pressure, bend) {
+      if (!contact) {
+        clearLean();
+        gripOffset[side].set(0, 0, 0);
+        poseDigits(side);
+        for (const joint of ['shoulder', 'elbow', 'wrist']) {
+          const bone = joints[joint + side];
+          bone.quaternion.copy(bone.userData.restQ);
+        }
+        return;
+      }
+      if (!travelCancel) {
+        clearLean();
+        const sign = side === 'L' ? 1 : -1;
+        serviceLean = 0.37 * bend;
+        serviceSide = sign * 0.29 * bend;
+        spine.rotation.x += serviceLean;
+        spine.rotation.z -= serviceSide;
+        neutralLook = neck.rotation.clone();
+        neck.rotation.x += 0.28 * bend;
+        const other = side === 'R' ? 'L' : 'R';
+        poseArm(other, group.localToWorld(joints['wrist' + other].userData.basePos.clone()), false);
+      }
+      gripOffset[side].set(0, -0.013, 0.012).multiplyScalar(pressure);
+      const rake = rakeFrame(side, axis, roll, 0.08);
+      rake.weight = Math.max(bend, pressure);
+      poseArm(side, contact, true, 0, null, 0, rake);
+      poseDigits(side, 'rake', pressure);
+      return handContactWorld(side);
+    }
+
+    function poseArm(side, target, palmAnchor, proximity = 0, deal, wheelPitch = 0, rake) {
       const shoulder = joints['shoulder' + side], elbow = joints['elbow' + side], wrist = joints['wrist' + side];
       const rootQ = group.getWorldQuaternion(new THREE.Quaternion());
       const scale = group.getWorldScale(new THREE.Vector3()).x;
       const flare = 0.48 - 0.31 * proximity;
-      const pole = new THREE.Vector3(side === 'L' ? flare : -flare, -1, -0.1).applyQuaternion(rootQ);
+      const pole = new THREE.Vector3(side === 'L' ? flare : -flare, -1, rake ? -0.62 : -0.1);
+      pole.applyQuaternion(rake && group.parent ? group.parent.getWorldQuaternion(new THREE.Quaternion()) : rootQ);
       const wristTarget = target.clone();
       const passes = palmAnchor ? (gripOffset[side].lengthSq() ? 5 : 3) : 1;
       for (let pass = 0; pass < passes; pass++) {
@@ -342,6 +415,11 @@
           up.crossVectors(forward, right);
         }
         const handQ = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(right, up, forward));
+        if (rake) {
+          up.copy(rake.palm).negate();
+          const basis = new THREE.Matrix4().makeBasis(right.crossVectors(up, rake.fingers), up, rake.fingers);
+          handQ.slerp(new THREE.Quaternion().setFromRotationMatrix(basis), rake.weight);
+        }
         wrist.quaternion.copy(elbow.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(handQ));
         if (palmAnchor) {
           const delta = target.clone().sub(handContactWorld(side));
@@ -503,7 +581,8 @@
       const duration = ms || Math.max(350, distance / 0.9 * 1000);
       if (app.REDUCED) { group.position.copy(destination); return Promise.resolve(); }
       const token = ++tokens.body, gen = app.roomGen, t0 = performance.now();
-      const yaw = Math.atan2(destination.x - start.x, destination.z - start.z);
+      const rail = railHeight && railStride(start, destination, grip);
+      const yaw = rail?.yaw ?? Math.atan2(destination.x - start.x, destination.z - start.z);
       const travelQ = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
       return new Promise(resolve => {
         const hook = () => {
@@ -512,10 +591,12 @@
           const progress = C.ik.strideProgress(t);
           const weight = C.ik.smooth(Math.min(t, 1 - t) / 0.18);
           group.position.lerpVectors(start, destination, progress);
+          if (rail) group.position.z -= rail.back * weight;
           group.quaternion.slerpQuaternions(facing, travelQ, weight);
           if (grip === 'rake') {
-            spine.rotation.y += 0.46 * weight - serviceYaw;
-            serviceYaw = 0.46 * weight;
+            const turn = (rail ? -yaw * 0.52 : 0.46) * weight;
+            spine.rotation.y += turn - serviceYaw;
+            serviceYaw = turn;
           }
           // Alternate stance and swing on a distance clock. In stance the
           // ankle travels backwards relative to the hips exactly as fast
@@ -550,6 +631,10 @@
                 }
                 poseArm(side, group.localToWorld(held), true);
                 poseDigits(side, grip, weight);
+              } else if (rail) {
+                const wrist = joints['wrist' + side].userData.basePos.clone();
+                rail.tuck(wrist, sign, weight, phase);
+                poseArm(side, group.localToWorld(wrist), false);
               } else arm.rotation.x += (0.26 + sign * 0.19 * Math.cos(phase * Math.PI * 2)) * weight;
             }
           }
@@ -705,9 +790,9 @@
       return hook;
     }
 
-    return { group, joints, play, stop, say, lookAt, setIdle, walkTo, handContactWorld, dispose };
+    return { group, joints, play, stop, say, lookAt, setIdle, walkTo, handContactWorld, gripRake, dispose };
   }
 
-  C.rig = { makeHumanRig, isVisible };
+  C.rig = { makeHumanRig, isVisible, railStride, rakeFrame };
   C.rigPalettes = { SKINS, HAIRS, VESTS };
 })();

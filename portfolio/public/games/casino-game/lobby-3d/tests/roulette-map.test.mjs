@@ -206,6 +206,25 @@ test('zero splits, trios and the first four use the shared border on both sides 
   }
 });
 
+test('the last two splits and street stop at the 2 to 1 boxes', () => {
+  const right = G.RX - G.COL_W;
+  for (const [row, type, value, above, below] of [
+    [1, 'split', '35-36', '3', '2'],
+    [2, 'split', '34-35', '2', '1'],
+    [3, 'street', '34-35-36', '1', null],
+  ]) {
+    const y = G.GY + row * G.ROW_H;
+    for (const [dy, column] of [[-3, above], [3, below]]) {
+      const inside = hitPx(right - 4, y + dy);
+      assert.equal(inside?.type, type);
+      assert.equal(inside.value, value);
+      const outside = hitPx(right + 4, y + dy);
+      if (column === null) assert.equal(outside, null);
+      else assert.deepEqual(outside, { type: 'column', value: column, label: 'Column ' + column });
+    }
+  }
+});
+
 test('outside bets round trip and do not bleed into the row gap or adjoining chip apron', () => {
   for (let i = 1; i <= 3; i++) {
     roundTrip('column', i);

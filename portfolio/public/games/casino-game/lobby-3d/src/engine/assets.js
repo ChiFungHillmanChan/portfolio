@@ -428,6 +428,7 @@
         return null;
       },
       handContactWorld: (side) => impl.handContactWorld?.(side) ?? facade.handWorld(side),
+      gripRake: (...args) => impl.gripRake(...args),
       walkTo: (a, target, options) => impl.walkTo?.(a, target, options) ?? Promise.resolve(),
       // The actual hand bone object (not just its world position) — Task 9
       // parents props (e.g. the roulette dolly) to it between an IK path's
