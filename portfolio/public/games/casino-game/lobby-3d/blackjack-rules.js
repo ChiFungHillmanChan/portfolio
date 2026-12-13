@@ -40,6 +40,14 @@ export function handValue(cards) {
 
 export const isBlackjack = (cards) => cards.length === 2 && handValue(cards).total === 21;
 
+// European deal. Only an ace or a ten-value upcard can still tie a
+// natural. A split 21 is an ordinary 21, even when made with two cards.
+export function naturalAction({ cards, isSplit }, upcard) {
+  if (isSplit || !isBlackjack(cards)) return null;
+  if (upcard.r === 14) return 'offer';
+  return upcard.r >= 10 ? 'wait' : 'pay';
+}
+
 // S17: dealer draws to 17 and stands on ALL 17s (soft included) — same as 2D.
 export function dealerPlay(hand, shoe) {
   while (handValue(hand).total < 17) hand.push(shoe.pop());
@@ -53,10 +61,11 @@ export const canSplit = (cards) =>
 // One hand's return (chips back, stake included). stake already includes any
 // double top-up. European: dealer blackjack (2-card 21) beats everything but
 // pushes a player blackjack; a 3+ card dealer 21 is an ordinary 21.
-export function settleMain({ cards, stake, isSplit = false }, dealerCards) {
+export function settleMain({ cards, stake, isSplit = false, evenMoney = false }, dealerCards) {
   const p = handValue(cards).total;
   if (p > 21) return 0;
   const pBJ = !isSplit && isBlackjack(cards);
+  if (pBJ && evenMoney && dealerCards[0]?.r === 14) return stake * 2;
   const dBJ = isBlackjack(dealerCards);
   if (pBJ && dBJ) return stake;
   if (pBJ) return stake + Math.floor(stake * 1.5);

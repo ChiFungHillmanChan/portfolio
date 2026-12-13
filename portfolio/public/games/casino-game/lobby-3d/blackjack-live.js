@@ -6,7 +6,7 @@
 // the engine (globalThis.CASINO) for cards, chips and camera. European deal:
 // player, dealer up-card, player — no hole card; dealer draws after actions.
 import {
-  makeShoe, cutRemaining, handValue, isBlackjack, canSplit, validateSeats,
+  makeShoe, cutRemaining, handValue, isBlackjack, naturalAction, canSplit, validateSeats,
   settleMain, perfectPairReturn, twentyOnePlus3Return, validateBets, chipRack, defaultChip,
 } from './blackjack-rules.js';
 import { getTable } from '../js/wallet/table-config.js';
@@ -60,6 +60,7 @@ export function planDealerCard(L, i) {
 export function settleTitle(hands, rets, dealerCards) {
   const stakeSum = hands.reduce((a, h) => a + h.stake, 0);
   const retSum = rets.reduce((a, b) => a + b, 0);
+  if (hands.length === 1 && hands[0].evenMoney) return 'EVEN MONEY';
   if (hands.length === 1 && isBlackjack(hands[0].cards) && !hands[0].isSplit && retSum > stakeSum) return 'BLACKJACK!';
   if (hands.every((h) => handValue(h.cards).total > 21)) return 'BUST';
   if (retSum > stakeSum) return 'YOU WIN';
@@ -179,6 +180,7 @@ export function openCardLive({ table, walletClient, onClosed, game = 'blackjack'
   // table might still be playing the wallet's open round in another tab.
   const handKey = getUserId() && `cg3d:hand:${table.gameId}:${getUserId()}`;
   const allocationKey = !baccarat && handKey && handKey + ':seats';
+  const paidKey = !baccarat && handKey && handKey + ':paid';
   let roundId = null;
   const spotNames = baccarat ? baccaratSpots : { twentyOnePlus3: '21 + 3', main: 'Main', perfectPair: 'Perfect Pair' };
   const rack = baccarat
@@ -620,66 +622,140 @@ export function openCardLive({ table, walletClient, onClosed, game = 'blackjack'
       if (closed) return;
     }
 
-    // Side bets use the two original cards, even on a later split.
-    await restDealer();
-    let sideRet = 0;
-    for (const { seat, cards } of hands) {
-      const bets = board[seat];
+    // Price side bets before splitting or taking any hands off the felt.
+    const sides = [];
+    for (const hand of hands) {
+      const { seat, cards } = hand;
+      hand.natural = naturalAction(hand, dealerCards[0]);
       for (const id of ['perfectPair', 'twentyOnePlus3']) {
-        if (closed) return;
-        if (!bets[id]) continue;
-        const paid = id === 'perfectPair' ? perfectPairReturn(bets[id], cards)
-          : twentyOnePlus3Return(bets[id], cards[0], cards[1], dealerCards[0]);
-        sideRet += paid;
-        // A side-bet animation runs before decisions. A missing visual
-        // must never interrupt a debited hand or change its return.
-        try {
-          await stacks.settle(stackId(seat, id), paid ? 'win' : 'lose', Math.max(0, paid - bets[id]));
-        } catch (error) {
-          console.error('[card-table] visual side bet', error);
-        }
+        const stake = board[seat][id];
+        if (!stake) continue;
+        const paid = id === 'perfectPair' ? perfectPairReturn(stake, cards)
+          : twentyOnePlus3Return(stake, cards[0], cards[1], dealerCards[0]);
+        sides.push({ id: stackId(seat, id), stake, paid });
       }
+    }
+    const sideRet = sides.reduce((sum, side) => sum + side.paid, 0);
+
+    // One wallet payout closes every seat. Settle individual naturals at
+    // the table and reserve their guaranteed returns in this tab while
+    // other hands can still hit, double or split.
+    const lockNaturals = naturals => {
+      if (!naturals.length) return;
+      // Lock every known result before the first chip animation so a
+      // reload during its payout won't cost the other seats their wins.
+      for (const hand of naturals) hand.paid = settleMain(hand, dealerCards);
+      const gross = hands.reduce((sum, h) => sum + (h.paid ?? 0), sideRet);
+      try {
+        if (paidKey) sessionStorage.setItem(paidKey, JSON.stringify({ roundId, gross }));
+      } catch { /* In-memory returns still work without session storage. */ }
+    };
+    const payNatural = async hand => {
+      if (!hands.some(h => h.paid === undefined) && !sides.length) return;
+      const bar = actionBar();
+      const scores = bar.classList.contains('bj3-scores');
+      if (!scores) {
+        const result = hand.evenMoney ? 'Even money' : 'Blackjack';
+        bar.textContent = handLabel(hand) + ' · ' + result + '  +' + (hand.paid - hand.stake).toLocaleString();
+      }
+      await showReturn(handStack(hand), hand.stake, hand.paid);
+      hand.handled = true;
+      if (!scores) bar.remove();
+    };
+    // Resolve naturals across the table before ordinary decisions, even
+    // when the first seat dealt still needs to play.
+    lockNaturals(hands.filter(h => h.natural === 'pay'));
+    await restDealer();
+    for (const hand of hands) {
+      if (closed) return;
+      if (hand.natural === 'offer') {
+        await focusHand(hand, true);
+        if (closed) return;
+        hand.evenMoney = await chooseAction(hand, dealerCards, true) === 'EVEN MONEY';
+        if (closed) return;
+        if (hand.evenMoney) lockNaturals([hand]);
+        handGuide.visible = false;
+        await atSeat(350);
+        if (closed) return;
+      }
+      if (hand.natural === 'pay' || hand.evenMoney) await payNatural(hand);
+    }
+    for (const { id, stake, paid } of sides) {
+      if (closed) return;
+      await showReturn(id, stake, paid);
     }
 
     for (let i = 0; i < hands.length && !closed; i++) {
       const hand = hands[i];
+      if (hand.natural) continue;
       // The second split hand draws only when it becomes active.
       if (hand.cards.length === 1) await dealPlayer(hand);
       if (closed) return;
       await playHand(hands, i, dealerCards);
       if (closed) return;
       if (handGuide) handGuide.visible = false;
+      const { total } = handValue(hand.cards);
+      if (total > 21) {
+        hand.paid = 0;
+        actionBar().textContent = handLabel(hand) + ' · Bust · ' + total;
+        atSeat(400);
+        await showReturn(handStack(hand), hand.stake, 0);
+        if (closed) return;
+        hand.handled = true;
+        await muck(hand.meshes);
+        if (closed) return;
+      }
       document.getElementById('bjActions')?.remove();
     }
     if (closed) return;
-    const anyLive = hands.some(h => handValue(h.cards).total <= 21);
-    if (anyLive) {
-      await C.app.glideTo(poses.dealer.pos, poses.dealer.look, 640, { eyeY: 1.77 });
+    const pending = hands.filter(h => h.paid === undefined);
+    if (pending.length) {
+      const dealerView = ms => C.app.glideTo(poses.dealer.pos, poses.dealer.look, ms, { eyeY: 1.77 });
+      await dealerView(640);
       if (closed) return;
       bj.dealerRig?.lookAt(C.app, toWorld([0, 0.95, 0.16]));
-      // Left-to-right order on the felt, including the A/B split lanes.
       const scores = actionBar();
       scores.classList.add('bj3-scores');
-      const display = [...hands].sort((a, b) => a.seat - b.seat || a.part - b.part);
-      scores.innerHTML = `<span><small>Dealer</small><strong>${handValue(dealerCards).total}</strong></span>`
-        + display.map(h => `<span><small>${handLabel(h)}</small>${handValue(h.cards).total}</span>`).join('');
-      while (handValue(dealerCards).total < 17) {
+      const display = [...pending].sort((a, b) => a.seat - b.seat || a.part - b.part);
+      const renderScores = () => {
+        scores.innerHTML = `<span><small>Dealer</small><strong>${handValue(dealerCards).total}</strong></span>`
+          + display.filter(h => !h.handled).map(h =>
+            `<span><small>${handLabel(h)}</small>${h.natural ? 'BJ' : handValue(h.cards).total}</span>`).join('');
+      };
+      renderScores();
+      // One more card decides every possible blackjack push. Only
+      // ordinary hands require the dealer to draw to 17.
+      const playDealer = pending.some(h => !h.natural);
+      const waiting = pending.filter(h => h.natural);
+      while (dealerCards.length === 1 || (playDealer && handValue(dealerCards).total < 17)) {
         await dealDealer();
         if (closed) return;
-        scores.querySelector('strong').textContent = handValue(dealerCards).total;
-        await wait(260);
+        renderScores();
+        if (dealerCards.length === 2 && waiting.length && playDealer && handValue(dealerCards).total < 17) {
+          lockNaturals(waiting);
+          await atSeat(380);
+          if (closed) return;
+          for (const hand of waiting) {
+            await payNatural(hand);
+            if (closed) return;
+            renderScores();
+          }
+          await dealerView(380);
+          if (closed) return;
+        }
+        await wait(135);
         if (closed) return;
       }
     }
-    const rets = hands.map(h => settleMain(h, dealerCards));
-    const returns = hands.map((h, index) => ({ stake: h.stake, paid: rets[index], id: handStack(h) }));
+    const rets = hands.map(h => h.paid ?? settleMain(h, dealerCards));
+    const returns = hands.map((h, i) => ({ stake: h.stake, paid: rets[i], id: handStack(h), handled: h.handled }));
     // Show all the played seats again during the chip collection.
     atSeat(620);
     await finishRound(settleTitle(hands, rets, dealerCards), returns, sideRet,
       roundBets.perfectPair + roundBets.twentyOnePlus3);
   }
 
-  const restDealer = () => bj.dealerRig?.play(C.app, 'baccaratRest', { ms: 340 });
+  const restDealer = () => bj.dealerRig?.play(C.app, 'baccaratRest', { ms: 195 });
   const handStack = h => stackId(h.seat, h.part ? 'main2' : 'main');
   const handLabel = h => 'Seat ' + (h.seat + 1) + (h.isSplit ? (h.part ? 'B' : 'A') : '');
   const cardPlan = (hand, card, sideways = false) => planPlayerCard(
@@ -727,7 +803,7 @@ export function openCardLive({ table, walletClient, onClosed, game = 'blackjack'
 
   // Resolve and remove the entire row on the first click. Old buttons
   // cannot submit a second action while a card or top-up is in flight.
-  function chooseAction(hand, dealerCards) {
+  function chooseAction(hand, dealerCards, offerEvenMoney = false) {
     return new Promise(resolve => {
       const el = actionBar();
       const finish = choice => {
@@ -737,10 +813,6 @@ export function openCardLive({ table, walletClient, onClosed, game = 'blackjack'
         resolve(choice);
       };
       pendingHandResolve = finish;
-      const { total, soft } = handValue(hand.cards);
-      const stand = total > 17;
-      el.innerHTML = `<span class="bj3-total">${handLabel(hand)} · <strong>${total}${soft ? ' soft' : ''}</strong>
-        <small>Dealer ${handValue(dealerCards).total} · Bet ${hand.stake.toLocaleString()}</small></span>`;
       function button(name, primary, disabled = false) {
         const b = document.createElement('button');
         b.type = 'button';
@@ -751,6 +823,20 @@ export function openCardLive({ table, walletClient, onClosed, game = 'blackjack'
         el.appendChild(b);
         return b;
       }
+      if (offerEvenMoney) {
+        el.classList.add('bj3-offer');
+        el.innerHTML = `<span class="bj3-total">${handLabel(hand)} · <strong>Blackjack</strong>
+          <small>Dealer shows an ace · Bet ${hand.stake.toLocaleString()}</small></span>`;
+        const guaranteed = button('EVEN MONEY', false);
+        const compete = button('COMPETE', false);
+        guaranteed.innerHTML = `Even money<small>Win ${hand.stake.toLocaleString()} now</small>`;
+        compete.innerHTML = `Compete<small>Win ${Math.floor(hand.stake * 1.5).toLocaleString()} or push</small>`;
+        return;
+      }
+      const { total, soft } = handValue(hand.cards);
+      const stand = total > 17;
+      el.innerHTML = `<span class="bj3-total">${handLabel(hand)} · <strong>${total}${soft ? ' soft' : ''}</strong>
+        <small>Dealer ${handValue(dealerCards).total} · Bet ${hand.stake.toLocaleString()}</small></span>`;
       button('HIT', !stand);
       const stay = button('STAND', stand);
       if (stand) {
@@ -771,10 +857,10 @@ export function openCardLive({ table, walletClient, onClosed, game = 'blackjack'
     let focused = false;
     while (!closed) {
       const total = handValue(hand.cards).total;
-      if (total >= 21) {
-        const result = total > 21 ? 'Bust' : !hand.isSplit && isBlackjack(hand.cards) ? 'Blackjack' : '21 · Auto stand';
-        actionBar().textContent = handLabel(hand) + ' · ' + result;
-        await wait(560);
+      if (total > 21) return;
+      if (total === 21) {
+        actionBar().textContent = handLabel(hand) + ' · 21 · Auto stand';
+        await wait(420);
         return;
       }
       await focusHand(hand, !focused);
@@ -785,7 +871,7 @@ export function openCardLive({ table, walletClient, onClosed, game = 'blackjack'
       if (choice === 'HIT') {
         await dealPlayer(hand);
         if (closed) return;
-        await restDealer();
+        if (handValue(hand.cards).total <= 21) await restDealer();
         continue;
       }
 
@@ -828,10 +914,38 @@ export function openCardLive({ table, walletClient, onClosed, game = 'blackjack'
     }
   }
 
+  async function showReturn(id, stake, paid) {
+    const outcome = paid === 0 ? 'lose' : paid === stake ? 'push' : 'win';
+    try {
+      await stacks.settle(id, outcome, Math.max(0, paid - stake));
+    } catch (error) {
+      // A failed visual must not interrupt decisions or change the payout.
+      console.error('[card-table] visual payout', error);
+    }
+  }
+
+  async function muck(meshes) {
+    try {
+      await C.tableMotion.collect(C.app, rig, meshes, L, () => !closed);
+    } catch (error) {
+      console.error('[card-table] visual muck', error);
+    }
+    if (closed) return;
+    for (const mesh of meshes) {
+      const index = dealt.indexOf(mesh);
+      if (index !== -1) dealt.splice(index, 1);
+      C.cards.disposeProp(mesh);
+    }
+    meshes.length = 0;
+  }
+
   async function finishRound(title, returns, sideRet, sideStake = 0) {
     const gross = returns.reduce((sum, item) => sum + item.paid, sideRet);
     payouts.remember(roundId, gross);
-    try { if (handKey) sessionStorage.removeItem(handKey); } catch { /* private mode */ }
+    try {
+      if (handKey) sessionStorage.removeItem(handKey);
+      if (paidKey) sessionStorage.removeItem(paidKey);
+    } catch { /* private mode */ }
     let payoutFailed = false;
     try {
       await payouts.pay(roundId, gross);
@@ -853,16 +967,12 @@ export function openCardLive({ table, walletClient, onClosed, game = 'blackjack'
     // Chip choreography: dealer pays from the tray / collects into it,
     // with a matching arm gesture (visual only — never awaited before pay).
     const payHands = async () => {
-      for (const { id, stake, paid } of returns) {
+      for (const { id, stake, paid, handled } of returns) {
         if (closed) return;
-        const outcome = paid === 0 ? 'lose' : paid === stake ? 'push' : 'win';
-        await stacks.settle(id, outcome, Math.max(0, paid - stake));
+        if (!handled) await showReturn(id, stake, paid);
       }
     };
-    const settlement = payHands().catch(error => {
-      console.error('[card-table] visual payout', error);
-      if (!closed) { stacks.disposeAll(); stacks = createStacks(); }
-    });
+    const settlement = payHands();
     document.getElementById('bjActions')?.remove();
     const stake = returns.reduce((total, item) => total + item.stake, sideStake);
     const summary = !baccarat && (returns.length > 1 || sideStake > 0);
@@ -950,11 +1060,18 @@ export function openCardLive({ table, walletClient, onClosed, game = 'blackjack'
       abandoned = !baccarat && handKey && sessionStorage.getItem(handKey) === existing.roundId;
     } catch { /* unknown open rounds stay locked */ }
     if (pending || abandoned) {
-      const gross = pending?.gross ?? 0;
+      let guaranteed = 0;
+      try {
+        const saved = abandoned && JSON.parse(sessionStorage.getItem(paidKey));
+        if (saved?.roundId === existing.roundId && Number.isSafeInteger(saved.gross) && saved.gross > 0) {
+          guaranteed = saved.gross;
+        }
+      } catch { /* Missing or corrupt storage cannot authorize a return. */ }
+      const gross = pending?.gross ?? guaranteed;
       payouts.pay(existing.roundId, gross)
         .then(() => {
           if (closed || !payouts.currentUser()) return;
-          if (pending) C.app.banner('Round settled', `Returned ${gross.toLocaleString()} chips.`, 2400);
+          if (pending || guaranteed) C.app.banner('Round settled', `Returned ${gross.toLocaleString()} chips.`, 2400);
           else C.app.banner('Previous hand forfeited', 'An unfinished hand was closed.', 2200);
         })
         .catch(() => {

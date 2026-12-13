@@ -171,6 +171,24 @@
     }
   }
 
+  // Match the actual chips, even when their total could be made with a
+  // larger denomination. For 3:2, every pair also earns a third matching
+  // chip. Make change only for the unpaired half-stakes.
+  function matchingPay(values, profit) {
+    const stake = values.reduce((sum, value) => sum + value, 0);
+    if (!stake || (profit !== stake && profit !== Math.floor(1.5 * stake))) {
+      return C.layouts.chipBreakdown(profit);
+    }
+    if (profit === stake) return values;
+    const unpaired = new Set(), extra = [];
+    for (const value of values) {
+      if (unpaired.delete(value)) extra.push(value);
+      else unpaired.add(value);
+    }
+    const change = profit - stake - extra.reduce((sum, value) => sum + value, 0);
+    return [...values, ...extra, ...C.layouts.chipBreakdown(change)];
+  }
+
   // Live 3D wager stacks for one room. Every animation carries the roomGen
   // guard + hook.cancel, mirroring dealCardTo.
   function createBetStacks(app, { getSpotPos, source, dealerPos, table, layout, durationScale = 1 }) {
@@ -270,7 +288,10 @@
           else await sweep(chips, dealerPos, 560);
         } else if (outcome === 'push') await sweep(chips, source, 500);
         else {
-          await pay(spotId, payoutExtra, payChips);
+          const amounts = table?.userData.chipRack
+            ? matchingPay(chips.map(chip => chip.userData.value), payoutExtra)
+            : C.layouts.chipBreakdown(payoutExtra);
+          await pay(spotId, amounts, payChips);
           if (alive()) await sweep([...chips, ...payChips], source, 560);
         }
       } finally {
@@ -279,7 +300,7 @@
       }
     }
 
-    async function pay(spotId, payoutExtra, payChips) {
+    async function pay(spotId, amounts, payChips) {
       const spot = new THREE.Vector3(...getSpotPos(spotId));
       if (table) table.worldToLocal(spot);
       // Pay alongside this wager in the table's frame. Outer seats face
@@ -289,12 +310,23 @@
       spot.z -= Math.sin(angle) * CHIP_RADIUS * 2.5;
       spot.y += CHIP_H / 2;
       if (table) table.localToWorld(spot);
-      for (const value of C.layouts.chipBreakdown(payoutExtra)) {
+      if (table) {
+        // Pay tall wagers in manageable cuts. The player takes each
+        // completed cut before the dealer sends the next one.
+        for (let i = 0; alive() && i < amounts.length; i += 20) {
+          for (const value of amounts.slice(i, i + 20)) payChips.push(create(value, dealerPos));
+          await handle(payChips, spot.toArray(), true);
+          if (alive() && i + 20 < amounts.length) {
+            await sweep(payChips, source, 360);
+            payChips.splice(0).forEach(discard);
+          }
+        }
+        return;
+      }
+      for (const value of amounts) {
         payChips.push(create(value, [dealerPos[0], dealerPos[1] + CHIP_H / 2 + payChips.length * CHIP_H, dealerPos[2]]));
       }
-      if (table && payChips.length) {
-        await handle(payChips, spot.toArray(), true);
-      } else await Promise.all(payChips.map((chip, i) =>
+      await Promise.all(payChips.map((chip, i) =>
         slide(chip, [spot.x, spot.y + i * CHIP_H, spot.z], 540)));
     }
 

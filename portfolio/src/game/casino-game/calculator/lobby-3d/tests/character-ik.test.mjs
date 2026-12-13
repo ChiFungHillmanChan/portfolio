@@ -1069,6 +1069,62 @@ test('blackjack grips the exposed chip face at either end of the rack without fo
   }
 });
 
+test('blackjack dealer reaches every main, split and side wager, then steps back behind the rail', async () => {
+  const C = CTX_CASINO, T = CTX_THREE, L = C.layouts.blackjack, S = L.seat;
+  for (const seed of ['audit-size-5', 'audit-size-0', 'fallback']) {
+    const app = makeTickApp(), fallback = seed === 'fallback';
+    const dealer = fallback ? C.rig.makeHumanRig({ seed }) : buildDealer(seed, app);
+    if (fallback) new T.Group().add(dealer.group);
+    else dealer.setIdle(app);
+    dealer.group.parent.position.z = -0.18;
+    const original = dealer.group.position.toArray();
+    mockNow = 0;
+    for (let seat = 0; seat < S.count; ++seat) {
+      const angle = (S.angleStart - seat * S.angleStep) * Math.PI / 180;
+      for (const [r, tangent] of [[S.mainR, 0], [S.mainR, -S.splitBetDx], [S.sideR, -S.sideDx], [S.sideR, S.sideDx]]) {
+        const [x, z] = L.seatPoint(angle, r, tangent), side = x > 0 ? 'L' : 'R';
+        const y = L.feltY + 0.0095;
+        const refs = { shoe: [x, y, z], target: [Math.sign(x) * 0.17, y, 0.57] };
+        let grabs = 0, releases = 0;
+        const play = dealer.play(app, 'collectWager', { refs, ms: 1000, on: {
+          grab(_, meta) {
+            grabs++;
+            assert.equal(meta.side, side);
+            vecClose(meta.contactWorld, refs.shoe, seed + ' reaches seat ' + seat);
+            const elbow = fallback ? dealer.joints['elbow' + side] : dealer.bones['foreArm' + side];
+            assert.ok(elbow.getWorldPosition(new T.Vector3()).y > L.feltY + 0.09);
+            if (fallback) return;
+            assert.ok(dealer.bones.hips.getWorldPosition(new T.Vector3()).z < 0);
+            const tip = dealer.group.getObjectByName('index_04_leaf_' + side.toLowerCase())
+              .getWorldPosition(new T.Vector3()).sub(new T.Vector3(...refs.shoe));
+            assert.ok(Math.abs(tip.y) < 0.01 && Math.abs(Math.hypot(tip.x, tip.z) - 0.026) < 0.006,
+              'index finger touches the chip rim');
+          },
+          release(_, meta) {
+            releases++;
+            vecClose(meta.contactWorld, refs.target, seed + ' deposits on the felt');
+          },
+        } });
+        for (let frame = 0; frame < 100; frame++) { mockNow += 10; app.tick(0.01); }
+        await play;
+        assert.equal(grabs, 1); assert.equal(releases, 1);
+        vecClose(dealer.group.position, original, 'dealer returned to the bank');
+      }
+    }
+    const motion = dealer.play(app, 'collectWager', {
+      ms: 1000, refs: { shoe: [1.14, 0.84, 0.8], target: [0.17, 0.84, 0.57] },
+    });
+    mockNow += 390; app.tick(0.39);
+    assert.ok(dealer.group.position.x > 0.5);
+    dealer.stop('arms');
+    mockNow += 10; app.tick(0.01);
+    await motion;
+    vecClose(dealer.group.position, original, 'interrupted step resets');
+    dealer.dispose();
+    assert.equal(app.hookCount(), 0);
+  }
+});
+
 test('blackjack hands meet wagers on both sides and carry losses back without a rake', async () => {
   const C = CTX_CASINO, T = CTX_THREE, L = C.layouts.blackjack;
   for (const file of ['src/engine/cards.js', 'src/engine/chips3d.js', 'src/engine/table-motion.js']) loadScript(sandbox, file);
@@ -1095,36 +1151,39 @@ test('blackjack hands meet wagers on both sides and carry losses back without a 
     const side = x > 0 ? 'L' : 'R';
     for (const paying of [false, true]) {
       stack.position.copy(position);
-      let received = false, released = false;
+      let collected = false, received = false, released = false;
       dealer.play = (a, name, opts) => {
-        assert.equal(name, paying ? 'payStack' : 'receiveStack');
+        const pickup = name === 'collectWager';
+        assert.equal(name, paying ? 'payStack' : collected ? 'receiveStack' : 'collectWager');
         return play(a, name, {
           ...opts,
           on: {
             grab(wrist, meta) {
               assert.equal(meta.side, side);
               vecClose(meta.contactWorld, opts.refs.shoe, 'pinch before lifting');
-              received = true;
+              if (pickup) {
+                vecClose(stack.position, position.toArray(), 'stake waits at the bet until dealer contact');
+                collected = true;
+              } else received = true;
               opts.on.grab(wrist, meta);
             },
             release(wrist, meta) {
-              assert.ok(received);
+              assert.ok(pickup ? collected : received);
               vecClose(meta.contactWorld, opts.refs.target, 'release at the cloth or rack');
-              released = true;
+              if (!pickup) released = true;
               opts.on.release(wrist, meta);
             },
           },
         });
       };
       const transfer = C.tableMotion.transferStack(app, table, stack, L, paying, target);
-      for (let ms = 10; ms <= 1350; ms += 10) {
+      for (let ms = 10; ms <= (paying ? 1350 : 3060); ms += 10) {
         mockNow += 10;
         app.tick(0.01);
+        await Promise.resolve();
         assert.equal(table.getObjectByName('collection-rake'), undefined);
-        if (!paying && ms === 160) {
-          assert.ok(table.getObjectByName('player-hand').visible);
-          vecClose(stack.position, position.toArray(), 'stake waits for the player hand');
-        }
+        assert.equal(table.getObjectByName('player-hand'), undefined);
+        if (!paying && !collected) vecClose(stack.position, position.toArray(), 'stake waits for dealer');
         if (received && !released) {
           const grip = dealer.handContactWorld(side);
           grip.y -= 0.003 + 2 * C.chips.CHIP_H;

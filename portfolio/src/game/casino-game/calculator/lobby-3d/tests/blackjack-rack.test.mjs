@@ -11,6 +11,7 @@ function setup(inspect = () => {}) {
   for (const file of ['logic/layouts', 'logic/hand-paths', 'engine/assets', 'engine/cards',
     'engine/chips3d', 'engine/table-motion', 'floor/tables/blackjack-table']) load('src/' + file + '.js');
   const { CASINO: C, THREE } = context;
+  C.rig = { makePlayerHand() { assert.fail('dealer must pick up the wager directly'); } };
   C.assets.canvasTexture = () => new THREE.Texture();
   const table = C.floor.tables.blackjack(), layout = C.layouts.blackjack;
   table.position.set(4, 0, -3); table.rotation.y = 1.2;
@@ -52,13 +53,46 @@ function setup(inspect = () => {}) {
     const done = bets.settle('5:main', profit ? 'win' : 'lose', profit);
     await new Promise(resolve => setImmediate(resolve));
     landed(app.scene.children.filter(o => o !== table));
-    tick(); await done;
+    // Tall payouts can require more than one slide to the player.
+    for (let i = 0; hooks.size && i < 10; i++) {
+      tick(); await new Promise(resolve => setImmediate(resolve));
+    }
+    await done;
     assert.equal(hooks.size, 0);
     assert.equal(app.scene.children.length, 1);
     assert.equal(table.children.length, original.size, 'no transient bundle remains');
   }
   return { count, calls, table, app, bets, spot, settle, chips: C.chips };
 }
+
+test('a losing bet stays on its spot until the dealer takes it to the counting area', async () => {
+  const h = setup((name, event, bundle) => {
+    if (name !== 'collectWager') return;
+    const chip = bundle.children[0];
+    const [x, y, z] = h.spot;
+    if (event === 'release') {
+      assert.ok(Math.abs(chip.position.z - 0.57) < 1e-8);
+    } else if (event === 'grab') {
+      assert.ok(Math.hypot(chip.position.x - x, chip.position.z - z) < 1e-8);
+      assert.ok(Math.abs(chip.position.y - y - h.chips.CHIP_H / 2) < 1e-8);
+    }
+    assert.equal(h.count(100), before);
+  });
+  const before = h.count(100);
+  await h.settle([100, 100]);
+  assert.deepEqual(h.calls, ['collectWager', 'returnToRack']);
+  assert.equal(h.count(100), before + 2);
+});
+
+test('leaving during a loss pickup cancels sorting and leaves rack stock untouched', async () => {
+  const h = setup((name, event) => {
+    if (name === 'collectWager' && event === 'grab') h.bets.disposeAll();
+  });
+  const values = [50, 100], before = values.map(h.count);
+  await h.settle(values);
+  assert.deepEqual(h.calls, ['collectWager']);
+  assert.deepEqual(values.map(h.count), before);
+});
 
 test('a mixed loss separates into one stack per colour before any chip reaches the rack', async () => {
   const h = setup((name, event, bundle) => {
@@ -71,7 +105,7 @@ test('a mixed loss separates into one stack per colour before any chip reaches t
   });
   const values = [100, 50, 500], before = values.map(h.count);
   await h.settle([100, 50, 100, 500]);
-  assert.deepEqual(h.calls, ['sortStack', 'returnToRack', 'returnToRack', 'returnToRack']);
+  assert.deepEqual(h.calls, ['collectWager', 'sortStack', 'returnToRack', 'returnToRack', 'returnToRack']);
   assert.deepEqual(values.map(h.count), [before[0] + 2, before[1] + 1, before[2] + 1]);
 });
 
@@ -97,6 +131,35 @@ test('blackjack pays 50 + 25 flat beside the original 50 on a rotated table', as
   assert.deepEqual(h.calls, ['takeFromRack', 'takeFromRack', 'pushPayout']);
   assert.deepEqual(pickups, [[50], [50, 25]], 'each denomination appears at its own pickup');
   assert.deepEqual([50, 25].map(h.count), before.map(n => n - 1));
+});
+
+test('a win mirrors the actual rack chips, including repeated and mixed denominations', async () => {
+  for (const [wager, profit, expected] of [
+    [[100, 100, 100, 100, 100], 500, [100, 100, 100, 100, 100]],
+    [[50, 100, 50], 200, [50, 100, 50]],
+    [[50, 100, 50], 300, [50, 100, 50, 50, 50]],
+    [[500, 500], 1500, [500, 500, 500]],
+    [[50, 50, 50], 225, [50, 50, 50, 50, 25]],
+  ]) {
+    const h = setup();
+    await h.settle(wager, profit, chips => {
+      const values = Array.from(chips, chip => chip.userData.value);
+      assert.deepEqual(values.slice(0, wager.length), wager);
+      assert.deepEqual(values.slice(wager.length), expected);
+    });
+  }
+});
+
+test('a tall 3:2 win pays every matching chip in separate cuts', async () => {
+  const payouts = [];
+  const h = setup((name, event, bundle) => {
+    if (name === 'takeFromRack' && event === 'grab') {
+      payouts.push(Array.from(bundle.children, chip => chip.userData.value));
+    }
+  });
+  await h.settle(Array(20).fill(100), 3000);
+  assert.deepEqual(payouts, [Array(20).fill(100), Array(10).fill(100)]);
+  assert.deepEqual(h.calls, ['takeFromRack', 'pushPayout', 'takeFromRack', 'pushPayout']);
 });
 
 test('a capped 21+3 payout combines 19 chips and a counted plaque with its full remainder', async () => {

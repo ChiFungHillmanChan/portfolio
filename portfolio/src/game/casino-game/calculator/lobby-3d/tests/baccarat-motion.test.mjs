@@ -142,7 +142,7 @@ test('baccarat Banker payout accounts for commission and cancels without a later
   assert.equal(h.table.getObjectByName('collection-rake'), undefined);
 });
 
-test('blackjack separates a pair by touch, then collects each fan and the dealer row independently', async () => {
+test('blackjack collects the right split first, skips empty seats and adds the dealer row last', async () => {
   const { T, app, table, played } = sceneHarness(), L = C.layouts.blackjack;
   const at = (seat, offset, index = 0) => {
     const angle = (L.seat.angleStart - L.seat.angleStep * seat) * Math.PI / 180;
@@ -178,26 +178,82 @@ test('blackjack separates a pair by touch, then collects each fan and the dealer
     L.dealerSlots.map(pos => card(null, pos)),
   ];
   const cards = hands.flat();
+  const packet = [];
+  const order = [hands[1], hands[0], [], hands[2], hands[3]];
   rig.play = async (a, name, { onProgress }) => {
-    const active = hands[played.length];
+    const next = order[played.length];
     played.push(name);
     if (name === 'discardPacket') {
       assert.equal(table.getObjectByName('discard-packet').children.length, cards.length);
       onProgress(1);
       return;
     }
-    assert.equal(name, 'collectHand');
     const starts = cards.map(mesh => mesh.position.clone());
-    onProgress(0.38);
-    assert.ok(cards.every((mesh, i) => mesh.position.equals(starts[i])), 'waits until the fingers reach the felt');
-    onProgress(0.73);
-    cards.forEach((mesh, i) => assert.equal(mesh.position.distanceTo(starts[i]) > 1e-6, active.includes(mesh)));
+    onProgress(0.45);
+    cards.forEach((mesh, i) => assert.equal(mesh.position.distanceTo(starts[i]) > 1e-6, packet.includes(mesh),
+      'only the existing packet moves on approach'));
+    onProgress(1);
+    packet.push(...next);
+    const pile = table.worldToLocal(packet[0].position.clone());
+    cards.forEach((mesh, i) => {
+      assert.equal(mesh.position.distanceTo(starts[i]) > 1e-6, packet.includes(mesh));
+      if (!packet.includes(mesh)) return;
+      const p = table.worldToLocal(mesh.position.clone());
+      assert.ok(Math.hypot(p.x - pile.x, p.z - pile.z) < 1e-6, 'all collected cards travel together');
+    });
     assert.equal(table.getObjectByName('collection-rake'), undefined);
   };
   table.userData.discard = { userData: { count: 7, setCount(n) { this.count = n; } } };
   await C.tableMotion.collect(app, table, cards, L);
-  assert.equal(played.length, hands.length + 1);
-  assert.equal(played.at(-1), 'discardPacket');
+  assert.deepEqual(played, ['sweepStart', 'sweepNext', 'sweepPass', 'sweepNext', 'sweepDealer', 'discardPacket']);
   assert.equal(table.userData.discard.userData.count, 7 + cards.length);
   assert.ok(cards.every(mesh => mesh.parent === app.scene));
+});
+
+test('a busted hand goes straight to the tray without disturbing other hands', async () => {
+  const { app, T, table, played } = sceneHarness(), L = C.layouts.blackjack;
+  const [active, bust, house] = [[2, 0.19, 1.01], [5, 0.83, 0.58], [null, -0.30, 0.39]].map(([seat, x, z]) => {
+    const mesh = new T.Group();
+    mesh.position.copy(table.localToWorld(new T.Vector3(x, L.cardY, z)));
+    mesh.userData = { seat, card: { r: 8, s: 0 } };
+    app.scene.add(mesh);
+    return mesh;
+  });
+  const held = active.position.clone(), dealer = house.position.clone();
+  table.userData.discard = { userData: { count: 5, setCount(n) { this.count = n; } } };
+  await C.tableMotion.collect(app, table, [bust], L);
+  assert.deepEqual(played, ['collectHand', 'discardPacket']);
+  assert.ok(active.position.equals(held) && house.position.equals(dealer));
+  assert.equal(table.userData.discard.userData.count, 6);
+  app.REDUCED = true;
+  table.userData.dealerRig = null;
+  await C.tableMotion.collect(app, table, [house, active], L);
+  assert.equal(table.userData.discard.userData.count, 8);
+  assert.equal(table.getObjectByName('discard-packet'), undefined);
+});
+
+test('leaving a blackjack game during a sweep stops the handoff and discard', async () => {
+  const { app, T, table, played } = sceneHarness(), L = C.layouts.blackjack;
+  const cards = [0, 3, 5].map(seat => {
+    const mesh = new T.Group();
+    const [x, z] = L.seatPoint((L.seat.angleStart - seat * L.seat.angleStep) * Math.PI / 180, L.seat.cardsR);
+    mesh.position.copy(table.localToWorld(new T.Vector3(x, L.cardY, z)));
+    mesh.userData.seat = seat;
+    app.scene.add(mesh);
+    return mesh;
+  });
+  let alive = true;
+  const before = cards.map(mesh => mesh.position.clone());
+  table.userData.dealerRig.play = async (a, name, { onProgress }) => {
+    played.push(name);
+    if (name === 'sweepNext') {
+      onProgress(0.5);
+      alive = false;
+    }
+    onProgress(1);
+  };
+  await C.tableMotion.collect(app, table, cards, L, () => alive);
+  assert.deepEqual(played, ['sweepStart', 'sweepNext']);
+  assert.ok(cards[0].position.equals(before[0]) && cards[1].position.equals(before[1]));
+  assert.equal(table.getObjectByName('discard-packet'), undefined);
 });

@@ -6,6 +6,28 @@ import '../src/logic/hand-paths.js';
 
 const { tableMotion, handPaths } = globalThis.CASINO;
 
+test('the blackjack draw and pitch are at least 1.5 times faster with the same release point', async () => {
+  const C = globalThis.CASINO;
+  const samples = [];
+  globalThis.THREE = { Vector3: class {
+    constructor(...p) { this.toArray = () => p; }
+  } };
+  C.layouts = { blackjack: { feltY: 0.83, shoeMouth: [0.51, 0.86, 0.17] } };
+  C.cards = { dealCardWithDealer(...args) { samples.push(args.at(-1)); } };
+  for (const durationScale of [1, 2.5]) {
+    const table = { userData: {}, localToWorld: p => p };
+    await tableMotion.pitch({}, table, { rotation: { set() {} } }, [0, 0.833, 1], { durationScale });
+  }
+  const [play, review] = samples;
+  assert.ok(play.gestureMs <= 1450 / 1.5);
+  const oldSlide = 180 + 255 * Math.sqrt(1 - play.rigTarget[2] - handPaths.deal.inset);
+  assert.ok(play.ms <= oldSlide / 1.5);
+  assert.ok(Math.abs(play.ms / oldSlide - play.gestureMs / 1450) < 1e-8);
+  assert.equal(review.ms, play.ms * 2.5);
+  assert.equal(review.gestureMs, play.gestureMs * 2.5);
+  assert.deepEqual(review.rigTarget, play.rigTarget);
+});
+
 test('riffle separates two packets, pivots on outside edges and interleaves bottom to top', () => {
   const order = [];
   for (let step = 0; step <= 200; step++) {

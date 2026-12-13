@@ -168,9 +168,7 @@
     } finally { rake?.dispose(); }
   }
 
-  // The outer betting arc is beyond a standing dealer's reach. A short
-  // fingertip push from the player's side sets the stack sliding into
-  // the receiving hand. Both hands and the chips share the same clock.
+  // The baccarat player pushes distant bets across the felt.
   function offerStack(table, from, to, grip, at) {
     const dx = to[0] - from[0], dz = to[2] - from[2], distance = Math.hypot(dx, dz);
     const hand = C.rig?.makePlayerHand?.();
@@ -202,6 +200,28 @@
       },
       dispose() { if (hand) C.cards.disposeProp(hand); },
     };
+  }
+
+  // Keep the wager on its spot until the dealer closes the fingers on
+  // it, then follow that very hand back to the counting area.
+  async function collectWager(app, table, from, station, grip, at, current, scale) {
+    const rig = table.userData.dealerRig;
+    const hold = p => world(table, [p[0], p[1] + grip, p[2]]);
+    let hand;
+    await rig.play(app, 'collectWager', {
+      ms: C.handPaths.PATHS.collectWager.dur * scale,
+      refs: { shoe: hold(from), target: hold(station) },
+      on: {
+        grab(_, meta) { hand = meta.side; },
+        release() { hand = null; if (current()) at(station); },
+      },
+      onProgress() {
+        if (!hand || !current()) return;
+        const palm = table.worldToLocal(rig.handContactWorld(hand).clone());
+        at([palm.x, Math.max(from[1], palm.y - grip), palm.z]);
+      },
+    });
+    if (current()) at(station);
   }
 
   // The rack is a working supply. Only withdraw or replace its printed
@@ -240,93 +260,92 @@
     const play = (action, opts, speed = 1) => rig.play(app, action, {
       ...opts, ms: C.handPaths.PATHS[action].dur * scale * speed,
     });
-    const receive = animate && !paying && offerStack(table, to, station, pinch(chips.length), flat);
+    if (animate && !paying) {
+      await collectWager(app, table, to, station, pinch(chips.length), flat, current, scale);
+      if (!current()) return;
+    }
     const sorting = !paying && batches.length > 1;
-    try {
-      if (sorting && animate) {
-        // As the hand draws across the felt, leave one colour at a time.
-        // Each remaining chip drops onto the stack below it, preserving
-        // the original order until the palm has reached the next pile.
-        const spacing = Math.min(0.077, 0.45 / (batches.length - 1));
-        const end = station[0] - side * spacing * (batches.length - 1);
-        const last = [end, y, station[2]];
-        batches.forEach((batch, i) => { batch.x = station[0] - side * i * spacing; });
-        const spread = u => {
-          let level = 0;
-          const cursor = mix(station[0], end, u);
-          for (const batch of batches) {
-            const ahead = (batch.x - cursor) * side;
-            const drop = smooth(clamp(ahead / spacing));
-            flat([ahead > 0 ? batch.x : cursor, y + h * level, station[2]], batch.chips);
-            level += (1 - drop) * batch.chips.length;
-          }
-        };
-        await play('sortStack', {
-          refs: { shoe: touch(station, chips.length), target: touch(last, batches.at(-1).chips.length) },
-          onProgress(t) {
-            if (!current()) return;
-            receive.move(t);
-            if (t > 0.46) spread(phase(t, 0.46, 0.83));
-          },
-        });
-        if (!current()) return;
-        spread(1);
-      }
+    if (sorting && animate) {
+      // As the hand draws across the felt, leave one colour at a time.
+      // Each remaining chip drops onto the stack below it, preserving
+      // the original order until the palm has reached the next pile.
+      const spacing = Math.min(0.077, 0.45 / (batches.length - 1));
+      const end = station[0] - side * spacing * (batches.length - 1);
+      const last = [end, y, station[2]];
+      batches.forEach((batch, i) => { batch.x = station[0] - side * i * spacing; });
+      const spread = u => {
+        let level = 0;
+        const cursor = mix(station[0], end, u);
+        for (const batch of batches) {
+          const ahead = (batch.x - cursor) * side;
+          const drop = smooth(clamp(ahead / spacing));
+          flat([ahead > 0 ? batch.x : cursor, y + h * level, station[2]], batch.chips);
+          level += (1 - drop) * batch.chips.length;
+        }
+      };
+      await play('sortStack', {
+        refs: { shoe: touch(station, chips.length), target: touch(last, batches.at(-1).chips.length) },
+        onProgress(t) {
+          if (!current()) return;
+          if (t > 0.46) spread(phase(t, 0.46, 0.83));
+        },
+      });
+      if (!current()) return;
+      spread(1);
+    }
 
-      let paid = 0;
-      for (const { value, chips: pile, x } of batches) {
-        if (!current()) return;
-        const n = pile.length;
-        if (!animate) { bank.move(value, n, paying); continue; }
-        const { point } = bank.locate(value, n, paying);
-        const felt = [x ?? station[0], y + paid * h, station[2]];
-        const bankGrip = [point[0], point[1] + 0.014, point[2] + (n - 1) * h / 2];
-        const rack = world(table, bankGrip), target = touch(felt, n);
-        const refs = paying ? { shoe: rack, target } : { shoe: target, target: rack };
-        let hand, released = false;
-        const grab = (_, meta) => {
-          if (!current() || hand) return;
-          hand = meta.side;
-          if (paying) {
-            bank.move(value, n, true);
-            pile.forEach(chip => { chip.visible = true; });
-          }
-          C.sound?.play('chip');
-        };
-        const release = () => {
+    let paid = 0;
+    for (const { value, chips: pile, x } of batches) {
+      if (!current()) return;
+      const n = pile.length;
+      if (!animate) { bank.move(value, n, paying); continue; }
+      const { point } = bank.locate(value, n, paying);
+      const felt = [x ?? station[0], y + paid * h, station[2]];
+      const bankGrip = [point[0], point[1] + 0.014, point[2] + (n - 1) * h / 2];
+      const rack = world(table, bankGrip), target = touch(felt, n);
+      const refs = paying ? { shoe: rack, target } : { shoe: target, target: rack };
+      let hand, released = false;
+      const grab = (_, meta) => {
+        if (!current() || hand) return;
+        hand = meta.side;
+        if (paying) {
+          bank.move(value, n, true);
+          pile.forEach(chip => { chip.visible = true; });
+        }
+        C.sound?.play('chip');
+      };
+      const release = () => {
+        if (!current() || released) return;
+        released = true;
+        if (paying) flat(felt, pile);
+        else {
+          bank.move(value, n, false);
+          pile.forEach(chip => { chip.visible = false; });
+        }
+      };
+      await play(paying ? 'takeFromRack' : 'returnToRack', {
+        refs, on: { grab, release },
+        onProgress(t) {
           if (!current() || released) return;
-          released = true;
-          if (paying) flat(felt, pile);
-          else {
-            bank.move(value, n, false);
-            pile.forEach(chip => { chip.visible = false; });
-          }
-        };
-        await play(paying ? 'takeFromRack' : 'returnToRack', {
-          refs, on: { grab, release },
-          onProgress(t) {
-            if (!current() || released) return;
-            if (receive && !sorting) receive.move(t);
-            if (!hand) return;
-            const palm = table.worldToLocal(rig.handContactWorld(hand).clone());
-            const upright = paying ? 1 - phase(t, 0.44, 0.71) : phase(t, 0.55, 0.74);
-            const angle = upright * Math.PI / 2;
-            // Pivot around the middle chip, not the bottom of the pile.
-            // The fingers stay on the same part of the stack as it turns.
-            const lift = mix(pinch(n) - (n - 1) * h / 2, 0.014, upright);
-            pile.forEach((chip, i) => {
-              const d = (i - (n - 1) / 2) * h;
-              chip.position.set(palm.x, palm.y - lift + d * Math.cos(angle), palm.z + d * Math.sin(angle));
-              chip.rotation.x = angle;
-              if (upright) chip.rotation.y = 0;
-            });
-          },
-        }, sorting ? 0.74 : 1);
-        if (!current()) return;
-        release();
-        if (paying) paid += n;
-      }
-    } finally { if (receive) receive.dispose(); }
+          if (!hand) return;
+          const palm = table.worldToLocal(rig.handContactWorld(hand).clone());
+          const upright = paying ? 1 - phase(t, 0.44, 0.71) : phase(t, 0.55, 0.74);
+          const angle = upright * Math.PI / 2;
+          // Pivot around the middle chip, not the bottom of the pile.
+          // The fingers stay on the same part of the stack as it turns.
+          const lift = mix(pinch(n) - (n - 1) * h / 2, 0.014, upright);
+          pile.forEach((chip, i) => {
+            const d = (i - (n - 1) / 2) * h;
+            chip.position.set(palm.x, palm.y - lift + d * Math.cos(angle), palm.z + d * Math.sin(angle));
+            chip.rotation.x = angle;
+            if (upright) chip.rotation.y = 0;
+          });
+        },
+      }, paying ? 1 : 0.74);
+      if (!current()) return;
+      release();
+      if (paying) paid += n;
+    }
 
     if (!paying || !current()) return;
     flat([0, 0, 0]);
@@ -397,7 +416,11 @@
     if (rig && !app.REDUCED) {
       const action = handOnly ? (paying ? 'payStack' : 'receiveStack') : 'stackTransfer';
       const distance = Math.hypot(to[0] - service[0], to[2] - service[2]);
-      const offer = handOnly && !paying && distance > 0.018 && offerStack(table, to, service, grip, at);
+      if (layout === C.layouts.blackjack && !paying) {
+        await collectWager(app, table, to, service, grip, at, current, scale);
+        if (!current()) return;
+      }
+      const offer = layout === C.layouts.baccarat && !paying && distance > 0.018 && offerStack(table, to, service, grip, at);
       const refs = { shoe: hold(start), target: hold(target) };
       if (handOnly && paying) {
         const lead = Math.min(0.136, distance) / Math.max(0.001, distance);
@@ -447,7 +470,7 @@
       action: 'blackjackDeal', refs: { rack: world(table, [0, L.feltY + 0.157, 0.296]) },
       deal: { table, layout: L }, onGrab: () => cutCard ? shoe?.setCutRemaining(null) : shoe?.takeCard?.(),
       rigTarget: world(table, target), gestureMs: C.handPaths.PATHS.blackjackDeal.dur * durationScale, sound: true,
-      rotationZ: spin, fromRotationZ: 0, ms: (180 + 255 * Math.sqrt(distance)) * durationScale,
+      rotationZ: spin, fromRotationZ: 0, ms: (108 + 153 * Math.sqrt(distance)) * durationScale,
     });
   }
 
@@ -479,26 +502,111 @@
   // Keep separate hands still until the dealer reaches that particular
   // fan. Split cards share a seat, but sit on opposite sides of its axis.
   function cardFans(poses, layout) {
-    if (layout !== C.layouts.blackjack) return [poses];
+    if (layout !== C.layouts.blackjack) return [{ cards: poses }];
     const { angleStart, angleStep, splitDx } = layout.seat;
     const fans = new Map(), dealer = [];
     for (const pose of poses) {
       const { mesh, p: [x, , z] } = pose;
-      // The stand-alone review scene has no live seat metadata.
+      // Loose cards from the shoe have no live seat metadata.
       const seat = mesh.userData.seat === undefined
         ? Math.hypot(x, z) < 0.6 ? null : Math.round((angleStart - Math.atan2(z, x) * 180 / Math.PI) / angleStep)
         : mesh.userData.seat;
       if (seat === null) { dealer.push(pose); continue; }
       const angle = (angleStart - seat * angleStep) * Math.PI / 180;
       const tangent = z * Math.cos(angle) - x * Math.sin(angle);
-      const key = seat * 3 + Math.round(tangent / splitDx);
+      // Seat six is at the player's right. Within a split, the
+      // negative tangent is the rightmost half of that seat.
+      const key = seat * 3 - Math.round(tangent / splitDx);
       if (!fans.has(key)) fans.set(key, []);
       fans.get(key).push(pose);
     }
-    return [...fans.values(), dealer].filter(fan => fan.length);
+    const ordered = [...fans.keys()].sort((a, b) => b - a).map(key => ({ cards: fans.get(key) }));
+    if (dealer.length) ordered.push({ cards: dealer, dealer: true });
+    return ordered;
   }
 
   const CARD_GAP = 0.00155;
+  // A single packet slides from seat six towards seat one. Every fan
+  // joins underneath it, so the pressing fingers never lose their card.
+  async function sweepFans(app, table, fans, center, yaw, current, durationScale) {
+    const packet = [], rig = table.userData.dealerRig;
+    let top, press;
+    const between = (a, b, t) => a.map((v, i) => mix(v, b[i], t));
+    const slide = point => {
+      packet.forEach(({ mesh }, i) => {
+        const y = point[1] - (packet.length - 1 - i) * CARD_GAP;
+        mesh.position.set(...world(table, [point[0], y, point[2]]));
+      });
+    };
+    async function play(action, points, move) {
+      const refs = {};
+      for (const [name, point] of Object.entries(points)) refs[name] = world(table, point);
+      await rig.play(app, action, {
+        ms: C.handPaths.PATHS[action].dur * durationScale, refs,
+        onProgress(t) { if (current()) move(t); },
+      });
+      if (current()) move(1);
+    }
+    for (const [index, { cards, dealer }] of fans.entries()) {
+      if (!current()) return;
+      cards.sort((a, b) => dealer ? a.p[0] - b.p[0] : a.p[1] - b.p[1]);
+      const [x, , z] = cards[0].p;
+      const radius = Math.hypot(x, z), exposed = cards.at(-1).p;
+      const level = center[1] + (packet.length + cards.length - 1) * CARD_GAP;
+      // Long fans compress toward the dealer. Stay on the exposed
+      // card even if it is sideways or the sixth card in the hand.
+      const edge = dealer ? 1 : Math.min(1, 0.94 / radius, (Math.hypot(exposed[0], exposed[2]) + 0.052) / radius);
+      const target = [x * edge, level, z * edge];
+      const rack = [center[0], level, center[2]];
+      const last = index === fans.length - 1;
+      if (!last) {
+        // Pull the fan in along its radius, clear of the chips and shoe.
+        rack[0] = x * 0.84 / radius;
+        rack[2] = Math.max(0.49, z * 0.84 / radius);
+      }
+      if (press?.[0] > 0.05 && target[0] <= 0.05) {
+        // Keep the packet inside the deepest split fan at the two
+        // middle seats until the receiving hand has it under control.
+        const meet = [0, top[1], 0.674];
+        const left = [0.047, top[1], meet[2]], right = [-0.047, top[1], meet[2]];
+        const [start, handoff] = C.handPaths.PATHS.sweepPass.hands.L;
+        await play('sweepPass', { shoe: press, target: left, rack: right },
+          t => slide(between(top, meet, phase(t, start.at, handoff.at))));
+        if (!current()) return;
+        top = meet;
+        press = right;
+      }
+      const row = dealer && cards.length > 1;
+      let action = packet.length ? 'sweepNext' : 'sweepStart';
+      if (last) action = row ? 'sweepDealer' : 'sweepFinish';
+      const refs = { target, rack };
+      if (press) refs.shoe = press;
+      if (row) refs.rim = exposed;
+      if (!packet.length) target[1] = exposed[1];
+      const track = C.handPaths.PATHS[action].hands.R;
+      const touch = track.find(w => w.event === 'contact').at;
+      const release = track.find(w => w.event === 'release')?.at ?? 1;
+      await play(action, refs, t => {
+        const pull = phase(t, touch, release);
+        if (packet.length) {
+          slide(t < touch ? between(top, target, phase(t, track[0].at, touch)) : between(target, rack, pull));
+        }
+        if (t < touch) return;
+        cards.forEach(({ mesh, p, spin }, i) => {
+          // The inside dealer cards only move as the two ends close in.
+          const delay = row ? Math.min(p[0] - x, exposed[0] - p[0]) / Math.max(0.001, exposed[0] - x) : 0;
+          const u = clamp((pull - delay) / (1 - delay));
+          const end = [rack[0], center[1] + i * CARD_GAP, rack[2]];
+          mesh.position.set(...world(table, between(p, end, u)));
+          mesh.rotation.z = yaw + spin * (1 - u);
+        });
+      });
+      if (!current()) return;
+      packet.unshift(...cards);
+      top = press = rack;
+    }
+  }
+
   // Rotate the packet about the actual pinch, keeping the bottom above
   // the rack and tray lip. Only the short vertical drop is free motion.
   async function discardPacket(app, table, cards, layout, center, current, durationScale) {
@@ -582,9 +690,13 @@
     const poses = cards.map(mesh => ({
       p: local(table, mesh.position.toArray()), spin: mesh.rotation.z - yaw, mesh,
     }));
-    let count = 0;
-    for (const fan of cardFans(poses, layout)) {
+    if (!current()) return;
+    const fans = cardFans(poses, layout);
+    if (fans.length > 1 && rig && !app.REDUCED) {
+      await sweepFans(app, table, fans, center, yaw, current, durationScale);
       if (!current()) return;
+    } else {
+      const fan = poses;
       const distance = p => Math.hypot(p[0] - center[0], p[2] - center[2]);
       const left = fan.reduce((a, b) => a.p[0] < b.p[0] ? a : b).p;
       const right = fan.reduce((a, b) => a.p[0] > b.p[0] ? a : b).p;
@@ -595,7 +707,7 @@
           const span = distance(both ? (p[0] < 0 ? left : right) : outer);
           const u = clamp(1 - (1 - t) * span / Math.max(0.001, distance(p)));
           mesh.position.set(...world(table, [mix(p[0], center[0], u),
-            mix(p[1], center[1] + (count + i) * CARD_GAP, u), mix(p[2], center[2], u)]));
+            mix(p[1], center[1] + i * CARD_GAP, u), mix(p[2], center[2], u)]));
           mesh.rotation.z = yaw + spin * (1 - u);
         });
       }
@@ -604,7 +716,7 @@
           const inset = Math.min(1 / 3, (both ? 0.045 : 0.076) / Math.max(distance(p), 0.001));
           return world(table, [mix(p[0], center[0], inset), p[1], mix(p[2], center[2], inset)]);
         };
-        const rack = [center[0], center[1] + (count + fan.length - 1) * CARD_GAP, center[2]];
+        const rack = [center[0], center[1] + (fan.length - 1) * CARD_GAP, center[2]];
         const action = both ? 'collectRow' : 'collectHand';
         await rig.play(app, action, {
           ms: C.handPaths.PATHS[action].dur * durationScale,
@@ -614,7 +726,6 @@
       }
       if (!current()) return;
       square(1);
-      count += fan.length;
     }
     await discardPacket(app, table, cards, layout, center, current, durationScale);
   }

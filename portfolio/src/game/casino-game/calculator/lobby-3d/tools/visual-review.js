@@ -55,7 +55,8 @@
       wheel: [-2.35, 0.95, 0, 0.09, 1.18, 2.45, 1.65],
       shoe: [0.62, 0.91, blackjack ? 0.24 : -0.40, -0.58, 0.59, 0.67, 0.63],
       hands: roulette ? [-2.23, 1.08, -0.30, 0.15, 0.54, 2.77, 1.83]
-        : [0.105, 0.96, blackjack ? 0.36 : -0.26, 0.04, 0.78, 1.68, 1.84],
+        : blackjack ? [0, 0.93, 0.61, 0.02, 0.89, 1.95, 2.27]
+        : [0.105, 0.96, -0.26, 0.04, 0.78, 1.68, 1.84],
       dealer: [roulette ? -2.01 : 0, 1.21, roulette ? -0.77 : blackjack ? -0.08 : -0.65,
         0.12, 0.13, 2.03, 1.1],
       overhead: [roulette ? -0.92 : 0, 0.82, blackjack ? 0.65 : 0, 0, 1.49,
@@ -222,11 +223,14 @@
       round = C.baccaratRoads.playRound(() => shoe.shift());
       steps = layout.dealSequence(round);
     } else {
-      const seat = { ...layout.seat, angle: table.userData.bj.seatAngle(seatIndex), feltY: layout.feltY };
-      const shoe = [{ r: 9, s: 0 }, { r: 6, s: 1 }, { r: 7, s: 2 }];
-      steps = planInitialDeal([seatIndex]).map(({ seat: index, card }, i) => ({
-        seat: index, card: shoe[i], ...(index === null ? planDealerCard(layout, card) : planPlayerCard(seat, { card })),
-      }));
+      const shoe = [{ r: 7, s: 2 }, { r: 9, s: 0 }, { r: 8, s: 1 }, { r: 6, s: 2 },
+        { r: 11, s: 0 }, { r: 12, s: 1 }, { r: 13, s: 3 }];
+      steps = planInitialDeal([0, seatIndex, 5]).map(({ seat, card }, i) => {
+        const plan = seat === null ? planDealerCard(layout, card) : planPlayerCard({
+          ...layout.seat, angle: table.userData.bj.seatAngle(seat), feltY: layout.feltY,
+        }, { card });
+        return { seat, card: shoe[i], ...plan };
+      });
     }
     for (const [i, step] of steps.entries()) {
       status.textContent = 'Dealing card ' + (i + 1) + ' of ' + steps.length;
@@ -242,7 +246,7 @@
       status.textContent = 'Player ' + round.playerTotal + ' · Banker ' + round.bankerTotal;
     } else {
       await rig.play(C.app, 'baccaratRest', { ms: 340 });
-      status.textContent = 'European opening · Player 16 · Dealer shows 6';
+      status.textContent = 'Seat 6 · 17    /    Seat 3 · 19    /    Seat 1 · 18    /    Dealer shows 6';
     }
   }
 

@@ -585,7 +585,11 @@
       // elbows inward through the ribcage when the hands reach forward.
       const flare = 0.48 - 0.31 * (ch.twinned || 0);
       const back = ch.rake ? 0.62 : 0.10 + (freeArm ? 0.46 * walkWeight : 0);
-      _v2.set(side === 'L' ? flare : -flare, -1, -back).applyQuaternion(_q1);
+      // Flare the collecting elbow sideways above the shoe and tray.
+      const lift = activePath?.path.sweep || activePath?.path.discard
+        ? Math.min(1, Math.hypot(appliedPathLean.fwd, appliedPathLean.side) / 0.68)
+        : activePath?.stance ? activePath.stance.flare * (activePath.hands[0].side === side ? 1 : 0.65) : 0;
+      _v2.set(side === 'L' ? flare : -flare, -1 + 1.12 * lift, -back).applyQuaternion(_q1);
       const r = C.ik.solveTwoBone({
         shoulder: s, target: [targetW.x, targetW.y, targetW.z],
         upperLen: ch.upperLen, foreLen: ch.foreLen, pole: [_v2.x, _v2.y, _v2.z],
@@ -878,6 +882,7 @@
         const entry = {
           token, gen, path, hands, on, dur, onProgress, holdAtEnd, t0: performance.now(),
           pitchVelocity: callRefs.pitchVelocity,
+          stance: path.wager && C.rig.wagerStance(group, refs.shoe, hands[0].side, bones),
           leanKeys: makeLeanKeys(hands, path),
           freeArm: hands.length === 1 && idleAction ? {
             side: hands[0].side === 'L' ? 'R' : 'L',
@@ -891,6 +896,7 @@
             resolve();
           },
           finish() {
+            if (entry.stance) entry.stance.reset();
             entry.resolveOnce();
             if (activePath === entry) activePath = null;
             if (!entry.released) { entry.released = true; release(); }
@@ -916,6 +922,10 @@
       }
       const times = [...new Set(hands.flatMap(h => h.wps.map(w => w.at)))].sort((a, b) => a - b);
       for (const at of times) {
+        // The opening grip of a linked sweep inherits the last pose.
+        // Re-aiming the torso at that instant would snap it to the
+        // midpoint of the two hands as the receiving arm joins in.
+        if (path.sweep && at <= 0.01) continue;
         if (at === 1 && hands.every(h => h.wps[h.wps.length - 1].rest)) {
           keys.push({ at, yaw: 0, fwd: 0, side: 0 });
           break;
@@ -1048,23 +1058,23 @@
         h.pressure = C.ik.gripWeight(h.wps, t, ap.dur, h.grip);
         h.resting = t === 1 && cur.rest && !(h.grip === 'marker' && h.pressure);
       }
-      let freeTarget;
-      if (ap.freeArm) {
-        const { side, from } = ap.freeArm;
-        const neutral = handContactWorld(side);
-        freeTarget = from.clone().lerp(neutral, C.ik.smooth((now - ap.t0) / 310));
-      }
+      const freeTarget = ap.freeArm && handContactWorld(ap.freeArm.side);
       appliedPathLean = leanAt(ap.leanKeys, t);
       applyLean(appliedPathLean);
+      if (ap.stance) ap.stance.step(t);
       if (ap.path.feltLean) {
-        const hand = ap.hands[0];
-        const shoulder = bones['shoulder' + hand.side];
         const reach = Math.hypot(appliedPathLean.fwd, appliedPathLean.side);
         const shift = 0.065 * C.ik.smooth((reach - 0.47) / 0.48);
-        _v1.set(appliedPathLean.side, 0, appliedPathLean.fwd).multiplyScalar(shift)
-          .applyQuaternion(group.getWorldQuaternion(_q1))
-          .applyQuaternion(shoulder.parent.getWorldQuaternion(_q2).invert());
-        shoulder.position.add(_v1);
+        // During a transfer each shoulder follows its own fingers, so
+        // the receiving elbow is already extended when it takes over.
+        for (const hand of ap.hands) {
+          const shoulder = bones['shoulder' + hand.side];
+          _v1.set(appliedPathLean.side, 0, appliedPathLean.fwd).multiplyScalar(shift)
+            .applyQuaternion(group.getWorldQuaternion(_q1))
+            .applyQuaternion(shoulder.parent.getWorldQuaternion(_q2).invert());
+          shoulder.position.addScaledVector(_v1, ap.path.sweep ? hand.pressure : 1);
+          if (!ap.path.sweep) break;
+        }
       }
       if (ap.path.markerReach) {
         // Protract the reaching shoulder for the far row. Keep this
@@ -1074,16 +1084,6 @@
         _v1.set(0, 0, shift).applyQuaternion(group.getWorldQuaternion(_q1))
           .applyQuaternion(shoulder.parent.getWorldQuaternion(_q2).invert());
         shoulder.position.add(_v1);
-      }
-      if (ap.freeArm) {
-        if (ap.path.feltLean) {
-          // Rest the free hand beside the tray as the torso moves over
-          // the felt. A fixed idle wrist would fold under the chest.
-          const brace = C.ik.smooth((appliedPathLean.fwd - 0.46) / 0.38);
-          const across = ap.freeArm.side === 'L' ? 0.36 : -0.36;
-          freeTarget.lerp(group.localToWorld(_v1.set(across, 0.97, 0.46)), brace);
-        }
-        applyPalmIK(ap.freeArm.side, freeTarget, 1);
       }
       // pass 2: IK solve + events against the leaned torso
       const proximity = ap.hands.length === 2 && ap.path.grip === 'card'
@@ -1107,12 +1107,38 @@
           h.chain.deal = pose;
           h.chain.gripOffset.copy(h.chain.pinch.pinch).multiplyScalar(pose.pinch);
         } else if (offset) h.chain.gripOffset.copy(offset).multiplyScalar(h.pressure);
+        if (ap.path.sweep) {
+          // At the outer seats the shoe and discard tray sit between
+          // the elbow and card. Point outwards and flex the wrist down
+          // so only the fingertips descend to the face of the card.
+          const x = group.worldToLocal(h._pathPos.clone()).x;
+          h.chain.deal = {
+            weight: C.ik.smooth((Math.abs(x) - 0.26) / 0.42), pitch: 0.82,
+            yaw: h.side === 'L' ? 1.24 : -1.24, press: h.pressure, pinch: 0, roll: 0,
+          };
+        }
         h.chain.twinned = proximity;
         if (ap.path.anchor === 'palm') applyPalmIK(h.side, h._pathPos, w);
         else {
           applyArmIK(h.side, clampToReach(h.side, h._pathPos.clone()), w);
           applyHandOrient(h.side, w);
         }
+        if (ap.stance && ap.stance.extend(h._pathPos, handContactWorld(h.side))) {
+          h.chain.cuff.position.copy(h.chain.hand.position);
+          applyPalmIK(h.side, h._pathPos, w);
+        }
+      }
+      // Brace after the reaching shoulder and chest settle.
+      if (ap.freeArm) {
+        if (ap.path.feltLean) {
+          const brace = C.ik.smooth((appliedPathLean.fwd - 0.46) / 0.38);
+          const across = ap.freeArm.side === 'L' ? 0.36 : -0.36;
+          freeTarget.lerp(group.localToWorld(_v1.set(across, 0.97, 0.46)), brace);
+        }
+        // Ease out of an actual handoff even when the new target is
+        // the bracing position on the felt.
+        const { side, from } = ap.freeArm;
+        applyPalmIK(side, from.clone().lerp(freeTarget, C.ik.smooth((now - ap.t0) / 310)), 1);
       }
       applyFingerCurl(dt);
       // Solve both hands before notifying listeners. A skipped frame can
@@ -1167,6 +1193,7 @@
       }
       dt = lodAcc;
       lodAcc = 0;
+      if (activePath?.stance) activePath.stance.reset();
       for (const { bone, rotation, position } of layers) {
         bone.quaternion.copy(rotation); bone.position.copy(position);
       }

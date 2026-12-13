@@ -252,6 +252,13 @@ html, body { height: 100%; overflow: hidden; background: #05060a;
 .bj3-blackjack ~ #bjActions .bj3-total small { color: #d5e0d8; }
 .bj3-blackjack ~ #bjActions button { min-width: 90px; min-height: 49px; padding: 0 8px; font-size: 14px; }
 .bj3-blackjack ~ #bjActions button small { font-size: 11px; }
+.bj3-blackjack ~ #bjActions.bj3-offer button {
+  min-width: 126px; min-height: 56px; padding: 6px 14px;
+  border-color: #be9c60; background: #193930; font-size: 15px;
+}
+.bj3-blackjack ~ #bjActions.bj3-offer button:last-child { background: #233349; }
+.bj3-blackjack ~ #bjActions.bj3-offer button small { margin-top: 3px; color: #ffe0a0; font-size: 12px; }
+.bj3-blackjack ~ #bjActions.bj3-offer button:hover { border-color: #ffdb84; filter: brightness(1.16); }
 .bj3-blackjack ~ #bjActions.bj3-scores { flex-wrap: wrap; gap: 6px 16px; font-size: 20px; }
 .bj3-scores span { min-width: 42px; white-space: nowrap; }
 .bj3-scores small { margin-bottom: 2px; color: #d5e0d8; }
@@ -294,6 +301,8 @@ body:has(#bjLive, #rouletteLive) #banner {
   .bj3-blackjack ~ #bjActions .bj3-total { margin: 0; min-width: 110px; }
   .bj3-blackjack ~ #bjActions .bj3-total small { font-size: 11px; }
   .bj3-blackjack ~ #bjActions button { padding: 0 5px; min-width: 65px; }
+  .bj3-blackjack ~ #bjActions.bj3-offer .bj3-total { flex: 1 0 100%; text-align: center; }
+  .bj3-blackjack ~ #bjActions.bj3-offer button { min-width: 0; flex: 1; padding: 6px 8px; }
 }
 #rouletteLive { border-color: #90764f; }
 #rouletteLive:not(.rl-compact) { height: min(505px, calc(100vh - 60px)); }
@@ -8437,18 +8446,209 @@ THREE.SkeletonUtils = { clone };
     C.assets.roundRect(ctx, 15, 15, TW - 30, TH - 30, 18); ctx.stroke();
   }
 
+  // Match the corner and miniature suit marks without relying on the
+  // local font's symbol coverage or the descender of the Q.
+  const COURT_SUITS = [
+    'M0 -50C-12 -30 -45 -13 -45 9C-45 33 -22 41 -5 24Q-6 41 -23 49H23Q6 41 5 24C22 41 45 33 45 9C45 -13 12 -30 0 -50Z',
+    'M0 48C-7 34 -49 3 -49 -20C-49 -52 -14 -56 0 -31C14 -56 49 -52 49 -20C49 3 7 34 0 48Z',
+    'M0 -50L40 0L0 50L-40 0Z',
+    'M-5 24C-26 49 -59 26 -44 1Q-37 -11 -16 -7C-39 -33 -17 -50 0 -50C17 -50 39 -33 16 -7Q37 -11 44 1C59 26 26 49 5 24Q7 42 23 49H-23Q-7 42 -5 24Z',
+  ];
+  function courtSuit(ctx, index, x, y, scale) {
+    ctx.save(); ctx.translate(x, y); ctx.scale(scale, scale);
+    ctx.fill(new Path2D(COURT_SUITS[index]));
+    ctx.restore();
+  }
+
+  // The two ends of each portrait share one 280 × 320 engraving. Keep the
+  // heavy silhouette and areas of flat colour legible even at table scale.
+  function drawCourt(ctx, card, ink) {
+    const jack = card.r === 11, queen = card.r === 12;
+    const black = card.s === 0 || card.s === 3;
+    const navy = '#16192d', blue = '#183e87', red = '#bf1833', gilt = '#f6c441';
+    const paper = '#fff9de', light = '#ffeda0', skin = '#ffe4ba', shade = '#dc9960';
+    const coat = black ? blue : red, trim = black ? red : blue;
+    const paint = (d, fill, stroke = navy, width = 3) => {
+      const path = new Path2D(d);
+      if (fill) { ctx.fillStyle = fill; ctx.fill(path); }
+      if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = width; ctx.stroke(path); }
+    };
+    const line = (d, color = navy, width = 2) => paint(d, null, color, width);
+    const bead = (x, y, r, fill = paper, stroke = navy, width = 2) => {
+      ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI);
+      ctx.fillStyle = fill; ctx.fill();
+      if (stroke) { ctx.lineWidth = width; ctx.strokeStyle = stroke; ctx.stroke(); }
+    };
+
+    function doublet() {
+      paint('M5 321V277 Q18 221 96 194H161 Q248 219 275 282V321', coat);
+      paint('M5 321V272 Q16 240 53 226L150 321', trim);
+      paint('M15 261L44 269L30 284Z M47 287L73 295L59 311Z M9 292L38 301L23 316Z', gilt, navy, 2);
+      paint('M275 321V271L240 241L135 321', trim);
+      paint('M22 239L48 221L180 321H129Z M100 321L218 222L247 242L151 321', gilt);
+      line('M36 231L152 320M126 320L233 232', navy, 10);
+      for (let i = 0; i < 5; i++) {
+        bead(48 + i * 17, 240 + i * 13, 3, paper, null);
+        bead(140 + i * 19, 309 - i * 16, 3, paper, null);
+      }
+    }
+
+    function jackPortrait() {
+      // A profile in a slashed cap, with a long curled plume and pieced ruff.
+      paint('M40 207L103 186L169 194L197 222L152 259L92 247Z', paper);
+      paint('M69 148L102 101L166 149L149 192L164 205L134 232L74 195Z', shade);
+      paint('M67 91L177 77Q192 97 187 119L208 143L188 149L190 160L185 164Q191 180 177 187Q162 192 133 181L112 171L88 164Z', skin);
+      paint('M97 102L180 89L182 104Q144 91 121 127L110 162L94 143Z M187 124L198 141L184 141Z', shade, null);
+      line('M152 111Q168 101 182 110', navy, 5);
+      paint('M147 116Q166 133 181 116Q170 106 155 117Z', paper);
+      bead(172, 117, 5, navy, null);
+      line('M178 128L161 130M177 148L187 148M139 183L121 169');
+      paint('M165 157L190 155L186 164L176 165Z', red, navy, 1.5);
+      paint('M60 90Q27 124 45 148Q18 157 30 185Q7 202 43 221Q37 201 62 210Q104 225 119 177Q95 171 111 145Q131 138 130 90Z', navy);
+      line('M71 106Q46 142 59 161Q38 156 40 184Q41 202 61 198M86 103Q61 138 73 160Q88 190 57 187Q45 180 57 173M64 206Q96 200 86 173M77 204Q101 198 107 181', gilt, 3);
+      paint('M111 135C88 111 78 156 109 160', skin);
+      line('M96 146Q92 130 104 142');
+      bead(105, 163, 7, gilt);
+      paint('M67 211L123 231L155 219L172 195L202 204L193 226L170 252L128 268L73 240Z', paper);
+      line('M80 218L87 242L99 225L109 253L122 233L130 261L141 230L151 252L155 222L175 235L169 210L192 216L182 201', navy, 3);
+      paint('M26 102Q13 65 73 57Q98 8 158 28L202 55Q224 73 191 90L86 119Z', coat);
+      paint('M90 63Q131 18 158 36Q134 41 119 67Z M142 64Q178 33 190 59Q174 51 166 65Z', trim, gilt);
+      paint('M48 97Q100 54 196 71L189 95Q124 87 65 117Z', gilt);
+      line('M61 102Q108 70 185 82', navy, 7);
+      paint('M64 92Q65 66 32 74Q17 47 55 30L47 48Q66 17 112 15L87 32L119 26Q102 58 80 60L95 64Z', paper);
+      line('M68 90Q50 64 94 29', navy, 3);
+      bead(72, 99, 16, gilt); bead(72, 99, 9, red); bead(69, 96, 3, paper, null);
+    }
+
+    function sovereign() {
+      if (queen) {
+        paint('M86 62Q37 65 35 129L11 209L77 244L139 181L210 209Q235 166 182 68Z', trim);
+        line('M63 90Q37 149 28 207L72 233M191 100L209 193', gilt, 5);
+        paint('M91 153L159 154L160 193L187 222L132 269L74 223L96 197Z', skin);
+        paint('M99 167L157 173L156 203L118 222Z', shade, null);
+      } else {
+        paint('M34 204L68 187L177 183L212 214L187 259L136 285L81 257Z', paper);
+        for (let i = 0; i < 4; i++) {
+          const x = 59 + i * 17, y = 216 + i * 13;
+          bead(x, y, 3, navy); line('M' + x + ' ' + y + 'l-5 9l9 -4Z', navy, 3);
+        }
+      }
+      // The far lock frames the face. The near lock is engraved over the ear.
+      const hair = queen ? gilt : navy;
+      paint('M63 76Q31 92 52 150Q27 170 50 197Q87 228 126 196L167 178Q219 204 203 146Q217 97 181 70Z', hair);
+      paint('M84 72L179 73Q200 98 188 147L184 168Q159 210 137 195Q111 182 94 154L80 130Z', skin);
+      paint('M90 79L179 80L188 98Q155 86 127 100L109 128L112 163L136 191L88 156Z', shade, null);
+      line(queen ? 'M114 110Q124 100 143 111M166 109Q176 101 186 109'
+        : 'M111 103L144 111M166 110L185 103', navy, queen ? 3 : 6);
+      paint('M111 114Q127 117 143 120Q126 131 111 114Z M166 119Q175 118 186 113Q180 130 166 119Z', paper, navy, 2);
+      bead(132, 119, 4.7, navy, null); bead(177, 118, 4.2, navy, null);
+      line('M156 111L165 145L151 147L147 144', navy, 3);
+      line('M156 121L153 140L160 140', shade, 3);
+      paint('M134 159L147 155L153 157L161 155L171 159Q153 178 134 159Z', red, null);
+      line('M138 160H168M149 174H159');
+      if (queen) {
+        paint('M64 77Q26 110 61 137Q87 159 55 181Q39 214 76 223Q93 241 110 212Q86 222 97 190Q116 169 98 130L112 80Z', gilt);
+        line('M78 91Q55 103 78 139Q102 172 76 187Q58 205 79 213M93 91Q75 110 89 128M63 155Q86 166 63 184M193 145Q205 171 192 179', navy, 3);
+        line('M64 94Q46 116 77 135M87 215Q78 205 92 186', light, 4);
+        paint('M103 143Q77 173 103 179Q122 175 103 143Z', paper);
+        bead(103, 142, 6, red);
+        line('M110 114L103 111M115 117L109 110M182 115L188 109', navy, 2.5);
+        line('M121 143L127 136M127 144L133 137M177 142L183 136', '#d67851', 3);
+        for (let i = -4; i <= 4; i++) bead(137 + i * 11, 233 - i * i * 1.6, 5.8);
+        paint('M137 239L150 253L137 271L124 253Z', gilt);
+        bead(137, 253, 5, red);
+      } else {
+        line('M114 126L124 131H139M172 130L183 126', shade, 3);
+        paint('M69 78Q35 95 59 142Q17 187 88 212L113 176L101 127L120 81Z', navy);
+        paint('M94 116Q71 109 76 138Q84 158 105 146', skin);
+        line('M85 138Q79 119 95 132', navy, 3);
+        paint('M101 132Q116 161 133 164Q158 182 180 157L191 137Q199 173 190 199Q179 238 140 263Q135 238 108 227Q74 213 87 171Z', navy);
+        paint('M110 156Q128 130 153 153Q171 136 194 156Q173 151 151 160Z', navy);
+        line('M71 95Q55 111 66 143Q29 179 78 197M60 160Q49 174 79 184M95 172Q92 205 133 224L139 241M103 166Q103 194 135 208M117 180L141 196L150 232Q187 205 188 171M139 182L155 202L176 180M158 212L177 193M118 152Q137 142 146 153M160 153Q173 144 184 153', gilt, 2.5);
+      }
+      crown();
+    }
+
+    function crown() {
+      paint(queen
+        ? 'M48 47L84 61L86 34L115 50L135 14L154 50L180 31L179 57L199 44L187 82Q122 69 66 98Z'
+        : 'M53 40L85 55L87 20L114 46L137 13L156 43L182 22L180 53L202 39L188 85Q135 73 69 96Z', gilt);
+      line('M67 72Q138 46 191 63M71 87Q131 65 188 76', navy, 3);
+      line('M81 72Q132 57 185 66', light, 4);
+      for (const [x, y] of [[56, 43], [86, queen ? 34 : 21], [136, 14], [181, queen ? 31 : 22], [200, 42]]) {
+        bead(x, y, 5, queen ? paper : red);
+      }
+      for (const [x, y] of [[83, 76], [105, 71], [164, 68], [181, 69]]) bead(x, y, 5, trim);
+      paint('M136 31L153 57L136 80L118 58Z', navy);
+      paint('M136 39L147 57L136 71L125 57Z', red, light, 2);
+      line('M131 56L136 48', paper, 3);
+    }
+
+    function emblem() {
+      // Each figure holds its own emblem in the same gloved hand.
+      if (jack) {
+        paint('M224 286L222 189L249 131L250 201L237 286Z', gilt);
+        paint('M224 227Q208 208 214 170L228 189Q209 151 234 107L236 132L247 91Q283 146 251 171L258 147Q257 191 239 212Z', paper);
+        line('M247 116L227 229M222 154L232 180L248 160M222 195L231 204', navy, 3);
+      } else if (queen) {
+        line('M238 181L225 283', navy, 8); line('M238 181L225 283', gilt, 3);
+        paint('M231 222Q226 194 203 194Q202 219 231 222Q259 225 262 199Q247 197 231 222Z', blue);
+        line('M212 203L224 215M242 216L254 206', gilt);
+        for (let i = 0; i < 6; i++) {
+          const angle = Math.PI * i / 3;
+          bead(237 + 19 * Math.cos(angle), 159 + 19 * Math.sin(angle), 14, red, navy, 3);
+        }
+        bead(237, 159, 16, gilt); bead(237, 159, 8, paper);
+      } else {
+        paint('M230 159V138H220V127H230V114H241V127H251V138H241V159Z', gilt);
+        bead(235, 192, 37, trim, navy, 4);
+        paint('M229 156H241V180Q258 181 272 188V199Q238 186 198 199V188L229 180Z', gilt);
+        line('M215 208Q233 217 252 207', gilt, 3);
+        bead(235, 186, 9, paper);
+      }
+      paint('M251 273Q259 254 252 237Q248 221 231 229Q221 222 214 230Q207 239 214 256L205 268L236 287Z', skin);
+      line('M224 230Q221 238 238 238M213 240L235 246M213 248L233 255', navy, 2.5);
+      paint('M184 321L203 267L259 287L256 321', coat);
+      paint('M192 278L206 258L265 282L260 303Z', gilt);
+      line('M207 271L253 289', trim, 7);
+      bead(229, 279, 7);
+    }
+
+    ctx.save(); ctx.translate(TW / 2, TH / 2);
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.fillStyle = paper; ctx.fillRect(-140, -320, 280, 640);
+    for (let i = 0; i < 2; i++) {
+      ctx.save(); ctx.translate(-140, -320);
+      if (card.s === 1 || card.s === 3) { ctx.translate(280, 0); ctx.scale(-1, 1); }
+      ctx.fillStyle = ink; courtSuit(ctx, card.s, 240, 51, 0.52);
+      doublet();
+      if (jack) jackPortrait(); else sovereign();
+      emblem();
+      ctx.restore(); ctx.rotate(Math.PI);
+    }
+    paint('M-47 0L0 -36L47 0L0 36Z', gilt);
+    paint('M-30 0L0 -23L30 0L0 23Z', trim);
+    bead(0, 0, 11);
+    ctx.strokeStyle = gilt; ctx.lineWidth = 5; ctx.strokeRect(-140, -320, 280, 640);
+    ctx.strokeStyle = navy; ctx.lineWidth = 3; ctx.strokeRect(-144, -324, 288, 648);
+    ctx.strokeRect(-136, -316, 272, 632);
+    ctx.restore();
+  }
+
   function drawCardFace(ctx, card) {
     ctx.fillStyle = '#fffdf3';
     C.assets.roundRect(ctx, 1, 1, TW - 2, TH - 2, 26); ctx.fill();
     ctx.lineWidth = 5; ctx.strokeStyle = '#c0b6a5'; ctx.stroke();
     const suit = SUIT_CHAR[card.s], rank = RANK_LABEL[card.r];
+    const court = card.r >= 11 && card.r <= 13, indexX = court ? 59 : 81;
     const ink = card.s === 1 || card.s === 2 ? '#b40720' : '#12171e';
     ctx.fillStyle = ink; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     for (let i = 0; i < 2; i++) {
       ctx.save();
       if (i) { ctx.translate(TW, TH); ctx.rotate(Math.PI); }
-      ctx.font = 'bold 164px Georgia, serif'; ctx.fillText(rank, 81, 100, 135);
-      ctx.font = '122px Georgia, serif'; ctx.fillText(suit, 81, 226);
+      ctx.font = 'bold 164px Georgia, serif'; ctx.fillText(rank, indexX, court ? 92 : 100, court ? 86 : 135);
+      if (court) courtSuit(ctx, card.s, indexX, card.r === 12 ? 245 : 218, 0.92);
+      else { ctx.font = '122px Georgia, serif'; ctx.fillText(suit, indexX, 226); }
       ctx.restore();
     }
     const pip = (x, y, size = 100) => {
@@ -8458,18 +8658,7 @@ THREE.SkeletonUtils = { clone };
     };
     const n = card.r;
     if (n === 14) { pip(TW / 2, TH / 2, 284); return; }
-    if (n > 10) {
-      // Reversible court indices around a gilt suit medallion.
-      ctx.save(); ctx.translate(TW / 2, TH / 2);
-      ctx.strokeStyle = '#ae8541'; ctx.lineWidth = 6;
-      for (let i = 0; i < 2; i++) {
-        ctx.rotate(Math.PI); ctx.fillStyle = ink;
-        ctx.fillRect(-101, -242, 202, 217); ctx.strokeRect(-101, -242, 202, 217);
-        ctx.fillStyle = '#fff2c1'; ctx.font = 'bold 153px Georgia, serif'; ctx.fillText(rank, 0, -143);
-      }
-      ctx.fillStyle = '#f7efda'; ctx.beginPath(); ctx.arc(0, 0, 86, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.restore(); pip(TW / 2, TH / 2, 147); return;
-    }
+    if (court) { drawCourt(ctx, card, ink); return; }
     const cx = TW / 2, cy = TH / 2;
     if (n < 4) { pip(cx, 116, 122); pip(cx, TH - 116, 122); }
     else {
@@ -9298,6 +9487,24 @@ THREE.SkeletonUtils = { clone };
     }
   }
 
+  // Match the actual chips, even when their total could be made with a
+  // larger denomination. For 3:2, every pair also earns a third matching
+  // chip. Make change only for the unpaired half-stakes.
+  function matchingPay(values, profit) {
+    const stake = values.reduce((sum, value) => sum + value, 0);
+    if (!stake || (profit !== stake && profit !== Math.floor(1.5 * stake))) {
+      return C.layouts.chipBreakdown(profit);
+    }
+    if (profit === stake) return values;
+    const unpaired = new Set(), extra = [];
+    for (const value of values) {
+      if (unpaired.delete(value)) extra.push(value);
+      else unpaired.add(value);
+    }
+    const change = profit - stake - extra.reduce((sum, value) => sum + value, 0);
+    return [...values, ...extra, ...C.layouts.chipBreakdown(change)];
+  }
+
   // Live 3D wager stacks for one room. Every animation carries the roomGen
   // guard + hook.cancel, mirroring dealCardTo.
   function createBetStacks(app, { getSpotPos, source, dealerPos, table, layout, durationScale = 1 }) {
@@ -9397,7 +9604,10 @@ THREE.SkeletonUtils = { clone };
           else await sweep(chips, dealerPos, 560);
         } else if (outcome === 'push') await sweep(chips, source, 500);
         else {
-          await pay(spotId, payoutExtra, payChips);
+          const amounts = table?.userData.chipRack
+            ? matchingPay(chips.map(chip => chip.userData.value), payoutExtra)
+            : C.layouts.chipBreakdown(payoutExtra);
+          await pay(spotId, amounts, payChips);
           if (alive()) await sweep([...chips, ...payChips], source, 560);
         }
       } finally {
@@ -9406,7 +9616,7 @@ THREE.SkeletonUtils = { clone };
       }
     }
 
-    async function pay(spotId, payoutExtra, payChips) {
+    async function pay(spotId, amounts, payChips) {
       const spot = new THREE.Vector3(...getSpotPos(spotId));
       if (table) table.worldToLocal(spot);
       // Pay alongside this wager in the table's frame. Outer seats face
@@ -9416,12 +9626,23 @@ THREE.SkeletonUtils = { clone };
       spot.z -= Math.sin(angle) * CHIP_RADIUS * 2.5;
       spot.y += CHIP_H / 2;
       if (table) table.localToWorld(spot);
-      for (const value of C.layouts.chipBreakdown(payoutExtra)) {
+      if (table) {
+        // Pay tall wagers in manageable cuts. The player takes each
+        // completed cut before the dealer sends the next one.
+        for (let i = 0; alive() && i < amounts.length; i += 20) {
+          for (const value of amounts.slice(i, i + 20)) payChips.push(create(value, dealerPos));
+          await handle(payChips, spot.toArray(), true);
+          if (alive() && i + 20 < amounts.length) {
+            await sweep(payChips, source, 360);
+            payChips.splice(0).forEach(discard);
+          }
+        }
+        return;
+      }
+      for (const value of amounts) {
         payChips.push(create(value, [dealerPos[0], dealerPos[1] + CHIP_H / 2 + payChips.length * CHIP_H, dealerPos[2]]));
       }
-      if (table && payChips.length) {
-        await handle(payChips, spot.toArray(), true);
-      } else await Promise.all(payChips.map((chip, i) =>
+      await Promise.all(payChips.map((chip, i) =>
         slide(chip, [spot.x, spot.y + i * CHIP_H, spot.z], 540)));
     }
 
@@ -9887,9 +10108,7 @@ THREE.SkeletonUtils = { clone };
     } finally { rake?.dispose(); }
   }
 
-  // The outer betting arc is beyond a standing dealer's reach. A short
-  // fingertip push from the player's side sets the stack sliding into
-  // the receiving hand. Both hands and the chips share the same clock.
+  // The baccarat player pushes distant bets across the felt.
   function offerStack(table, from, to, grip, at) {
     const dx = to[0] - from[0], dz = to[2] - from[2], distance = Math.hypot(dx, dz);
     const hand = C.rig?.makePlayerHand?.();
@@ -9921,6 +10140,28 @@ THREE.SkeletonUtils = { clone };
       },
       dispose() { if (hand) C.cards.disposeProp(hand); },
     };
+  }
+
+  // Keep the wager on its spot until the dealer closes the fingers on
+  // it, then follow that very hand back to the counting area.
+  async function collectWager(app, table, from, station, grip, at, current, scale) {
+    const rig = table.userData.dealerRig;
+    const hold = p => world(table, [p[0], p[1] + grip, p[2]]);
+    let hand;
+    await rig.play(app, 'collectWager', {
+      ms: C.handPaths.PATHS.collectWager.dur * scale,
+      refs: { shoe: hold(from), target: hold(station) },
+      on: {
+        grab(_, meta) { hand = meta.side; },
+        release() { hand = null; if (current()) at(station); },
+      },
+      onProgress() {
+        if (!hand || !current()) return;
+        const palm = table.worldToLocal(rig.handContactWorld(hand).clone());
+        at([palm.x, Math.max(from[1], palm.y - grip), palm.z]);
+      },
+    });
+    if (current()) at(station);
   }
 
   // The rack is a working supply. Only withdraw or replace its printed
@@ -9959,93 +10200,92 @@ THREE.SkeletonUtils = { clone };
     const play = (action, opts, speed = 1) => rig.play(app, action, {
       ...opts, ms: C.handPaths.PATHS[action].dur * scale * speed,
     });
-    const receive = animate && !paying && offerStack(table, to, station, pinch(chips.length), flat);
+    if (animate && !paying) {
+      await collectWager(app, table, to, station, pinch(chips.length), flat, current, scale);
+      if (!current()) return;
+    }
     const sorting = !paying && batches.length > 1;
-    try {
-      if (sorting && animate) {
-        // As the hand draws across the felt, leave one colour at a time.
-        // Each remaining chip drops onto the stack below it, preserving
-        // the original order until the palm has reached the next pile.
-        const spacing = Math.min(0.077, 0.45 / (batches.length - 1));
-        const end = station[0] - side * spacing * (batches.length - 1);
-        const last = [end, y, station[2]];
-        batches.forEach((batch, i) => { batch.x = station[0] - side * i * spacing; });
-        const spread = u => {
-          let level = 0;
-          const cursor = mix(station[0], end, u);
-          for (const batch of batches) {
-            const ahead = (batch.x - cursor) * side;
-            const drop = smooth(clamp(ahead / spacing));
-            flat([ahead > 0 ? batch.x : cursor, y + h * level, station[2]], batch.chips);
-            level += (1 - drop) * batch.chips.length;
-          }
-        };
-        await play('sortStack', {
-          refs: { shoe: touch(station, chips.length), target: touch(last, batches.at(-1).chips.length) },
-          onProgress(t) {
-            if (!current()) return;
-            receive.move(t);
-            if (t > 0.46) spread(phase(t, 0.46, 0.83));
-          },
-        });
-        if (!current()) return;
-        spread(1);
-      }
+    if (sorting && animate) {
+      // As the hand draws across the felt, leave one colour at a time.
+      // Each remaining chip drops onto the stack below it, preserving
+      // the original order until the palm has reached the next pile.
+      const spacing = Math.min(0.077, 0.45 / (batches.length - 1));
+      const end = station[0] - side * spacing * (batches.length - 1);
+      const last = [end, y, station[2]];
+      batches.forEach((batch, i) => { batch.x = station[0] - side * i * spacing; });
+      const spread = u => {
+        let level = 0;
+        const cursor = mix(station[0], end, u);
+        for (const batch of batches) {
+          const ahead = (batch.x - cursor) * side;
+          const drop = smooth(clamp(ahead / spacing));
+          flat([ahead > 0 ? batch.x : cursor, y + h * level, station[2]], batch.chips);
+          level += (1 - drop) * batch.chips.length;
+        }
+      };
+      await play('sortStack', {
+        refs: { shoe: touch(station, chips.length), target: touch(last, batches.at(-1).chips.length) },
+        onProgress(t) {
+          if (!current()) return;
+          if (t > 0.46) spread(phase(t, 0.46, 0.83));
+        },
+      });
+      if (!current()) return;
+      spread(1);
+    }
 
-      let paid = 0;
-      for (const { value, chips: pile, x } of batches) {
-        if (!current()) return;
-        const n = pile.length;
-        if (!animate) { bank.move(value, n, paying); continue; }
-        const { point } = bank.locate(value, n, paying);
-        const felt = [x ?? station[0], y + paid * h, station[2]];
-        const bankGrip = [point[0], point[1] + 0.014, point[2] + (n - 1) * h / 2];
-        const rack = world(table, bankGrip), target = touch(felt, n);
-        const refs = paying ? { shoe: rack, target } : { shoe: target, target: rack };
-        let hand, released = false;
-        const grab = (_, meta) => {
-          if (!current() || hand) return;
-          hand = meta.side;
-          if (paying) {
-            bank.move(value, n, true);
-            pile.forEach(chip => { chip.visible = true; });
-          }
-          C.sound?.play('chip');
-        };
-        const release = () => {
+    let paid = 0;
+    for (const { value, chips: pile, x } of batches) {
+      if (!current()) return;
+      const n = pile.length;
+      if (!animate) { bank.move(value, n, paying); continue; }
+      const { point } = bank.locate(value, n, paying);
+      const felt = [x ?? station[0], y + paid * h, station[2]];
+      const bankGrip = [point[0], point[1] + 0.014, point[2] + (n - 1) * h / 2];
+      const rack = world(table, bankGrip), target = touch(felt, n);
+      const refs = paying ? { shoe: rack, target } : { shoe: target, target: rack };
+      let hand, released = false;
+      const grab = (_, meta) => {
+        if (!current() || hand) return;
+        hand = meta.side;
+        if (paying) {
+          bank.move(value, n, true);
+          pile.forEach(chip => { chip.visible = true; });
+        }
+        C.sound?.play('chip');
+      };
+      const release = () => {
+        if (!current() || released) return;
+        released = true;
+        if (paying) flat(felt, pile);
+        else {
+          bank.move(value, n, false);
+          pile.forEach(chip => { chip.visible = false; });
+        }
+      };
+      await play(paying ? 'takeFromRack' : 'returnToRack', {
+        refs, on: { grab, release },
+        onProgress(t) {
           if (!current() || released) return;
-          released = true;
-          if (paying) flat(felt, pile);
-          else {
-            bank.move(value, n, false);
-            pile.forEach(chip => { chip.visible = false; });
-          }
-        };
-        await play(paying ? 'takeFromRack' : 'returnToRack', {
-          refs, on: { grab, release },
-          onProgress(t) {
-            if (!current() || released) return;
-            if (receive && !sorting) receive.move(t);
-            if (!hand) return;
-            const palm = table.worldToLocal(rig.handContactWorld(hand).clone());
-            const upright = paying ? 1 - phase(t, 0.44, 0.71) : phase(t, 0.55, 0.74);
-            const angle = upright * Math.PI / 2;
-            // Pivot around the middle chip, not the bottom of the pile.
-            // The fingers stay on the same part of the stack as it turns.
-            const lift = mix(pinch(n) - (n - 1) * h / 2, 0.014, upright);
-            pile.forEach((chip, i) => {
-              const d = (i - (n - 1) / 2) * h;
-              chip.position.set(palm.x, palm.y - lift + d * Math.cos(angle), palm.z + d * Math.sin(angle));
-              chip.rotation.x = angle;
-              if (upright) chip.rotation.y = 0;
-            });
-          },
-        }, sorting ? 0.74 : 1);
-        if (!current()) return;
-        release();
-        if (paying) paid += n;
-      }
-    } finally { if (receive) receive.dispose(); }
+          if (!hand) return;
+          const palm = table.worldToLocal(rig.handContactWorld(hand).clone());
+          const upright = paying ? 1 - phase(t, 0.44, 0.71) : phase(t, 0.55, 0.74);
+          const angle = upright * Math.PI / 2;
+          // Pivot around the middle chip, not the bottom of the pile.
+          // The fingers stay on the same part of the stack as it turns.
+          const lift = mix(pinch(n) - (n - 1) * h / 2, 0.014, upright);
+          pile.forEach((chip, i) => {
+            const d = (i - (n - 1) / 2) * h;
+            chip.position.set(palm.x, palm.y - lift + d * Math.cos(angle), palm.z + d * Math.sin(angle));
+            chip.rotation.x = angle;
+            if (upright) chip.rotation.y = 0;
+          });
+        },
+      }, paying ? 1 : 0.74);
+      if (!current()) return;
+      release();
+      if (paying) paid += n;
+    }
 
     if (!paying || !current()) return;
     flat([0, 0, 0]);
@@ -10116,7 +10356,11 @@ THREE.SkeletonUtils = { clone };
     if (rig && !app.REDUCED) {
       const action = handOnly ? (paying ? 'payStack' : 'receiveStack') : 'stackTransfer';
       const distance = Math.hypot(to[0] - service[0], to[2] - service[2]);
-      const offer = handOnly && !paying && distance > 0.018 && offerStack(table, to, service, grip, at);
+      if (layout === C.layouts.blackjack && !paying) {
+        await collectWager(app, table, to, service, grip, at, current, scale);
+        if (!current()) return;
+      }
+      const offer = layout === C.layouts.baccarat && !paying && distance > 0.018 && offerStack(table, to, service, grip, at);
       const refs = { shoe: hold(start), target: hold(target) };
       if (handOnly && paying) {
         const lead = Math.min(0.136, distance) / Math.max(0.001, distance);
@@ -10166,7 +10410,7 @@ THREE.SkeletonUtils = { clone };
       action: 'blackjackDeal', refs: { rack: world(table, [0, L.feltY + 0.157, 0.296]) },
       deal: { table, layout: L }, onGrab: () => cutCard ? shoe?.setCutRemaining(null) : shoe?.takeCard?.(),
       rigTarget: world(table, target), gestureMs: C.handPaths.PATHS.blackjackDeal.dur * durationScale, sound: true,
-      rotationZ: spin, fromRotationZ: 0, ms: (180 + 255 * Math.sqrt(distance)) * durationScale,
+      rotationZ: spin, fromRotationZ: 0, ms: (108 + 153 * Math.sqrt(distance)) * durationScale,
     });
   }
 
@@ -10198,26 +10442,111 @@ THREE.SkeletonUtils = { clone };
   // Keep separate hands still until the dealer reaches that particular
   // fan. Split cards share a seat, but sit on opposite sides of its axis.
   function cardFans(poses, layout) {
-    if (layout !== C.layouts.blackjack) return [poses];
+    if (layout !== C.layouts.blackjack) return [{ cards: poses }];
     const { angleStart, angleStep, splitDx } = layout.seat;
     const fans = new Map(), dealer = [];
     for (const pose of poses) {
       const { mesh, p: [x, , z] } = pose;
-      // The stand-alone review scene has no live seat metadata.
+      // Loose cards from the shoe have no live seat metadata.
       const seat = mesh.userData.seat === undefined
         ? Math.hypot(x, z) < 0.6 ? null : Math.round((angleStart - Math.atan2(z, x) * 180 / Math.PI) / angleStep)
         : mesh.userData.seat;
       if (seat === null) { dealer.push(pose); continue; }
       const angle = (angleStart - seat * angleStep) * Math.PI / 180;
       const tangent = z * Math.cos(angle) - x * Math.sin(angle);
-      const key = seat * 3 + Math.round(tangent / splitDx);
+      // Seat six is at the player's right. Within a split, the
+      // negative tangent is the rightmost half of that seat.
+      const key = seat * 3 - Math.round(tangent / splitDx);
       if (!fans.has(key)) fans.set(key, []);
       fans.get(key).push(pose);
     }
-    return [...fans.values(), dealer].filter(fan => fan.length);
+    const ordered = [...fans.keys()].sort((a, b) => b - a).map(key => ({ cards: fans.get(key) }));
+    if (dealer.length) ordered.push({ cards: dealer, dealer: true });
+    return ordered;
   }
 
   const CARD_GAP = 0.00155;
+  // A single packet slides from seat six towards seat one. Every fan
+  // joins underneath it, so the pressing fingers never lose their card.
+  async function sweepFans(app, table, fans, center, yaw, current, durationScale) {
+    const packet = [], rig = table.userData.dealerRig;
+    let top, press;
+    const between = (a, b, t) => a.map((v, i) => mix(v, b[i], t));
+    const slide = point => {
+      packet.forEach(({ mesh }, i) => {
+        const y = point[1] - (packet.length - 1 - i) * CARD_GAP;
+        mesh.position.set(...world(table, [point[0], y, point[2]]));
+      });
+    };
+    async function play(action, points, move) {
+      const refs = {};
+      for (const [name, point] of Object.entries(points)) refs[name] = world(table, point);
+      await rig.play(app, action, {
+        ms: C.handPaths.PATHS[action].dur * durationScale, refs,
+        onProgress(t) { if (current()) move(t); },
+      });
+      if (current()) move(1);
+    }
+    for (const [index, { cards, dealer }] of fans.entries()) {
+      if (!current()) return;
+      cards.sort((a, b) => dealer ? a.p[0] - b.p[0] : a.p[1] - b.p[1]);
+      const [x, , z] = cards[0].p;
+      const radius = Math.hypot(x, z), exposed = cards.at(-1).p;
+      const level = center[1] + (packet.length + cards.length - 1) * CARD_GAP;
+      // Long fans compress toward the dealer. Stay on the exposed
+      // card even if it is sideways or the sixth card in the hand.
+      const edge = dealer ? 1 : Math.min(1, 0.94 / radius, (Math.hypot(exposed[0], exposed[2]) + 0.052) / radius);
+      const target = [x * edge, level, z * edge];
+      const rack = [center[0], level, center[2]];
+      const last = index === fans.length - 1;
+      if (!last) {
+        // Pull the fan in along its radius, clear of the chips and shoe.
+        rack[0] = x * 0.84 / radius;
+        rack[2] = Math.max(0.49, z * 0.84 / radius);
+      }
+      if (press?.[0] > 0.05 && target[0] <= 0.05) {
+        // Keep the packet inside the deepest split fan at the two
+        // middle seats until the receiving hand has it under control.
+        const meet = [0, top[1], 0.674];
+        const left = [0.047, top[1], meet[2]], right = [-0.047, top[1], meet[2]];
+        const [start, handoff] = C.handPaths.PATHS.sweepPass.hands.L;
+        await play('sweepPass', { shoe: press, target: left, rack: right },
+          t => slide(between(top, meet, phase(t, start.at, handoff.at))));
+        if (!current()) return;
+        top = meet;
+        press = right;
+      }
+      const row = dealer && cards.length > 1;
+      let action = packet.length ? 'sweepNext' : 'sweepStart';
+      if (last) action = row ? 'sweepDealer' : 'sweepFinish';
+      const refs = { target, rack };
+      if (press) refs.shoe = press;
+      if (row) refs.rim = exposed;
+      if (!packet.length) target[1] = exposed[1];
+      const track = C.handPaths.PATHS[action].hands.R;
+      const touch = track.find(w => w.event === 'contact').at;
+      const release = track.find(w => w.event === 'release')?.at ?? 1;
+      await play(action, refs, t => {
+        const pull = phase(t, touch, release);
+        if (packet.length) {
+          slide(t < touch ? between(top, target, phase(t, track[0].at, touch)) : between(target, rack, pull));
+        }
+        if (t < touch) return;
+        cards.forEach(({ mesh, p, spin }, i) => {
+          // The inside dealer cards only move as the two ends close in.
+          const delay = row ? Math.min(p[0] - x, exposed[0] - p[0]) / Math.max(0.001, exposed[0] - x) : 0;
+          const u = clamp((pull - delay) / (1 - delay));
+          const end = [rack[0], center[1] + i * CARD_GAP, rack[2]];
+          mesh.position.set(...world(table, between(p, end, u)));
+          mesh.rotation.z = yaw + spin * (1 - u);
+        });
+      });
+      if (!current()) return;
+      packet.unshift(...cards);
+      top = press = rack;
+    }
+  }
+
   // Rotate the packet about the actual pinch, keeping the bottom above
   // the rack and tray lip. Only the short vertical drop is free motion.
   async function discardPacket(app, table, cards, layout, center, current, durationScale) {
@@ -10301,9 +10630,13 @@ THREE.SkeletonUtils = { clone };
     const poses = cards.map(mesh => ({
       p: local(table, mesh.position.toArray()), spin: mesh.rotation.z - yaw, mesh,
     }));
-    let count = 0;
-    for (const fan of cardFans(poses, layout)) {
+    if (!current()) return;
+    const fans = cardFans(poses, layout);
+    if (fans.length > 1 && rig && !app.REDUCED) {
+      await sweepFans(app, table, fans, center, yaw, current, durationScale);
       if (!current()) return;
+    } else {
+      const fan = poses;
       const distance = p => Math.hypot(p[0] - center[0], p[2] - center[2]);
       const left = fan.reduce((a, b) => a.p[0] < b.p[0] ? a : b).p;
       const right = fan.reduce((a, b) => a.p[0] > b.p[0] ? a : b).p;
@@ -10314,7 +10647,7 @@ THREE.SkeletonUtils = { clone };
           const span = distance(both ? (p[0] < 0 ? left : right) : outer);
           const u = clamp(1 - (1 - t) * span / Math.max(0.001, distance(p)));
           mesh.position.set(...world(table, [mix(p[0], center[0], u),
-            mix(p[1], center[1] + (count + i) * CARD_GAP, u), mix(p[2], center[2], u)]));
+            mix(p[1], center[1] + i * CARD_GAP, u), mix(p[2], center[2], u)]));
           mesh.rotation.z = yaw + spin * (1 - u);
         });
       }
@@ -10323,7 +10656,7 @@ THREE.SkeletonUtils = { clone };
           const inset = Math.min(1 / 3, (both ? 0.045 : 0.076) / Math.max(distance(p), 0.001));
           return world(table, [mix(p[0], center[0], inset), p[1], mix(p[2], center[2], inset)]);
         };
-        const rack = [center[0], center[1] + (count + fan.length - 1) * CARD_GAP, center[2]];
+        const rack = [center[0], center[1] + (fan.length - 1) * CARD_GAP, center[2]];
         const action = both ? 'collectRow' : 'collectHand';
         await rig.play(app, action, {
           ms: C.handPaths.PATHS[action].dur * durationScale,
@@ -10333,7 +10666,6 @@ THREE.SkeletonUtils = { clone };
       }
       if (!current()) return;
       square(1);
-      count += fan.length;
     }
     await discardPacket(app, table, cards, layout, center, current, durationScale);
   }
@@ -10395,6 +10727,82 @@ THREE.SkeletonUtils = { clone };
         if (tucked) {
           wrist.applyAxisAngle(new THREE.Vector3(0, 1, 0), -yaw * 0.62 * weight);
         }
+      },
+    };
+  }
+
+  // A blackjack dealer steps along the straight edge and back in the
+  // same stroke as the pickup. The outside foot leads, then the other
+  // follows. Save just these temporary changes over each animation frame.
+  function wagerStance(group, pickup, side, joints) {
+    const skinned = !!joints.hips;
+    const spot = group.worldToLocal(new THREE.Vector3(...pickup)).multiply(group.scale);
+    const dx = Math.sign(spot.x) * Math.max(0, Math.abs(spot.x) - 0.27) * 0.78;
+    const dz = skinned ? 0.155 : 0.095;
+    const legs = ['L', 'R'].map(key => ({
+      leads: key === side,
+      joint: skinned ? group.getObjectByName('thigh_' + key.toLowerCase()) : joints['hip' + key],
+    }));
+    const hand = joints[(skinned ? 'hand' : 'wrist') + side];
+    const shoulder = joints['shoulder' + side];
+    const sleeve = skinned ? [joints['foreArm' + side].position, hand.position] : [shoulder.scale, hand.scale];
+    // The procedural jacket is rigid. Carry the collar and the seam
+    // with the shoulder so the sleeve cannot detach on a long reach.
+    const jacket = skinned ? [] : joints.spine.children.flatMap(child =>
+      child.isMesh ? [child.position, child.scale] : [child.position]);
+    const cuffs = skinned ? [] : [...shoulder.children, ...joints['elbow' + side].children]
+      .filter(child => child.isMesh).map(child => child.scale);
+    const state = [group.position, ...legs.map(leg => leg.joint.quaternion), joints.spine.position, ...sleeve];
+    if (skinned) state.push(joints.chest.position, shoulder.position);
+    else state.push(...jacket, ...cuffs);
+    const rest = state.map(value => value.clone());
+    let moved = false;
+    const q = new THREE.Quaternion(), axis = new THREE.Vector3(-dz, 0, dx).normalize();
+    const range = Math.hypot(dx, dz);
+    const shift = (joint, delta, amount) => {
+      const local = delta.clone().applyQuaternion(joint.parent.getWorldQuaternion(q).invert());
+      joint.position.addScaledVector(local, amount / joint.parent.getWorldScale(new THREE.Vector3()).x);
+    };
+    return {
+      flare: 0,
+      reset() {
+        if (moved) state.forEach((value, i) => value.copy(rest[i]));
+        moved = false;
+      },
+      step(t) {
+        state.forEach((value, i) => rest[i].copy(value));
+        moved = true;
+        const ramp = (a, b) => C.ik.smooth((t - a) / (b - a));
+        this.flare = ramp(0, 0.16) - ramp(0.83, 1);
+        const weight = ramp(0, 0.35) - ramp(0.49, 0.79);
+        group.position.x += dx * weight;
+        group.position.z += dz * weight;
+        for (const { joint, leads } of legs) {
+          const foot = leads ? ramp(0, 0.24) - ramp(0.59, 0.79) : ramp(0.11, 0.35) - ramp(0.49, 0.69);
+          const local = axis.clone().applyQuaternion(group.getWorldQuaternion(q))
+            .applyQuaternion(joint.parent.getWorldQuaternion(q).invert());
+          joint.quaternion.premultiply(q.setFromAxisAngle(local, range * (foot - weight) / 0.85));
+        }
+      },
+      // Measure the residual after the lean and two-bone solve. Share
+      // the last part of the reach over the back, clavicle and sleeve,
+      // keeping the feet behind the rail and the hand its normal size.
+      extend(target, actual) {
+        const delta = target.clone().sub(actual);
+        delta.y = 0;
+        const gap = delta.length();
+        if (gap < 0.002) return false;
+        const distance = Math.min(0.42, gap * 1.06);
+        delta.normalize();
+        shift(joints.spine, delta, distance * (skinned ? 0.14 : 0.18));
+        if (skinned) shift(joints.chest, delta, distance * 0.18);
+        else for (const vector of jacket) vector.y *= 1 + distance * 0.32 / 0.46;
+        shift(shoulder, delta, distance * (skinned ? 0.23 : 0.08));
+        const scale = 1 + distance * 0.45 / 0.56;
+        sleeve[0].multiplyScalar(scale);
+        sleeve[1].multiplyScalar(skinned ? scale : 1 / scale);
+        for (const cuff of cuffs) { cuff.x /= scale; cuff.z /= scale; }
+        return true;
       },
     };
   }
@@ -10763,12 +11171,12 @@ THREE.SkeletonUtils = { clone };
       return handContactWorld(side);
     }
 
-    function poseArm(side, target, palmAnchor, proximity = 0, deal, wheelPitch = 0, rake) {
+    function poseArm(side, target, palmAnchor, proximity = 0, deal, wheelPitch = 0, rake, lift = 0) {
       const shoulder = joints['shoulder' + side], elbow = joints['elbow' + side], wrist = joints['wrist' + side];
       const rootQ = group.getWorldQuaternion(new THREE.Quaternion());
-      const scale = group.getWorldScale(new THREE.Vector3()).x;
+      const scale = shoulder.getWorldScale(new THREE.Vector3()).x;
       const flare = 0.48 - 0.31 * proximity;
-      const pole = new THREE.Vector3(side === 'L' ? flare : -flare, -1, rake ? -0.62 : -0.1);
+      const pole = new THREE.Vector3(side === 'L' ? flare : -flare, -1 + 1.12 * lift, rake ? -0.62 : -0.1);
       pole.applyQuaternion(rake && group.parent ? group.parent.getWorldQuaternion(new THREE.Quaternion()) : rootQ);
       const wristTarget = target.clone();
       const passes = palmAnchor ? (gripOffset[side].lengthSq() ? 5 : 3) : 1;
@@ -10851,6 +11259,7 @@ THREE.SkeletonUtils = { clone };
         }),
       }));
       const free = tracks.length === 1 ? (tracks[0].side === 'R' ? 'L' : 'R') : null;
+      const stance = path.wager && wagerStance(group, refs.shoe, tracks[0].side, joints);
       const freeStart = free && handContactWorld(free);
       const hold = !path.cycle && Object.values(hands).some(wps => !wps[wps.length - 1].rest);
       let ended = false;
@@ -10860,6 +11269,7 @@ THREE.SkeletonUtils = { clone };
           if (tokens.arms !== token || app.roomGen !== gen) { hook.cancel(); return; }
           const t = app.REDUCED ? 1 : Math.min(1, (performance.now() - t0) / duration);
           const wheel = path.wheel && C.handPaths.wheelPose(t);
+          if (stance) { stance.reset(); stance.step(t); }
           gaze.set(0, 0, 0);
           for (const track of tracks) {
             let previousAt = 0, previous = track.start;
@@ -10908,16 +11318,6 @@ THREE.SkeletonUtils = { clone };
           }
           const proximity = tracks.length === 2 && path.grip === 'card'
             ? C.ik.smooth((0.29 - tracks[0].position.distanceTo(tracks[1].position)) / 0.15) : 0;
-          if (free) {
-            gripOffset[free].set(0, 0, 0);
-            poseDigits(free, 'relaxed', 1, 1 - Math.exp(-32 * dt));
-            const rest = group.localToWorld(joints['wrist' + free].userData.basePalmPos.clone());
-            if (felt) {
-              const brace = C.ik.smooth((lean - 0.53) / 0.44);
-              rest.lerp(group.localToWorld(new THREE.Vector3(free === 'L' ? 0.36 : -0.36, 0.97, 0.46)), brace);
-            }
-            poseArm(free, freeStart.clone().lerp(rest, C.ik.smooth(t * duration / 310)), true);
-          }
           for (const track of tracks) {
             const pressure = C.ik.gripWeight(track.waypoints, t, duration, track.grip);
             const offset = gripOffset[track.side].set(0, 0, 0);
@@ -10936,8 +11336,22 @@ THREE.SkeletonUtils = { clone };
             if (driving) offset.copy(pressOffset).multiplyScalar(wheel.drive);
             const snap = wheel && track.side === 'R' ? wheel.snap : 0;
             const edge = path.rackPose?.(track.side, t);
-            poseArm(track.side, track.position, path.anchor === 'palm', proximity, deal || edge, driving ? 0.47 * wheel.drive : 0);
+            poseArm(track.side, track.position, path.anchor === 'palm', proximity, deal || edge,
+              driving ? 0.47 * wheel.drive : 0, null, stance?.flare);
+            if (stance && stance.extend(track.position, handContactWorld(track.side))) {
+              poseArm(track.side, track.position, true, 0, null, 0, null, stance.flare);
+            }
             poseDigits(track.side, track.grip, pressure, deal || snap || pressure === 1 ? 1 : 1 - Math.exp(-32 * dt), deal, snap, edge?.weight);
+          }
+          if (free) {
+            gripOffset[free].set(0, 0, 0);
+            poseDigits(free, 'relaxed', 1, 1 - Math.exp(-32 * dt));
+            const rest = group.localToWorld(joints['wrist' + free].userData.basePalmPos.clone());
+            if (felt) {
+              const brace = C.ik.smooth((lean - 0.53) / 0.44);
+              rest.lerp(group.localToWorld(new THREE.Vector3(free === 'L' ? 0.36 : -0.36, 0.97, 0.46)), brace);
+            }
+            poseArm(free, freeStart.clone().lerp(rest, C.ik.smooth(t * duration / 310)), true);
           }
           for (const track of tracks) {
             for (const wp of track.waypoints) {
@@ -10959,6 +11373,7 @@ THREE.SkeletonUtils = { clone };
           }
         };
         hook.cancel = (preserveLean = false) => {
+          if (stance) stance.reset();
           app.offFrame(hook);
           if (activePathHook === hook) {
             if (!preserveLean) {
@@ -11202,7 +11617,7 @@ THREE.SkeletonUtils = { clone };
     return { group, joints, play, stop, say, lookAt, setIdle, walkTo, handContactWorld, gripRake, dispose };
   }
 
-  C.rig = { makeHumanRig, makePlayerHand, isVisible, railStride, rakeFrame };
+  C.rig = { makeHumanRig, makePlayerHand, isVisible, railStride, rakeFrame, wagerStance };
   C.rigPalettes = { SKINS, HAIRS, VESTS };
 })();
 
@@ -11795,7 +12210,11 @@ THREE.SkeletonUtils = { clone };
       // elbows inward through the ribcage when the hands reach forward.
       const flare = 0.48 - 0.31 * (ch.twinned || 0);
       const back = ch.rake ? 0.62 : 0.10 + (freeArm ? 0.46 * walkWeight : 0);
-      _v2.set(side === 'L' ? flare : -flare, -1, -back).applyQuaternion(_q1);
+      // Flare the collecting elbow sideways above the shoe and tray.
+      const lift = activePath?.path.sweep || activePath?.path.discard
+        ? Math.min(1, Math.hypot(appliedPathLean.fwd, appliedPathLean.side) / 0.68)
+        : activePath?.stance ? activePath.stance.flare * (activePath.hands[0].side === side ? 1 : 0.65) : 0;
+      _v2.set(side === 'L' ? flare : -flare, -1 + 1.12 * lift, -back).applyQuaternion(_q1);
       const r = C.ik.solveTwoBone({
         shoulder: s, target: [targetW.x, targetW.y, targetW.z],
         upperLen: ch.upperLen, foreLen: ch.foreLen, pole: [_v2.x, _v2.y, _v2.z],
@@ -12088,6 +12507,7 @@ THREE.SkeletonUtils = { clone };
         const entry = {
           token, gen, path, hands, on, dur, onProgress, holdAtEnd, t0: performance.now(),
           pitchVelocity: callRefs.pitchVelocity,
+          stance: path.wager && C.rig.wagerStance(group, refs.shoe, hands[0].side, bones),
           leanKeys: makeLeanKeys(hands, path),
           freeArm: hands.length === 1 && idleAction ? {
             side: hands[0].side === 'L' ? 'R' : 'L',
@@ -12101,6 +12521,7 @@ THREE.SkeletonUtils = { clone };
             resolve();
           },
           finish() {
+            if (entry.stance) entry.stance.reset();
             entry.resolveOnce();
             if (activePath === entry) activePath = null;
             if (!entry.released) { entry.released = true; release(); }
@@ -12126,6 +12547,10 @@ THREE.SkeletonUtils = { clone };
       }
       const times = [...new Set(hands.flatMap(h => h.wps.map(w => w.at)))].sort((a, b) => a - b);
       for (const at of times) {
+        // The opening grip of a linked sweep inherits the last pose.
+        // Re-aiming the torso at that instant would snap it to the
+        // midpoint of the two hands as the receiving arm joins in.
+        if (path.sweep && at <= 0.01) continue;
         if (at === 1 && hands.every(h => h.wps[h.wps.length - 1].rest)) {
           keys.push({ at, yaw: 0, fwd: 0, side: 0 });
           break;
@@ -12258,23 +12683,23 @@ THREE.SkeletonUtils = { clone };
         h.pressure = C.ik.gripWeight(h.wps, t, ap.dur, h.grip);
         h.resting = t === 1 && cur.rest && !(h.grip === 'marker' && h.pressure);
       }
-      let freeTarget;
-      if (ap.freeArm) {
-        const { side, from } = ap.freeArm;
-        const neutral = handContactWorld(side);
-        freeTarget = from.clone().lerp(neutral, C.ik.smooth((now - ap.t0) / 310));
-      }
+      const freeTarget = ap.freeArm && handContactWorld(ap.freeArm.side);
       appliedPathLean = leanAt(ap.leanKeys, t);
       applyLean(appliedPathLean);
+      if (ap.stance) ap.stance.step(t);
       if (ap.path.feltLean) {
-        const hand = ap.hands[0];
-        const shoulder = bones['shoulder' + hand.side];
         const reach = Math.hypot(appliedPathLean.fwd, appliedPathLean.side);
         const shift = 0.065 * C.ik.smooth((reach - 0.47) / 0.48);
-        _v1.set(appliedPathLean.side, 0, appliedPathLean.fwd).multiplyScalar(shift)
-          .applyQuaternion(group.getWorldQuaternion(_q1))
-          .applyQuaternion(shoulder.parent.getWorldQuaternion(_q2).invert());
-        shoulder.position.add(_v1);
+        // During a transfer each shoulder follows its own fingers, so
+        // the receiving elbow is already extended when it takes over.
+        for (const hand of ap.hands) {
+          const shoulder = bones['shoulder' + hand.side];
+          _v1.set(appliedPathLean.side, 0, appliedPathLean.fwd).multiplyScalar(shift)
+            .applyQuaternion(group.getWorldQuaternion(_q1))
+            .applyQuaternion(shoulder.parent.getWorldQuaternion(_q2).invert());
+          shoulder.position.addScaledVector(_v1, ap.path.sweep ? hand.pressure : 1);
+          if (!ap.path.sweep) break;
+        }
       }
       if (ap.path.markerReach) {
         // Protract the reaching shoulder for the far row. Keep this
@@ -12284,16 +12709,6 @@ THREE.SkeletonUtils = { clone };
         _v1.set(0, 0, shift).applyQuaternion(group.getWorldQuaternion(_q1))
           .applyQuaternion(shoulder.parent.getWorldQuaternion(_q2).invert());
         shoulder.position.add(_v1);
-      }
-      if (ap.freeArm) {
-        if (ap.path.feltLean) {
-          // Rest the free hand beside the tray as the torso moves over
-          // the felt. A fixed idle wrist would fold under the chest.
-          const brace = C.ik.smooth((appliedPathLean.fwd - 0.46) / 0.38);
-          const across = ap.freeArm.side === 'L' ? 0.36 : -0.36;
-          freeTarget.lerp(group.localToWorld(_v1.set(across, 0.97, 0.46)), brace);
-        }
-        applyPalmIK(ap.freeArm.side, freeTarget, 1);
       }
       // pass 2: IK solve + events against the leaned torso
       const proximity = ap.hands.length === 2 && ap.path.grip === 'card'
@@ -12317,12 +12732,38 @@ THREE.SkeletonUtils = { clone };
           h.chain.deal = pose;
           h.chain.gripOffset.copy(h.chain.pinch.pinch).multiplyScalar(pose.pinch);
         } else if (offset) h.chain.gripOffset.copy(offset).multiplyScalar(h.pressure);
+        if (ap.path.sweep) {
+          // At the outer seats the shoe and discard tray sit between
+          // the elbow and card. Point outwards and flex the wrist down
+          // so only the fingertips descend to the face of the card.
+          const x = group.worldToLocal(h._pathPos.clone()).x;
+          h.chain.deal = {
+            weight: C.ik.smooth((Math.abs(x) - 0.26) / 0.42), pitch: 0.82,
+            yaw: h.side === 'L' ? 1.24 : -1.24, press: h.pressure, pinch: 0, roll: 0,
+          };
+        }
         h.chain.twinned = proximity;
         if (ap.path.anchor === 'palm') applyPalmIK(h.side, h._pathPos, w);
         else {
           applyArmIK(h.side, clampToReach(h.side, h._pathPos.clone()), w);
           applyHandOrient(h.side, w);
         }
+        if (ap.stance && ap.stance.extend(h._pathPos, handContactWorld(h.side))) {
+          h.chain.cuff.position.copy(h.chain.hand.position);
+          applyPalmIK(h.side, h._pathPos, w);
+        }
+      }
+      // Brace after the reaching shoulder and chest settle.
+      if (ap.freeArm) {
+        if (ap.path.feltLean) {
+          const brace = C.ik.smooth((appliedPathLean.fwd - 0.46) / 0.38);
+          const across = ap.freeArm.side === 'L' ? 0.36 : -0.36;
+          freeTarget.lerp(group.localToWorld(_v1.set(across, 0.97, 0.46)), brace);
+        }
+        // Ease out of an actual handoff even when the new target is
+        // the bracing position on the felt.
+        const { side, from } = ap.freeArm;
+        applyPalmIK(side, from.clone().lerp(freeTarget, C.ik.smooth((now - ap.t0) / 310)), 1);
       }
       applyFingerCurl(dt);
       // Solve both hands before notifying listeners. A skipped frame can
@@ -12377,6 +12818,7 @@ THREE.SkeletonUtils = { clone };
       }
       dt = lodAcc;
       lodAcc = 0;
+      if (activePath?.stance) activePath.stance.reset();
       for (const { bone, rotation, position } of layers) {
         bone.quaternion.copy(rotation); bone.position.copy(position);
       }
@@ -13283,17 +13725,25 @@ THREE.SkeletonUtils = { clone };
     const ready = ramp(0, 0.18);
     return {
       press: 0, pinch: ramp(0.111, discard.grab) * (1 - ramp(discard.release, 0.838)),
-      weight: ready * (1 - ramp(0.82, 1)), pitch: 0,
+      // Reach down to the packet with the fingers. The wrist stays
+      // above the felt as the index slides underneath the lifted edge.
+      weight: ready * (1 - ramp(0.82, 1)), pitch: 0.61 * ready * (1 - ramp(0.28, 0.43)),
       roll: Math.PI * ready * (1 - ramp(0.395, 0.641)),
     };
   }
   function discardLean(point, side) {
     const pose = feltLean(point, side);
-    // With the palm turned up, the wrist sits below the pinch. Bend a
-    // little farther for the low pickup, then relax as the cards rise.
+    // Bend a little farther for the low pickup, then relax as the cards rise.
     pose.fwd += 0.245 * C.ik.smooth((point.x + 0.37) / 0.27) * C.ik.smooth((1.054 - point.y) / 0.109);
     return pose;
   }
+  const cardSweep = { continuous: true, feltLean, grip: 'press', anchor: 'palm', sweep: true };
+  const finishSweep = [
+    { at: 0.01, ref: 'shoe', event: 'grab' },
+    { at: 0.50, ref: 'target', event: 'contact' },
+    { at: 0.85, ref: 'rack', offset: [-0.047, 0, 0], event: 'release' },
+    { at: 1, ref: 'rack', offset: [-0.081, 0.086, -0.032] },
+  ];
   // The thumb opposes curled fingers around the outside of a packet.
   // As the inside corners lift, both wrists bank inward, then relax one
   // after the other through the staggered release.
@@ -13348,6 +13798,16 @@ THREE.SkeletonUtils = { clone };
     const lean = feltLean(point, side);
     lean.fwd = Math.min(0.66, lean.fwd);
     return lean;
+  }
+  // Step across to the outer spots. The two central spots call for
+  // a deeper forward bend and a turn of the working shoulder instead.
+  function wagerLean({ x, z }, side) {
+    const reach = C.ik.smooth((z - 0.77) / 0.62);
+    return {
+      yaw: 0.21 + (side === 'L' ? -1 : 1) * (0.34 + 0.26 * reach),
+      fwd: 0.56 + 0.44 * reach,
+      side: Math.max(-0.17, Math.min(0.17, x * 0.32)),
+    };
   }
   // Rest the thumb on the rim and curl the index over the face. Level the palm
   // over the counting area only after the chips have cleared the rails.
@@ -13457,7 +13917,9 @@ THREE.SkeletonUtils = { clone };
       { at: 0.66, ref: 'rack', offset: [0, 0.03, 0], event: 'contact' },
       { at: 1.00, rest: true },
     ] } },
-    blackjackDeal: cardDeal(1450, true),
+    // Scale the two hands, turn and friction slide together. The left
+    // hand is already poised over the shoe as the right follows through.
+    blackjackDeal: cardDeal(870, true),
     // Separate the exposed card first, lift the fingers over its edge,
     // and slide the lower card out to the other side of the seat.
     splitPair: { dur: 1550, continuous: true, feltLean, grip: 'press', anchor: 'palm', mirrorBySide: 'target', hands: { R: [
@@ -13468,10 +13930,48 @@ THREE.SkeletonUtils = { clone };
       { at: 0.75, ref: 'rim', event: 'release' },
       { at: 1, rest: true, arc: 0.115 },
     ] } },
-    // The dealer touches the exposed inside edge of each fan and
-    // draws it back to join the packet, then lifts off the cloth.
-    collectHand: { dur: 1040, continuous: true, feltLean, grip: 'press', anchor: 'palm', mirrorBySide: 'target', hands: { R: [
-      { at: 0.29, ref: 'target', offset: [0, 0.103, -0.042], arc: 0.06 },
+    // Keep pressure on the same packet between seats. Each linked
+    // motion starts on the last contact, with no return to idle.
+    sweepStart: { dur: 670, ...cardSweep, mirrorBySide: 'target', hands: { R: [
+      { at: 0.48, ref: 'target', offset: [0, 0.165, -0.01], arc: 0.064 },
+      { at: 0.66, ref: 'target', event: 'contact' },
+      { at: 1, ref: 'rack' },
+    ] } },
+    sweepNext: { dur: 510, ...cardSweep, mirrorBySide: 'target', hands: { R: [
+      { at: 0.01, ref: 'shoe', event: 'grab' },
+      { at: 0.66, ref: 'target', event: 'contact' },
+      { at: 1, ref: 'rack' },
+    ] } },
+    // Left hand slides the packet in. Right fingertips pin its opposite
+    // corner before the left hand peels away.
+    sweepPass: { dur: 620, ...cardSweep, hands: {
+      L: [
+        { at: 0.01, ref: 'shoe', event: 'grab' },
+        { at: 0.64, ref: 'target' },
+        { at: 0.73, ref: 'target', event: 'release' },
+        { at: 1, ref: 'target', offset: [0.17, 0.12, -0.124], arc: 0.045 },
+      ],
+      R: [
+        { at: 0.45, ref: 'rack', offset: [-0.074, 0.088, -0.06], arc: 0.052 },
+        { at: 0.64, ref: 'rack', event: 'contact' },
+        { at: 1, ref: 'rack' },
+      ],
+    } },
+    // Slide the packet onto the first dealer card as the free hand
+    // closes over the far end of the row. Square both halves together.
+    sweepFinish: { dur: 910, ...cardSweep, mirrorBySide: 'target', hands: { R: finishSweep } },
+    sweepDealer: { dur: 910, ...cardSweep, hands: {
+      R: finishSweep,
+      L: [
+        { at: 0.35, ref: 'rim', offset: [0.061, 0.094, -0.042], arc: 0.059 },
+        { at: 0.50, ref: 'rim', event: 'contact' },
+        { at: 0.85, ref: 'rack', offset: [0.047, 0, 0], event: 'release' },
+        { at: 1, ref: 'rack', offset: [0.115, 0.099, -0.06] },
+      ],
+    } },
+    // Draw a single busted hand or a loose card straight to the packet.
+    collectHand: { dur: 1040, ...cardSweep, mirrorBySide: 'target', hands: { R: [
+      { at: 0.29, ref: 'target', offset: [0, 0.158, -0.015], arc: 0.06 },
       { at: 0.39, ref: 'target', event: 'contact' },
       { at: 0.73, ref: 'rack', event: 'release' },
       { at: 0.83, ref: 'rack', offset: [0, 0.094, -0.015] },
@@ -13479,7 +13979,7 @@ THREE.SkeletonUtils = { clone };
     ] } },
     // Hands start on the actual outermost cards, including sideways
     // thirds. Leave a palm-width gap until the packet is squared.
-    collectRow: { dur: 1150, continuous: true, feltLean, grip: 'press', anchor: 'palm',
+    collectRow: { dur: 1150, ...cardSweep,
       hands: twoHands(sign => {
         const ref = sign > 0 ? 'rim' : 'target';
         return [
@@ -13521,6 +14021,20 @@ THREE.SkeletonUtils = { clone };
       { at: 0.73, ref: 'target' },
       { at: 1, rest: true, arc: 0.084 },
     ] } },
+    // Close on the actual wager. Lift over the player's cards and any
+    // side bets, then set the chips down at the counting position.
+    collectWager: { dur: 1550, continuous: true, wager: true, feltLean: wagerLean,
+      grip: 'chip', anchor: 'palm', mirrorBySide: 'shoe', hands: { R: [
+        { at: 0.31, ref: 'shoe', offset: [0, 0.100, -0.048], arc: 0.16 },
+        { at: 0.39, ref: 'shoe', event: 'grab' },
+        { at: 0.43, ref: 'shoe' },
+        { at: 0.53, ref: 'shoe', offset: [0, 0.120, -0.027] },
+        { at: 0.79, ref: 'target', offset: [0, 0.115, 0], arc: 0.046 },
+        { at: 0.88, ref: 'target', event: 'release' },
+        { at: 0.91, ref: 'target' },
+        { at: 1, ref: 'target', offset: [0, 0.113, -0.025] },
+      ] },
+    },
     // A single receiving stroke cuts a mixed stack into separate piles.
     // The hand stays low until the last pile has been left on the felt.
     sortStack: { dur: 990, continuous: true, feltLean: bankLean, grip: 'chip', anchor: 'palm', mirrorBySide: 'shoe', hands: { R: [

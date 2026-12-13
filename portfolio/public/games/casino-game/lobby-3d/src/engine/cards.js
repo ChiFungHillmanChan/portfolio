@@ -35,18 +35,209 @@
     C.assets.roundRect(ctx, 15, 15, TW - 30, TH - 30, 18); ctx.stroke();
   }
 
+  // Match the corner and miniature suit marks without relying on the
+  // local font's symbol coverage or the descender of the Q.
+  const COURT_SUITS = [
+    'M0 -50C-12 -30 -45 -13 -45 9C-45 33 -22 41 -5 24Q-6 41 -23 49H23Q6 41 5 24C22 41 45 33 45 9C45 -13 12 -30 0 -50Z',
+    'M0 48C-7 34 -49 3 -49 -20C-49 -52 -14 -56 0 -31C14 -56 49 -52 49 -20C49 3 7 34 0 48Z',
+    'M0 -50L40 0L0 50L-40 0Z',
+    'M-5 24C-26 49 -59 26 -44 1Q-37 -11 -16 -7C-39 -33 -17 -50 0 -50C17 -50 39 -33 16 -7Q37 -11 44 1C59 26 26 49 5 24Q7 42 23 49H-23Q-7 42 -5 24Z',
+  ];
+  function courtSuit(ctx, index, x, y, scale) {
+    ctx.save(); ctx.translate(x, y); ctx.scale(scale, scale);
+    ctx.fill(new Path2D(COURT_SUITS[index]));
+    ctx.restore();
+  }
+
+  // The two ends of each portrait share one 280 × 320 engraving. Keep the
+  // heavy silhouette and areas of flat colour legible even at table scale.
+  function drawCourt(ctx, card, ink) {
+    const jack = card.r === 11, queen = card.r === 12;
+    const black = card.s === 0 || card.s === 3;
+    const navy = '#16192d', blue = '#183e87', red = '#bf1833', gilt = '#f6c441';
+    const paper = '#fff9de', light = '#ffeda0', skin = '#ffe4ba', shade = '#dc9960';
+    const coat = black ? blue : red, trim = black ? red : blue;
+    const paint = (d, fill, stroke = navy, width = 3) => {
+      const path = new Path2D(d);
+      if (fill) { ctx.fillStyle = fill; ctx.fill(path); }
+      if (stroke) { ctx.strokeStyle = stroke; ctx.lineWidth = width; ctx.stroke(path); }
+    };
+    const line = (d, color = navy, width = 2) => paint(d, null, color, width);
+    const bead = (x, y, r, fill = paper, stroke = navy, width = 2) => {
+      ctx.beginPath(); ctx.arc(x, y, r, 0, 2 * Math.PI);
+      ctx.fillStyle = fill; ctx.fill();
+      if (stroke) { ctx.lineWidth = width; ctx.strokeStyle = stroke; ctx.stroke(); }
+    };
+
+    function doublet() {
+      paint('M5 321V277 Q18 221 96 194H161 Q248 219 275 282V321', coat);
+      paint('M5 321V272 Q16 240 53 226L150 321', trim);
+      paint('M15 261L44 269L30 284Z M47 287L73 295L59 311Z M9 292L38 301L23 316Z', gilt, navy, 2);
+      paint('M275 321V271L240 241L135 321', trim);
+      paint('M22 239L48 221L180 321H129Z M100 321L218 222L247 242L151 321', gilt);
+      line('M36 231L152 320M126 320L233 232', navy, 10);
+      for (let i = 0; i < 5; i++) {
+        bead(48 + i * 17, 240 + i * 13, 3, paper, null);
+        bead(140 + i * 19, 309 - i * 16, 3, paper, null);
+      }
+    }
+
+    function jackPortrait() {
+      // A profile in a slashed cap, with a long curled plume and pieced ruff.
+      paint('M40 207L103 186L169 194L197 222L152 259L92 247Z', paper);
+      paint('M69 148L102 101L166 149L149 192L164 205L134 232L74 195Z', shade);
+      paint('M67 91L177 77Q192 97 187 119L208 143L188 149L190 160L185 164Q191 180 177 187Q162 192 133 181L112 171L88 164Z', skin);
+      paint('M97 102L180 89L182 104Q144 91 121 127L110 162L94 143Z M187 124L198 141L184 141Z', shade, null);
+      line('M152 111Q168 101 182 110', navy, 5);
+      paint('M147 116Q166 133 181 116Q170 106 155 117Z', paper);
+      bead(172, 117, 5, navy, null);
+      line('M178 128L161 130M177 148L187 148M139 183L121 169');
+      paint('M165 157L190 155L186 164L176 165Z', red, navy, 1.5);
+      paint('M60 90Q27 124 45 148Q18 157 30 185Q7 202 43 221Q37 201 62 210Q104 225 119 177Q95 171 111 145Q131 138 130 90Z', navy);
+      line('M71 106Q46 142 59 161Q38 156 40 184Q41 202 61 198M86 103Q61 138 73 160Q88 190 57 187Q45 180 57 173M64 206Q96 200 86 173M77 204Q101 198 107 181', gilt, 3);
+      paint('M111 135C88 111 78 156 109 160', skin);
+      line('M96 146Q92 130 104 142');
+      bead(105, 163, 7, gilt);
+      paint('M67 211L123 231L155 219L172 195L202 204L193 226L170 252L128 268L73 240Z', paper);
+      line('M80 218L87 242L99 225L109 253L122 233L130 261L141 230L151 252L155 222L175 235L169 210L192 216L182 201', navy, 3);
+      paint('M26 102Q13 65 73 57Q98 8 158 28L202 55Q224 73 191 90L86 119Z', coat);
+      paint('M90 63Q131 18 158 36Q134 41 119 67Z M142 64Q178 33 190 59Q174 51 166 65Z', trim, gilt);
+      paint('M48 97Q100 54 196 71L189 95Q124 87 65 117Z', gilt);
+      line('M61 102Q108 70 185 82', navy, 7);
+      paint('M64 92Q65 66 32 74Q17 47 55 30L47 48Q66 17 112 15L87 32L119 26Q102 58 80 60L95 64Z', paper);
+      line('M68 90Q50 64 94 29', navy, 3);
+      bead(72, 99, 16, gilt); bead(72, 99, 9, red); bead(69, 96, 3, paper, null);
+    }
+
+    function sovereign() {
+      if (queen) {
+        paint('M86 62Q37 65 35 129L11 209L77 244L139 181L210 209Q235 166 182 68Z', trim);
+        line('M63 90Q37 149 28 207L72 233M191 100L209 193', gilt, 5);
+        paint('M91 153L159 154L160 193L187 222L132 269L74 223L96 197Z', skin);
+        paint('M99 167L157 173L156 203L118 222Z', shade, null);
+      } else {
+        paint('M34 204L68 187L177 183L212 214L187 259L136 285L81 257Z', paper);
+        for (let i = 0; i < 4; i++) {
+          const x = 59 + i * 17, y = 216 + i * 13;
+          bead(x, y, 3, navy); line('M' + x + ' ' + y + 'l-5 9l9 -4Z', navy, 3);
+        }
+      }
+      // The far lock frames the face. The near lock is engraved over the ear.
+      const hair = queen ? gilt : navy;
+      paint('M63 76Q31 92 52 150Q27 170 50 197Q87 228 126 196L167 178Q219 204 203 146Q217 97 181 70Z', hair);
+      paint('M84 72L179 73Q200 98 188 147L184 168Q159 210 137 195Q111 182 94 154L80 130Z', skin);
+      paint('M90 79L179 80L188 98Q155 86 127 100L109 128L112 163L136 191L88 156Z', shade, null);
+      line(queen ? 'M114 110Q124 100 143 111M166 109Q176 101 186 109'
+        : 'M111 103L144 111M166 110L185 103', navy, queen ? 3 : 6);
+      paint('M111 114Q127 117 143 120Q126 131 111 114Z M166 119Q175 118 186 113Q180 130 166 119Z', paper, navy, 2);
+      bead(132, 119, 4.7, navy, null); bead(177, 118, 4.2, navy, null);
+      line('M156 111L165 145L151 147L147 144', navy, 3);
+      line('M156 121L153 140L160 140', shade, 3);
+      paint('M134 159L147 155L153 157L161 155L171 159Q153 178 134 159Z', red, null);
+      line('M138 160H168M149 174H159');
+      if (queen) {
+        paint('M64 77Q26 110 61 137Q87 159 55 181Q39 214 76 223Q93 241 110 212Q86 222 97 190Q116 169 98 130L112 80Z', gilt);
+        line('M78 91Q55 103 78 139Q102 172 76 187Q58 205 79 213M93 91Q75 110 89 128M63 155Q86 166 63 184M193 145Q205 171 192 179', navy, 3);
+        line('M64 94Q46 116 77 135M87 215Q78 205 92 186', light, 4);
+        paint('M103 143Q77 173 103 179Q122 175 103 143Z', paper);
+        bead(103, 142, 6, red);
+        line('M110 114L103 111M115 117L109 110M182 115L188 109', navy, 2.5);
+        line('M121 143L127 136M127 144L133 137M177 142L183 136', '#d67851', 3);
+        for (let i = -4; i <= 4; i++) bead(137 + i * 11, 233 - i * i * 1.6, 5.8);
+        paint('M137 239L150 253L137 271L124 253Z', gilt);
+        bead(137, 253, 5, red);
+      } else {
+        line('M114 126L124 131H139M172 130L183 126', shade, 3);
+        paint('M69 78Q35 95 59 142Q17 187 88 212L113 176L101 127L120 81Z', navy);
+        paint('M94 116Q71 109 76 138Q84 158 105 146', skin);
+        line('M85 138Q79 119 95 132', navy, 3);
+        paint('M101 132Q116 161 133 164Q158 182 180 157L191 137Q199 173 190 199Q179 238 140 263Q135 238 108 227Q74 213 87 171Z', navy);
+        paint('M110 156Q128 130 153 153Q171 136 194 156Q173 151 151 160Z', navy);
+        line('M71 95Q55 111 66 143Q29 179 78 197M60 160Q49 174 79 184M95 172Q92 205 133 224L139 241M103 166Q103 194 135 208M117 180L141 196L150 232Q187 205 188 171M139 182L155 202L176 180M158 212L177 193M118 152Q137 142 146 153M160 153Q173 144 184 153', gilt, 2.5);
+      }
+      crown();
+    }
+
+    function crown() {
+      paint(queen
+        ? 'M48 47L84 61L86 34L115 50L135 14L154 50L180 31L179 57L199 44L187 82Q122 69 66 98Z'
+        : 'M53 40L85 55L87 20L114 46L137 13L156 43L182 22L180 53L202 39L188 85Q135 73 69 96Z', gilt);
+      line('M67 72Q138 46 191 63M71 87Q131 65 188 76', navy, 3);
+      line('M81 72Q132 57 185 66', light, 4);
+      for (const [x, y] of [[56, 43], [86, queen ? 34 : 21], [136, 14], [181, queen ? 31 : 22], [200, 42]]) {
+        bead(x, y, 5, queen ? paper : red);
+      }
+      for (const [x, y] of [[83, 76], [105, 71], [164, 68], [181, 69]]) bead(x, y, 5, trim);
+      paint('M136 31L153 57L136 80L118 58Z', navy);
+      paint('M136 39L147 57L136 71L125 57Z', red, light, 2);
+      line('M131 56L136 48', paper, 3);
+    }
+
+    function emblem() {
+      // Each figure holds its own emblem in the same gloved hand.
+      if (jack) {
+        paint('M224 286L222 189L249 131L250 201L237 286Z', gilt);
+        paint('M224 227Q208 208 214 170L228 189Q209 151 234 107L236 132L247 91Q283 146 251 171L258 147Q257 191 239 212Z', paper);
+        line('M247 116L227 229M222 154L232 180L248 160M222 195L231 204', navy, 3);
+      } else if (queen) {
+        line('M238 181L225 283', navy, 8); line('M238 181L225 283', gilt, 3);
+        paint('M231 222Q226 194 203 194Q202 219 231 222Q259 225 262 199Q247 197 231 222Z', blue);
+        line('M212 203L224 215M242 216L254 206', gilt);
+        for (let i = 0; i < 6; i++) {
+          const angle = Math.PI * i / 3;
+          bead(237 + 19 * Math.cos(angle), 159 + 19 * Math.sin(angle), 14, red, navy, 3);
+        }
+        bead(237, 159, 16, gilt); bead(237, 159, 8, paper);
+      } else {
+        paint('M230 159V138H220V127H230V114H241V127H251V138H241V159Z', gilt);
+        bead(235, 192, 37, trim, navy, 4);
+        paint('M229 156H241V180Q258 181 272 188V199Q238 186 198 199V188L229 180Z', gilt);
+        line('M215 208Q233 217 252 207', gilt, 3);
+        bead(235, 186, 9, paper);
+      }
+      paint('M251 273Q259 254 252 237Q248 221 231 229Q221 222 214 230Q207 239 214 256L205 268L236 287Z', skin);
+      line('M224 230Q221 238 238 238M213 240L235 246M213 248L233 255', navy, 2.5);
+      paint('M184 321L203 267L259 287L256 321', coat);
+      paint('M192 278L206 258L265 282L260 303Z', gilt);
+      line('M207 271L253 289', trim, 7);
+      bead(229, 279, 7);
+    }
+
+    ctx.save(); ctx.translate(TW / 2, TH / 2);
+    ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+    ctx.fillStyle = paper; ctx.fillRect(-140, -320, 280, 640);
+    for (let i = 0; i < 2; i++) {
+      ctx.save(); ctx.translate(-140, -320);
+      if (card.s === 1 || card.s === 3) { ctx.translate(280, 0); ctx.scale(-1, 1); }
+      ctx.fillStyle = ink; courtSuit(ctx, card.s, 240, 51, 0.52);
+      doublet();
+      if (jack) jackPortrait(); else sovereign();
+      emblem();
+      ctx.restore(); ctx.rotate(Math.PI);
+    }
+    paint('M-47 0L0 -36L47 0L0 36Z', gilt);
+    paint('M-30 0L0 -23L30 0L0 23Z', trim);
+    bead(0, 0, 11);
+    ctx.strokeStyle = gilt; ctx.lineWidth = 5; ctx.strokeRect(-140, -320, 280, 640);
+    ctx.strokeStyle = navy; ctx.lineWidth = 3; ctx.strokeRect(-144, -324, 288, 648);
+    ctx.strokeRect(-136, -316, 272, 632);
+    ctx.restore();
+  }
+
   function drawCardFace(ctx, card) {
     ctx.fillStyle = '#fffdf3';
     C.assets.roundRect(ctx, 1, 1, TW - 2, TH - 2, 26); ctx.fill();
     ctx.lineWidth = 5; ctx.strokeStyle = '#c0b6a5'; ctx.stroke();
     const suit = SUIT_CHAR[card.s], rank = RANK_LABEL[card.r];
+    const court = card.r >= 11 && card.r <= 13, indexX = court ? 59 : 81;
     const ink = card.s === 1 || card.s === 2 ? '#b40720' : '#12171e';
     ctx.fillStyle = ink; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     for (let i = 0; i < 2; i++) {
       ctx.save();
       if (i) { ctx.translate(TW, TH); ctx.rotate(Math.PI); }
-      ctx.font = 'bold 164px Georgia, serif'; ctx.fillText(rank, 81, 100, 135);
-      ctx.font = '122px Georgia, serif'; ctx.fillText(suit, 81, 226);
+      ctx.font = 'bold 164px Georgia, serif'; ctx.fillText(rank, indexX, court ? 92 : 100, court ? 86 : 135);
+      if (court) courtSuit(ctx, card.s, indexX, card.r === 12 ? 245 : 218, 0.92);
+      else { ctx.font = '122px Georgia, serif'; ctx.fillText(suit, indexX, 226); }
       ctx.restore();
     }
     const pip = (x, y, size = 100) => {
@@ -56,18 +247,7 @@
     };
     const n = card.r;
     if (n === 14) { pip(TW / 2, TH / 2, 284); return; }
-    if (n > 10) {
-      // Reversible court indices around a gilt suit medallion.
-      ctx.save(); ctx.translate(TW / 2, TH / 2);
-      ctx.strokeStyle = '#ae8541'; ctx.lineWidth = 6;
-      for (let i = 0; i < 2; i++) {
-        ctx.rotate(Math.PI); ctx.fillStyle = ink;
-        ctx.fillRect(-101, -242, 202, 217); ctx.strokeRect(-101, -242, 202, 217);
-        ctx.fillStyle = '#fff2c1'; ctx.font = 'bold 153px Georgia, serif'; ctx.fillText(rank, 0, -143);
-      }
-      ctx.fillStyle = '#f7efda'; ctx.beginPath(); ctx.arc(0, 0, 86, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-      ctx.restore(); pip(TW / 2, TH / 2, 147); return;
-    }
+    if (court) { drawCourt(ctx, card, ink); return; }
     const cx = TW / 2, cy = TH / 2;
     if (n < 4) { pip(cx, 116, 122); pip(cx, TH - 116, 122); }
     else {

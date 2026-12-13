@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  makeShoe, cutRemaining, handValue, isBlackjack, dealerPlay, canSplit,
+  makeShoe, cutRemaining, handValue, isBlackjack, naturalAction, dealerPlay, canSplit,
   settleMain, perfectPairReturn, twentyOnePlus3Return, validateBets, chipRack, defaultChip,
 } from '../blackjack-rules.js';
 
@@ -27,6 +27,23 @@ test('isBlackjack: 2-card 21 only', () => {
   assert.ok(isBlackjack([c(14), c(10)]));
   assert.ok(!isBlackjack([c(7), c(7), c(7)]));
   assert.ok(!isBlackjack([c(10), c(9)]));
+});
+
+test('a natural waits only against a possible dealer blackjack, with even money only against an ace', () => {
+  for (const ten of [10, 11, 12, 13]) {
+    const hand = { cards: [c(ten), c(14)], stake: 50 };
+    for (let up = 2; up <= 14; up++) {
+      assert.equal(naturalAction(hand, c(up)), up === 14 ? 'offer' : up >= 10 ? 'wait' : 'pay');
+      assert.equal(naturalAction({ ...hand, isSplit: true }, c(up)), null);
+    }
+    for (const second of [2, 6, 10, 12, 14]) {
+      const dealer = [c(14), c(second)];
+      assert.equal(settleMain({ ...hand, evenMoney: true }, dealer), 100);
+      assert.equal(settleMain(hand, dealer), [10, 12].includes(second) ? 50 : 125);
+    }
+    assert.equal(settleMain({ ...hand, evenMoney: true }, [c(ten), c(14)]), 50);
+    assert.equal(settleMain({ ...hand, isSplit: true, evenMoney: true }, [c(14), c(ten)]), 0);
+  }
 });
 
 test('dealerPlay stands on ALL 17s including soft 17', () => {
