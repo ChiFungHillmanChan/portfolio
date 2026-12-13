@@ -91,11 +91,17 @@
   }
   // Wind up and follow through. Unit slope at release matches the
   // initial velocity of the card slide, falling to zero at either end.
-  function flick(t) {
+  function flick(t, blackjack) {
     const d = t - deal.release;
+    if (blackjack) {
+      // A light lead-in and a longer follow-through keep the pitching
+      // hand from jerking back before the card leaves the fingers.
+      const span = d < 0 ? 0.036 : 0.086;
+      return 0.58 * d * Math.max(0, 1 - Math.abs(d) / span) ** 2;
+    }
     return d * Math.max(0, 1 - Math.abs(d) / 0.068) ** 2;
   }
-  function cardPose(side, t) {
+  function cardPose(side, t, blackjack) {
     const ramp = (a, b) => C.ik.smooth((t - a) / (b - a));
     if (side === 'L') {
       const lift = ramp(deal.clear, 0.395);
@@ -111,7 +117,7 @@
     return {
       press: 0, pinch: ramp(0.405, deal.meet) * (1 - ramp(deal.release, 0.915)),
       weight: ramp(0.12, 0.40) * (1 - ramp(deal.release, 1)), pitch: 0,
-      roll: (Math.PI - deal.tilt) * ramp(0.14, 0.44) * (1 - ramp(0.555, 0.775)),
+      roll: (Math.PI - deal.tilt) * ramp(0.14, 0.44) * (1 - (blackjack ? ramp(0.53, 0.81) : ramp(0.555, 0.775))),
     };
   }
   // The right hand comes under the rear corner of the squared cards.
@@ -125,16 +131,16 @@
       // Reach down to the packet with the fingers. The wrist stays
       // above the felt as the index slides underneath the lifted edge.
       weight: ready * (1 - ramp(0.82, 1)), pitch: 0.61 * ready * (1 - ramp(0.28, 0.43)),
+      yaw: 0.50 * ready * (1 - ramp(0.24, 0.42)) - 0.62 * ramp(0.425, 0.63),
       roll: Math.PI * ready * (1 - ramp(0.395, 0.641)),
     };
   }
   function discardLean(point, side) {
-    const pose = feltLean(point, side);
-    // Bend a little farther for the low pickup, then relax as the cards rise.
-    pose.fwd += 0.245 * C.ik.smooth((point.x + 0.37) / 0.27) * C.ik.smooth((1.054 - point.y) / 0.109);
+    const pose = sweepLean(point, side);
+    pose.fwd += 0.052 * C.ik.smooth((1.030 - point.y) / 0.16);
     return pose;
   }
-  const cardSweep = { continuous: true, feltLean, grip: 'press', anchor: 'palm', sweep: true };
+  const cardSweep = { continuous: true, feltLean: sweepLean, grip: 'press', anchor: 'palm', sweep: true };
   const finishSweep = [
     { at: 0.01, ref: 'shoe', event: 'grab' },
     { at: 0.50, ref: 'target', event: 'contact' },
@@ -155,10 +161,10 @@
   }
   function cardDeal(dur, blackjack = false) {
     const x = deal.edge * Math.cos(deal.tilt), y = deal.edge * Math.sin(deal.tilt);
-    return { dur, deal: true, continuous: true, grip: 'card', anchor: 'palm', hands: {
+    return { dur, deal: true, blackjack, continuous: true, grip: 'card', anchor: 'palm', hands: {
       L: [
-        { at: 0.095, ref: 'shoe', offset: [-0.012, 0.095, -0.015] },
-        { at: deal.grab, ref: 'shoe', event: 'grab' },
+        ...(blackjack ? [] : [{ at: 0.095, ref: 'shoe', offset: [-0.012, 0.095, -0.015] }]),
+        { at: deal.grab, ref: 'shoe', event: 'grab', arc: blackjack ? 0.034 : 0 },
         { at: deal.clear, ref: 'shoe', offset: [-0.209, -deal.drop, 0.074] },
         { at: 0.395, ref: 'shoe', offset: [-0.305, 0.114, 0.090] },
         { at: 0.49, ref: 'rack', offset: [x, -y, 0] },
@@ -174,7 +180,9 @@
         // the wrist. Blackjack has a deeper row of cards to clear.
         { at: 0.64, ref: 'rack', offset: blackjack ? [-0.114, 0.082, 0.052] : [-0.08, 0.092, 0.030] },
         { at: deal.release, ref: 'target', event: 'release' },
-        { at: 1, rest: true, arc: blackjack ? 0.055 : 0 },
+        // Keep the pitching hand near the next transfer. A separate
+        // rest stroke returns both hands after the last card.
+        blackjack ? { at: 1, ref: 'rack', offset: [-0.124, 0.042, 0.048], arc: 0.02 } : { at: 1, rest: true },
       ],
     } };
   }
@@ -192,18 +200,35 @@
   }
   // The closer service strip needs less waist flexion than the card arc.
   function bankLean(point, side) {
-    const lean = feltLean(point, side);
-    lean.fwd = Math.min(0.66, lean.fwd);
-    return lean;
+    const reach = C.ik.smooth((point.z - 0.30) / 0.44);
+    return {
+      yaw: 0.18 + (side === 'L' ? -1 : 1) * 0.15 * reach,
+      fwd: 0.30 + 0.19 * reach, side: point.x * 0.14,
+      shift: point.x * 0.16, forward: 0.070 + 0.07 * reach,
+    };
+  }
+  // Shift weight first, then extend the arm. A sideways reach comes
+  // from the hips, with only a small drop of the working shoulder.
+  function sweepLean(point, side) {
+    const reach = C.ik.smooth((point.z - 0.36) / 0.74);
+    const lateral = Math.max(-1, Math.min(1, point.x / 0.78));
+    return {
+      yaw: 0.18 + (side === 'L' ? -1 : 1) * (0.10 + 0.26 * reach),
+      fwd: 0.27 + 0.44 * reach - 0.075 * lateral * lateral,
+      side: lateral * 0.095,
+      shift: lateral * 0.167,
+      forward: 0.067 + 0.085 * reach,
+    };
   }
   // Step across to the outer spots. The two central spots call for
   // a deeper forward bend and a turn of the working shoulder instead.
   function wagerLean({ x, z }, side) {
+    if (z < 0.85 && Math.abs(x) < 0.35) return bankLean({ x, z }, side);
     const reach = C.ik.smooth((z - 0.77) / 0.62);
     return {
-      yaw: 0.21 + (side === 'L' ? -1 : 1) * (0.34 + 0.26 * reach),
-      fwd: 0.56 + 0.44 * reach,
-      side: Math.max(-0.17, Math.min(0.17, x * 0.32)),
+      yaw: 0.18 + (side === 'L' ? -1 : 1) * (0.17 + 0.29 * reach),
+      fwd: 0.43 + 0.43 * reach,
+      side: Math.max(-0.10, Math.min(0.10, x * 0.18)),
     };
   }
   // Rest the thumb on the rim and curl the index over the face. Level the palm
@@ -317,9 +342,12 @@
     // Scale the two hands, turn and friction slide together. The left
     // hand is already poised over the shoe as the right follows through.
     blackjackDeal: cardDeal(870, true),
+    blackjackRest: { dur: 310, continuous: true, anchor: 'palm', hands: twoHands(() => [
+      { at: 1, rest: true, arc: 0.038 },
+    ]) },
     // Separate the exposed card first, lift the fingers over its edge,
     // and slide the lower card out to the other side of the seat.
-    splitPair: { dur: 1550, continuous: true, feltLean, grip: 'press', anchor: 'palm', mirrorBySide: 'target', hands: { R: [
+    splitPair: { dur: 1550, continuous: true, feltLean: sweepLean, grip: 'press', anchor: 'palm', mirrorBySide: 'target', hands: { R: [
       { at: 0.19, ref: 'target', offset: [0, 0.093, -0.045], arc: 0.062 },
       { at: 0.26, ref: 'target', event: 'contact' },
       { at: 0.42, ref: 'shoe' },
@@ -329,9 +357,9 @@
     ] } },
     // Keep pressure on the same packet between seats. Each linked
     // motion starts on the last contact, with no return to idle.
-    sweepStart: { dur: 670, ...cardSweep, mirrorBySide: 'target', hands: { R: [
-      { at: 0.48, ref: 'target', offset: [0, 0.165, -0.01], arc: 0.064 },
-      { at: 0.66, ref: 'target', event: 'contact' },
+    sweepStart: { dur: 795, ...cardSweep, mirrorBySide: 'target', hands: { R: [
+      { at: 0.52, ref: 'target', offset: [0, 0.165, -0.01], arc: 0.055 },
+      { at: 0.70, ref: 'target', event: 'contact' },
       { at: 1, ref: 'rack' },
     ] } },
     sweepNext: { dur: 510, ...cardSweep, mirrorBySide: 'target', hands: { R: [
@@ -443,7 +471,7 @@
     ] } },
     // Lift straight clear of the dividers before rolling the chips flat.
     // Approach the rack with the wrist already turned on the reverse trip.
-    takeFromRack: { dur: 900, continuous: true, feltLean: bankLean, rackPose: rackPose(0, 0.22, 0.44, 0.71),
+    takeFromRack: { dur: 1000, continuous: true, feltLean: bankLean, rackPose: rackPose(0, 0.22, 0.44, 0.71),
       grip: 'chip', anchor: 'palm', mirrorBySide: 'shoe', hands: { R: [
       { at: 0.18, ref: 'shoe', offset: [0, 0.078, 0], arc: 0.042 },
       { at: 0.28, ref: 'shoe', event: 'grab' },
@@ -465,12 +493,11 @@
       { at: 0.86, ref: 'target' },
       { at: 1, rest: true, arc: 0.085 },
     ] } },
-    pushPayout: { dur: 560, continuous: true, feltLean: bankLean, grip: 'chip', anchor: 'palm', mirrorBySide: 'target', hands: { R: [
+    pushPayout: { dur: 710, continuous: true, feltLean: bankLean, grip: 'chip', anchor: 'palm', mirrorBySide: 'target', hands: { R: [
       { at: 0.19, ref: 'shoe', offset: [0, 0.044, -0.023] },
       { at: 0.31, ref: 'shoe', event: 'contact' },
       { at: 0.48, ref: 'target', event: 'release' },
-      { at: 0.62, ref: 'target', offset: [0, 0.065, 0.026] },
-      { at: 1, rest: true, arc: 0.053 },
+      { at: 1, rest: true, arc: 0.058 },
     ] } },
     // Close cards are squared by hand. Both palms travel in from the
     // outside of the two rows, then one holds the packet for pickup.
@@ -640,6 +667,7 @@
     return errs;
   }
 
-  C.handPaths = { PATHS, REFS, EVENTS, validatePath, deal, cardPose, discard, discardPose, packetPose, drawDrop, flick,
+  const tableReach = path => path.wager || path.feltLean === bankLean || path.feltLean === sweepLean || path.discard;
+  C.handPaths = { PATHS, REFS, EVENTS, validatePath, deal, cardPose, discard, discardPose, packetPose, drawDrop, flick, tableReach,
     wheelArc, wheelPose, launchAngle, bandRadius };
 })();

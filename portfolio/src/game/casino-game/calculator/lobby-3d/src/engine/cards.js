@@ -735,7 +735,7 @@
       if (t <= clear) return draw(t);
       flatten();
       const left = side === 'L';
-      const pose = C.handPaths.cardPose(side, t);
+      const pose = C.handPaths.cardPose(side, t, layout === C.layouts.blackjack);
       const pivot = left ? 1 - C.ik.smooth((t - clear) / (0.49 - clear)) : 0;
       // Pivot about the pad, then about the pinched rear corner. The two
       // anchors describe the identical card plane at the transfer frame.

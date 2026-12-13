@@ -245,7 +245,7 @@
       table.userData.bac.pushRound(round);
       status.textContent = 'Player ' + round.playerTotal + ' · Banker ' + round.bankerTotal;
     } else {
-      await rig.play(C.app, 'baccaratRest', { ms: 340 });
+      await rig.play(C.app, 'blackjackRest', { ms: C.handPaths.PATHS.blackjackRest.dur * options.durationScale });
       status.textContent = 'Seat 6 · 17    /    Seat 3 · 19    /    Seat 1 · 18    /    Dealer shows 6';
     }
   }

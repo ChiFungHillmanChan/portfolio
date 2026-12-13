@@ -16,6 +16,21 @@ test('reachable target: segments keep their lengths, hand hits target', () => {
   assert.ok(Math.abs(dist(r.elbow, r.hand) - 0.22) < 1e-6);
 });
 
+test('rail clearance rotates the elbow without lengthening the arm or losing contact', () => {
+  for (const sign of [-1, 1]) {
+    const pose = { shoulder: [0, 1.18, 0], target: [0, 0.90, 0.38],
+      upperLen: 0.30, foreLen: 0.28, pole: [sign * 0.26, -1, -0.20] };
+    const hanging = solveTwoBone(pose);
+    const minElbowY = 0.99;
+    assert.ok(hanging.elbow[1] < minElbowY);
+    const { elbow, hand } = solveTwoBone({ ...pose, minElbowY });
+    near(hand, pose.target);
+    near([elbow[1], dist(pose.shoulder, elbow), dist(elbow, hand)], [minElbowY, pose.upperLen, pose.foreLen]);
+    assert.ok(sign * elbow[0] > 0);
+    near(solveTwoBone({ ...pose, minElbowY: 0.7 }).elbow, hanging.elbow);
+  }
+});
+
 test('elbow bends toward the pole side', () => {
   const down = solveTwoBone({ shoulder: [0, 1, 0], target: [0.3, 1, 0],
     upperLen: 0.25, foreLen: 0.22, pole: [0, -1, 0] });

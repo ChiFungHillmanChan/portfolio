@@ -689,7 +689,10 @@ export function openCardLive({ table, walletClient, onClosed, game = 'blackjack'
       const hand = hands[i];
       if (hand.natural) continue;
       // The second split hand draws only when it becomes active.
-      if (hand.cards.length === 1) await dealPlayer(hand);
+      if (hand.cards.length === 1) {
+        await dealPlayer(hand);
+        if (!closed) await restDealer();
+      }
       if (closed) return;
       await playHand(hands, i, dealerCards);
       if (closed) return;
@@ -755,7 +758,7 @@ export function openCardLive({ table, walletClient, onClosed, game = 'blackjack'
       roundBets.perfectPair + roundBets.twentyOnePlus3);
   }
 
-  const restDealer = () => bj.dealerRig?.play(C.app, 'baccaratRest', { ms: 195 });
+  const restDealer = () => bj.dealerRig?.play(C.app, 'blackjackRest');
   const handStack = h => stackId(h.seat, h.part ? 'main2' : 'main');
   const handLabel = h => 'Seat ' + (h.seat + 1) + (h.isSplit ? (h.part ? 'B' : 'A') : '');
   const cardPlan = (hand, card, sideways = false) => planPlayerCard(
@@ -891,6 +894,7 @@ export function openCardLive({ table, walletClient, onClosed, game = 'blackjack'
       if (choice === 'DOUBLE') {
         hand.stake *= 2;
         await dealPlayer(hand, true);
+        if (!closed && handValue(hand.cards).total <= 21) await restDealer();
         return;
       }
 

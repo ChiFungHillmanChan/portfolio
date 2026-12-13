@@ -61,22 +61,24 @@
   function wagerStance(group, pickup, side, joints) {
     const skinned = !!joints.hips;
     const spot = group.worldToLocal(new THREE.Vector3(...pickup)).multiply(group.scale);
-    const dx = Math.sign(spot.x) * Math.max(0, Math.abs(spot.x) - 0.27) * 0.78;
-    const dz = skinned ? 0.155 : 0.095;
+    const dx = Math.sign(spot.x) * Math.max(0, Math.abs(spot.x) - 0.27) * 0.84;
+    const dz = 0.155;
     const legs = ['L', 'R'].map(key => ({
       leads: key === side,
       joint: skinned ? group.getObjectByName('thigh_' + key.toLowerCase()) : joints['hip' + key],
     }));
     const hand = joints[(skinned ? 'hand' : 'wrist') + side];
     const shoulder = joints['shoulder' + side];
-    const sleeve = skinned ? [joints['foreArm' + side].position, hand.position] : [shoulder.scale, hand.scale];
+    // Keep the skinned sleeve continuous on the longest reach. Sliding
+    // the wrist bone out of the jacket exposes skin behind the cuff.
+    const sleeve = skinned ? joints['upperArm' + side] : shoulder;
     // The procedural jacket is rigid. Carry the collar and the seam
     // with the shoulder so the sleeve cannot detach on a long reach.
     const jacket = skinned ? [] : joints.spine.children.flatMap(child =>
       child.isMesh ? [child.position, child.scale] : [child.position]);
     const cuffs = skinned ? [] : [...shoulder.children, ...joints['elbow' + side].children]
       .filter(child => child.isMesh).map(child => child.scale);
-    const state = [group.position, ...legs.map(leg => leg.joint.quaternion), joints.spine.position, ...sleeve];
+    const state = [group.position, ...legs.map(leg => leg.joint.quaternion), joints.spine.position, sleeve.scale, hand.scale];
     if (skinned) state.push(joints.chest.position, shoulder.position);
     else state.push(...jacket, ...cuffs);
     const rest = state.map(value => value.clone());
@@ -88,7 +90,6 @@
       joint.position.addScaledVector(local, amount / joint.parent.getWorldScale(new THREE.Vector3()).x);
     };
     return {
-      flare: 0,
       reset() {
         if (moved) state.forEach((value, i) => value.copy(rest[i]));
         moved = false;
@@ -97,7 +98,6 @@
         state.forEach((value, i) => rest[i].copy(value));
         moved = true;
         const ramp = (a, b) => C.ik.smooth((t - a) / (b - a));
-        this.flare = ramp(0, 0.16) - ramp(0.83, 1);
         const weight = ramp(0, 0.35) - ramp(0.49, 0.79);
         group.position.x += dx * weight;
         group.position.z += dz * weight;
@@ -116,15 +116,15 @@
         delta.y = 0;
         const gap = delta.length();
         if (gap < 0.002) return false;
-        const distance = Math.min(0.42, gap * 1.06);
+        const distance = Math.min(0.42, gap * (skinned ? 1.06 : 1.19));
         delta.normalize();
         shift(joints.spine, delta, distance * (skinned ? 0.14 : 0.18));
         if (skinned) shift(joints.chest, delta, distance * 0.18);
         else for (const vector of jacket) vector.y *= 1 + distance * 0.32 / 0.46;
         shift(shoulder, delta, distance * (skinned ? 0.23 : 0.08));
         const scale = 1 + distance * 0.45 / 0.56;
-        sleeve[0].multiplyScalar(scale);
-        sleeve[1].multiplyScalar(skinned ? scale : 1 / scale);
+        sleeve.scale.multiplyScalar(scale);
+        hand.scale.multiplyScalar(1 / scale);
         for (const cuff of cuffs) { cuff.x /= scale; cuff.z /= scale; }
         return true;
       },
@@ -212,7 +212,7 @@
     return hand;
   }
 
-  function makeHumanRig({ suit = '#1a1a1a', shirt = '#f2f0e8', seed = '', railHeight } = {}) {
+  function makeHumanRig({ suit = '#1a1a1a', shirt = '#f2f0e8', seed = '', railHeight, blackjack } = {}) {
     const h = hashSeed(seed || Math.floor(performance.now()));
     // >>> keeps the shifted index unsigned — a signed >> on a hash above 2^31
     // went negative, so HAIRS[-4]/VESTS[-4] were undefined and THREE fell
@@ -413,6 +413,17 @@
     const _q = new THREE.Quaternion();
     let activePathHook = null;
     let serviceLean = 0, serviceSide = 0, serviceYaw = 0;
+    function shiftHips(x, z) {
+      spine.position.x = x;
+      spine.position.z = z;
+      for (const sign of [-1, 1]) {
+        const hip = joints[sign > 0 ? 'hipL' : 'hipR'];
+        hip.position.x = sign * 0.085 + x;
+        hip.position.z = z;
+        hip.rotation.x = z / HIP_Y;
+        hip.rotation.z = -x / HIP_Y;
+      }
+    }
     const gripOffset = { L: new THREE.Vector3(), R: new THREE.Vector3() };
     const pinch = { ball: [0.024, -0.029, 0.021], chip: [0.021, -0.007, 0.022],
       marker: [0.021, -0.007, 0.022], rake: [0.005, -0.021, 0.022] };
@@ -420,6 +431,7 @@
     const edgeOffset = new THREE.Vector3(0.027, -0.014, 0.029);
     let neutralLook = null;
     function clearLean() {
+      if (spine.position.x || spine.position.z) shiftHips(0, 0);
       spine.rotation.x -= serviceLean;
       spine.rotation.z += serviceSide;
       spine.rotation.y -= serviceYaw;
@@ -427,23 +439,38 @@
       if (neutralLook) neck.rotation.copy(neutralLook);
       neutralLook = null;
     }
-    function poseDigits(side, grip = 'relaxed', pressure = 1, ease = 1, deal, snap = 0, edge = 0) {
-      const { grips } = C.ik;
-      const shape = grips[grip] || grips.open;
+    function poseDigits(side, grip = 'relaxed', pressure = 1, ease = 1, deal, snap = 0, edge = 0, path, cut) {
+      const { grips, fingerYaw } = C.ik;
+      const bank = grip === 'chip' && C.ik.bankGrips[path];
+      const pose = bank || (grip === 'relaxed' && blackjack ? 'atRest' : grip);
+      const shape = grips[pose] || grips.open;
+      const sign = side === 'L' ? 1 : -1;
+      if (bank && pressure) ease = 1;
       digits[side].forEach((joints, digit) => {
         joints.forEach((joint, i) => {
-          const open = grips.open[digit][i];
-          let angle = open + (shape[digit][i] - open) * pressure;
-          if (edge) angle += (grips.chipEdge[digit][i] - angle) * edge * pressure;
+          const open = (bank ? grips.chipReady : grips.open)[digit][i];
+          const weight = bank ? C.ik.fingerPressure(pressure, digit, i, cut) : pressure;
+          let bend = shape[digit][i];
+          if (edge) bend += (grips.chipEdge[digit][i] - bend) * edge;
+          // The procedural pads extend past the terminal joint. Arch
+          // the longer middle finger to keep both pads on the same rim.
+          if (bank && digit === 1) bend += [-0.32, 0.27, 0.17][i];
+          else if (bank && !i && digit < 4) bend -= 0.09;
+          let angle = open + (bend - open) * weight;
           if (snap) angle += (grips.snap[digit][i] - angle) * snap;
           if (deal) {
             const draw = open + (grips.press[digit][i] - open) * deal.press;
-            const bend = grips.pinch[digit][i] + (digit < 2 && i === 0 ? 0.18 : 0);
-            angle = draw + (bend - draw) * deal.pinch;
+            const pinch = grips.pinch[digit][i] + (digit < 2 && i === 0 ? 0.18 : 0);
+            angle = draw + (pinch - draw) * deal.pinch;
           }
           const thumb = digit === 4 && i === 0;
           joint.rotation.x += (angle + (thumb ? 0.56 : 0) - joint.rotation.x) * ease;
-          if (thumb) {
+          if (thumb && bank) {
+            const close = bank === 'chipPush' ? 0 : weight;
+            joint.position.y = -0.006 - 0.0035 * close;
+            joint.position.z = 0.029;
+            joint.rotation.y += (sign * (0.49 * close - 0.43) - joint.rotation.y) * ease;
+          } else if (thumb) {
             const pinching = ['rake', 'chip', 'marker', 'service', 'ball'].includes(grip);
             // The short fallback thumb has two joints. Advance its base
             // around the palm as the pads oppose one another at the edge.
@@ -451,6 +478,11 @@
             joint.position.set(joint.position.x, -0.006 - 0.014 * oppose, 0.029 + 0.031 * oppose);
             const target = (side === 'L' ? -1 : 1) * (0.50 - (pinching ? 0.78 * pressure : 0.69 * oppose));
             joint.rotation.y += (target - joint.rotation.y) * ease;
+          } else if (!i || digit === 4) {
+            const key = digit + i;
+            const ready = bank ? fingerYaw.chipReady[key] : 0;
+            const yaw = fingerYaw[pose]?.[key] || 0;
+            joint.rotation.y += (sign * (ready + (yaw - ready) * weight) - joint.rotation.y) * ease;
           }
         });
       });
@@ -495,12 +527,13 @@
       return handContactWorld(side);
     }
 
-    function poseArm(side, target, palmAnchor, proximity = 0, deal, wheelPitch = 0, rake, lift = 0) {
+    function poseArm(side, target, palmAnchor, proximity = 0, deal, wheelPitch = 0, rake, table = false) {
       const shoulder = joints['shoulder' + side], elbow = joints['elbow' + side], wrist = joints['wrist' + side];
       const rootQ = group.getWorldQuaternion(new THREE.Quaternion());
       const scale = shoulder.getWorldScale(new THREE.Vector3()).x;
       const flare = 0.48 - 0.31 * proximity;
-      const pole = new THREE.Vector3(side === 'L' ? flare : -flare, -1 + 1.12 * lift, rake ? -0.62 : -0.1);
+      const pole = new THREE.Vector3(side === 'L' ? flare : -flare, -1, rake ? -0.62 : table ? -0.24 : -0.1);
+      const minElbowY = table ? group.getWorldPosition(new THREE.Vector3()).y + 0.987 : undefined;
       pole.applyQuaternion(rake && group.parent ? group.parent.getWorldQuaternion(new THREE.Quaternion()) : rootQ);
       const wristTarget = target.clone();
       const passes = palmAnchor ? (gripOffset[side].lengthSq() ? 5 : 3) : 1;
@@ -508,7 +541,7 @@
         const s = shoulder.getWorldPosition(new THREE.Vector3());
         const limited = C.ik.clampTableReach(s.toArray(), wristTarget.toArray(), (UPPER + FORE) * scale * 0.97);
         const solved = C.ik.solveTwoBone({ shoulder: s.toArray(), target: limited,
-          upperLen: UPPER * scale, foreLen: FORE * scale, pole: pole.toArray() });
+          upperLen: UPPER * scale, foreLen: FORE * scale, pole: pole.toArray(), minElbowY });
         const aim = (joint, from, to) => {
           const dir = new THREE.Vector3(...to).sub(from).normalize();
           dir.applyQuaternion(joint.parent.getWorldQuaternion(new THREE.Quaternion()).invert());
@@ -553,7 +586,7 @@
       }
     }
 
-    function playPath(app, path, { refs: incoming = {}, ms, on = {}, onProgress }) {
+    function playPath(app, path, { refs: incoming = {}, ms, on = {}, onProgress, name }) {
       const refs = { ...lastRefs, ...incoming };
       if (Object.values(path.hands).some(wps => wps.some(w => w.ref && !refs[w.ref]))) return Promise.resolve();
       Object.assign(lastRefs, incoming);
@@ -563,6 +596,7 @@
       const startLook = neck.rotation.clone();
       neutralLook ??= startLook;
       const initialLean = serviceLean;
+      const startX = spine.position.x, startZ = spine.position.z;
       const token = ++tokens.arms, gen = app.roomGen, t0 = performance.now(), duration = ms || path.dur;
       const rotation = group.getWorldQuaternion(new THREE.Quaternion());
       let hands = path.hands;
@@ -603,15 +637,16 @@
               previousAt = waypoint.at; previous = waypoint.pos;
             }
             const portion = Math.min(1, Math.max(0, (t - previousAt) / (current.at - previousAt)));
-            const ease = path.deal || path.markerReach || path.feltLean || (wheel && !current.ease)
+            const ease = path.deal || name === 'blackjackRest' || path.markerReach || path.feltLean || (wheel && !current.ease)
               ? C.ik.smooth : C.tween.easings[current.ease || 'inOutCubic'];
             const u = ease(portion);
             const position = previous.clone().lerp(current.pos, u);
             if (current.radius) C.handPaths.wheelArc(position, previous, current.pos, u, current.radius);
-            position.y += (current.arc || 0) * 4 * portion * (1 - portion);
+            const lift = 4 * portion * (1 - portion);
+            position.y += (current.arc || 0) * (path.blackjack || name === 'blackjackRest' || C.handPaths.tableReach(path) ? lift * lift : lift);
             if (path.deal && track.side === 'L') position.y -= C.handPaths.drawDrop(t);
             if (incoming.pitchVelocity && track.side === 'R') {
-              position.addScaledVector(incoming.pitchVelocity, C.handPaths.flick(t));
+              position.addScaledVector(incoming.pitchVelocity, C.handPaths.flick(t, path.blackjack));
             }
             track.position = position;
             gaze.add(position);
@@ -624,6 +659,9 @@
           // shorter forearm needs the left shoulder a little farther in.
           const reach = path.markerReach?.(gaze.z);
           const felt = path.feltLean?.(gaze, tracks[0].side);
+          if (!stance && (felt?.forward || startX || startZ)) {
+            shiftHips(approach(startX, felt?.shift || 0), approach(startZ, felt?.forward || 0));
+          }
           const lean = approach(initialLean, path.markerReach ? 0.24 + 0.98 * reach
             : felt ? felt.fwd * 1.16 : service ? 0.20 : Math.max(0, Math.min(0.41, (gaze.z - 0.10) * 0.96)));
           const side = approach(initialSide, path.markerReach ? -0.19 * reach
@@ -648,10 +686,10 @@
             const deal = path.packet
               ? C.handPaths.packetPose(track.side, t, pressure, path === C.handPaths.PATHS.rifflePacket)
               : path.discard ? C.handPaths.discardPose(track.side, t)
-              : path.deal && C.handPaths.cardPose(track.side, t);
+              : path.deal && C.handPaths.cardPose(track.side, t, path.blackjack);
             if (deal || pinch[track.grip]) {
               if (deal) offset.copy(pressOffset).multiplyScalar(deal.press).lerp(edgeOffset, deal.pinch);
-              else offset.set(...pinch[track.grip]).multiplyScalar(pressure);
+              else offset.set(...(name === 'pushPayout' ? [0.021, -0.007, 0.050] : pinch[track.grip])).multiplyScalar(pressure);
               if (path.markerReach) offset.z += 0.025 * reach;
               if (track.side === 'L') offset.x *= -1;
             }
@@ -661,11 +699,13 @@
             const snap = wheel && track.side === 'R' ? wheel.snap : 0;
             const edge = path.rackPose?.(track.side, t);
             poseArm(track.side, track.position, path.anchor === 'palm', proximity, deal || edge,
-              driving ? 0.47 * wheel.drive : 0, null, stance?.flare);
+              driving ? 0.47 * wheel.drive : 0, null, C.handPaths.tableReach(path));
             if (stance && stance.extend(track.position, handContactWorld(track.side))) {
-              poseArm(track.side, track.position, true, 0, null, 0, null, stance.flare);
+              poseArm(track.side, track.position, true, 0, null, 0, null, true);
             }
-            poseDigits(track.side, track.grip, pressure, deal || snap || pressure === 1 ? 1 : 1 - Math.exp(-32 * dt), deal, snap, edge?.weight);
+            const cut = name === 'sortStack' && C.ik.chipCut(track.waypoints, t, refs.sortCount);
+            poseDigits(track.side, track.grip, pressure, deal || snap || pressure === 1 ? 1 : 1 - Math.exp(-32 * dt),
+              deal, snap, edge?.weight, name, cut);
           }
           if (free) {
             gripOffset[free].set(0, 0, 0);
@@ -824,7 +864,7 @@
     }
 
     function play(app, clipName, { refs = {}, ms, on = {}, onProgress } = {}) {
-      if (C.ik && C.handPaths?.PATHS[clipName]) return playPath(app, C.handPaths.PATHS[clipName], { refs, ms, on, onProgress });
+      if (C.ik && C.handPaths?.PATHS[clipName]) return playPath(app, C.handPaths.PATHS[clipName], { refs, ms, on, onProgress, name: clipName });
       if (clipName === 'armsRest') clearLean();
       const clip = C.gestures.CLIPS[clipName];
       if (!clip) return Promise.resolve();

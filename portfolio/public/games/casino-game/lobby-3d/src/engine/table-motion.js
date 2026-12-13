@@ -284,7 +284,8 @@
         }
       };
       await play('sortStack', {
-        refs: { shoe: touch(station, chips.length), target: touch(last, batches.at(-1).chips.length) },
+        refs: { shoe: touch(station, chips.length), target: touch(last, batches.at(-1).chips.length),
+          sortCount: batches.length },
         onProgress(t) {
           if (!current()) return;
           if (t > 0.46) spread(phase(t, 0.46, 0.83));
@@ -341,7 +342,7 @@
             if (upright) chip.rotation.y = 0;
           });
         },
-      }, paying ? 1 : 0.74);
+      }, paying ? 1 : 0.94);
       if (!current()) return;
       release();
       if (paying) paid += n;
@@ -562,7 +563,7 @@
       if (!last) {
         // Pull the fan in along its radius, clear of the chips and shoe.
         rack[0] = x * 0.84 / radius;
-        rack[2] = Math.max(0.49, z * 0.84 / radius);
+        rack[2] = Math.max(0.535, z * 0.84 / radius);
       }
       if (press?.[0] > 0.05 && target[0] <= 0.05) {
         // Keep the packet inside the deepest split fan at the two

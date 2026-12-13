@@ -434,7 +434,7 @@
     const bowTie = attachBowTie(group, bones.neck);
     group.scale.setScalar(0.96 + ((h >>> 9) % 9) * 0.01);   // 0.96–1.04
     return { group, bones, mixer: new THREE.AnimationMixer(group), hash: h, bowTie,
-      observer: opts.observer, railHeight: opts.railHeight };
+      observer: opts.observer, railHeight: opts.railHeight, blackjack: opts.blackjack };
   }
 
   // charImpl: same method contract as rig.js's rig object.
@@ -495,7 +495,8 @@
         // Small objects sit between the thumb and opposing fingertips,
         // further from the wrist than a flat card under the palm.
         pinch: Object.fromEntries(Object.entries({
-          chip: [0.082, 0.046, 0.015], ball: [0.060, 0.068, 0.012], rake: [0.016, 0.014, 0],
+          chip: [0.082, 0.046, 0.015], push: [0.108, 0.046, 0.015],
+          ball: [0.060, 0.068, 0.012], rake: [0.016, 0.014, 0],
           marker: [0.067, 0.044, 0.016],
           press: [0.133, 0.029, 0.022], pinch: [0.065, 0.044, 0.026], curl: [0, 0.013, 0],
         }).map(([name, [reach, depth, inset]]) => [name,
@@ -523,34 +524,47 @@
       const poses = {};
       for (const [name, angles] of Object.entries(C.ik.grips)) {
         const pose = bone.quaternion.clone();
-        if (digit === 4 && joint === 0) {
+        const yaw = C.ik.fingerYaw[name];
+        if (yaw && (digit === 4 || joint === 0)) {
+          pose.multiply(_q1.setFromAxisAngle(oppose, yaw[digit + joint]));
+        } else if (digit === 4 && joint === 0) {
           // Oppose the thumb to the working finger for each grip.
-          const opposition = { ball: 0.50, chip: 0.34, chipEdge: 0.34, marker: 0.43, rake: 0.23, service: 0.32, card: 0.47, open: 0.39,
+          const opposition = { ball: 0.50, chip: 0.34, marker: 0.43, rake: 0.23, service: 0.32, card: 0.47, open: 0.39,
             pinch: 0.47, press: 0.38 };
           pose.multiply(_q1.setFromAxisAngle(oppose, opposition[name] || 0.08));
         }
         poses[name] = pose.multiply(_q1.setFromAxisAngle(axis, angles[digit][joint])).normalize();
       }
-      fingers[side].push({ bone, poses, current: poses.relaxed.clone() });
+      const rest = built.blackjack ? poses.atRest : poses.relaxed;
+      fingers[side].push({ bone, digit, joint, poses, rest, current: rest.clone() });
     });
 
-    function applyFingerCurl(dt) {
+    function applyFingerCurl(dt, t) {
       const ease = 1 - Math.exp(-Math.max(0, dt) * 32);
       for (const side of ['L', 'R']) {
         const hand = activePath?.hands.find(h => h.side === side);
         const grip = hand && !hand.resting ? hand.grip : carrySide === side ? carryGrip : 'relaxed';
-        for (const { bone, poses, current } of fingers[side]) {
-          const weight = grip === 'relaxed' ? 1 : hand?.pressure ?? (grip === 'marker' ? 1 : walkWeight);
-          _q1.copy(poses.open).slerp(poses[grip] || poses.open, weight);
-          if (hand?.chain.rackPose) _q1.slerp(poses.chipEdge, hand.chain.rackPose.weight * weight);
+        const bank = grip === 'chip' && hand && C.ik.bankGrips[activePath.name];
+        const cut = bank === 'chipSort' && C.ik.chipCut(hand.wps, t, activePath.sortCount);
+        const weight = grip === 'relaxed' ? 1 : hand?.pressure ?? (grip === 'marker' ? 1 : walkWeight);
+        for (const { bone, digit, joint, poses, rest, current } of fingers[side]) {
+          if (bank) {
+            _q2.copy(poses[bank]);
+            if (hand.chain.rackPose) _q2.slerp(poses.chipEdge, hand.chain.rackPose.weight);
+            _q1.copy(poses.chipReady).slerp(_q2, C.ik.fingerPressure(weight, digit, joint, cut));
+          } else if (grip === 'relaxed' || activePath?.name === 'blackjackRest') _q1.copy(rest);
+          else _q1.copy(poses.open).slerp(poses[grip] || poses.open, weight);
           const deal = hand?.chain.deal;
-          if (deal) _q1.copy(poses.open).slerp(poses.press, deal.press).slerp(poses.pinch, deal.pinch);
+          if (deal) {
+            const ready = built.blackjack && activePath.path.sweep ? poses.chipReady : poses.open;
+            _q1.copy(ready).slerp(poses.press, deal.press).slerp(poses.pinch, deal.pinch);
+          }
           const snap = grip === 'ball' && activePath?.wheelPose?.snap;
           if (snap) _q1.slerp(poses.snap, snap);
-          // A service prop may stay attached through several paths or be
-          // cancelled instantly. Its pressure curve already supplies the
-          // blend and must be exact at the attach and release boundaries.
-          if (deal || snap || grip === 'service' || grip === 'marker' || grip === 'relaxed' || hand?.pressure === 1) current.copy(_q1);
+          // A second smoothing pass would lag behind the prop's pressure
+          // curve and push still-curled fingertips through the cloth.
+          if (deal || snap || grip === 'service' || grip === 'marker' || (bank && weight)
+              || (grip === 'relaxed' && (!built.blackjack || !activePath)) || hand?.pressure === 1) current.copy(_q1);
           else current.slerp(_q1, ease);
           bone.quaternion.copy(current);
         }
@@ -585,14 +599,17 @@
       // elbows inward through the ribcage when the hands reach forward.
       const flare = 0.48 - 0.31 * (ch.twinned || 0);
       const back = ch.rake ? 0.62 : 0.10 + (freeArm ? 0.46 * walkWeight : 0);
-      // Flare the collecting elbow sideways above the shoe and tray.
-      const lift = activePath?.path.sweep || activePath?.path.discard
-        ? Math.min(1, Math.hypot(appliedPathLean.fwd, appliedPathLean.side) / 0.68)
-        : activePath?.stance ? activePath.stance.flare * (activePath.hands[0].side === side ? 1 : 0.65) : 0;
-      _v2.set(side === 'L' ? flare : -flare, -1 + 1.12 * lift, -back).applyQuaternion(_q1);
+      // Let gravity bring the elbows towards the waist. Only the working
+      // elbow needs to clear the table, independently of the other arm.
+      const posture = activePath?.table;
+      const working = posture ? activePath.hands.find(h => h.side === side)?.pressure || 0 : 0;
+      const blend = posture ? C.ik.smooth((appliedPathLean.fwd - 0.04) / 0.34) : 0;
+      const outward = flare + (0.31 + 0.18 * working - flare) * blend;
+      _v2.set(side === 'L' ? outward : -outward, -1, -back - (0.35 - 0.21 * working) * blend).applyQuaternion(_q1);
       const r = C.ik.solveTwoBone({
         shoulder: s, target: [targetW.x, targetW.y, targetW.z],
         upperLen: ch.upperLen, foreLen: ch.foreLen, pole: [_v2.x, _v2.y, _v2.z],
+        minElbowY: posture ? activePath.minElbowY + Math.max(ch.clearance, 0.026 * working) : undefined,
       });
       aimBone(ch.upper, ch.restDirUpper, ch.upperRestQ,
         _v1.set(r.elbow[0] - s[0], r.elbow[1] - s[1], r.elbow[2] - s[2]), weight);
@@ -880,8 +897,11 @@
         // a chained gesture neither leaks nor loses the frame hook.
         if (activePath) activePath.finish();
         const entry = {
-          token, gen, path, hands, on, dur, onProgress, holdAtEnd, t0: performance.now(),
+          token, gen, name, path, hands, on, dur, onProgress, holdAtEnd, t0: performance.now(),
+          table: C.handPaths.tableReach(path),
+          minElbowY: group.getWorldPosition(_v1).y + 0.961,
           pitchVelocity: callRefs.pitchVelocity,
+          sortCount: callRefs.sortCount,
           stance: path.wager && C.rig.wagerStance(group, refs.shoe, hands[0].side, bones),
           leanKeys: makeLeanKeys(hands, path),
           freeArm: hands.length === 1 && idleAction ? {
@@ -911,6 +931,13 @@
     // that would otherwise pitch the entire torso back and forth.
     function makeLeanKeys(hands, path) {
       const keys = [{ at: 0, ...appliedPathLean }];
+      if (path.blackjack) {
+        // The body stays centred through repeated draws. Only the
+        // forearms follow the fast turn and pitch of the card.
+        const ready = { yaw: 0.19, fwd: 0.26, side: 0.045, forward: 0.045 };
+        return [...keys, { at: 0.17, ...ready }, { at: 0.50, ...ready, side: 0.006 },
+          { at: 0.83, ...ready, side: 0, fwd: 0.31 }, { at: 1, ...ready }];
+      }
       if (path.wheel) {
         // Shift over the pocket once. Avoid making the shoulders chase
         // the much quicker hand movements on the race and number ring.
@@ -926,6 +953,10 @@
         // Re-aiming the torso at that instant would snap it to the
         // midpoint of the two hands as the receiving arm joins in.
         if (path.sweep && at <= 0.01) continue;
+        // The hand lowers into the tray on its own. Avoid bobbing the
+        // head twice for every colour in the payment.
+        if (path === C.handPaths.PATHS.returnToRack && (at < 0.41 || (at > 0.55 && at < 1))) continue;
+        if (path === C.handPaths.PATHS.takeFromRack && at < 0.28) continue;
         if (at === 1 && hands.every(h => h.wps[h.wps.length - 1].rest)) {
           keys.push({ at, yaw: 0, fwd: 0, side: 0 });
           break;
@@ -968,13 +999,26 @@
       const i = Math.max(1, keys.findIndex(k => k.at >= t));
       const a = keys[i - 1], b = keys[i];
       const u = C.ik.smooth((t - a.at) / (b.at - a.at));
-      const lerp = k => a[k] + (b[k] - a[k]) * u;
-      return { yaw: lerp('yaw'), fwd: lerp('fwd'), side: lerp('side') };
+      const lerp = k => (a[k] || 0) * (1 - u) + (b[k] || 0) * u;
+      return { yaw: lerp('yaw'), fwd: lerp('fwd'), side: lerp('side'), shift: lerp('shift'), forward: lerp('forward') };
     }
 
     // Distribute a reach between lower back, thorax and collarbones.
     // Move the shoulders before the IK pass so palm contact remains exact.
-    function applyLean({ yaw, fwd, side }) {
+    const thighs = ['thigh_l', 'thigh_r'].map(name => group.getObjectByName(name)).filter(Boolean);
+    function applyLean({ yaw, fwd, side, shift = 0, forward = 0 }) {
+      if (shift || forward) {
+        // Shift over the planted feet. Counter-rotate the thighs so the
+        // dealer doesn't drag both shoes sideways with the upper body.
+        const distance = Math.hypot(shift, forward);
+        const frame = group.getWorldQuaternion(_q1);
+        const delta = _v1.set(shift, -distance * distance / 1.7, forward).applyQuaternion(frame);
+        delta.applyQuaternion(bones.hips.parent.getWorldQuaternion(_q2).invert());
+        bones.hips.position.addScaledVector(delta, 1 / bones.hips.parent.getWorldScale(_v2).x);
+        const axis = _v1.set(forward, 0, -shift).normalize().applyQuaternion(frame);
+        axis.applyQuaternion(bones.hips.getWorldQuaternion(_q2).invert());
+        for (const thigh of thighs) thigh.quaternion.premultiply(_q2.setFromAxisAngle(axis, distance / 0.85));
+      }
       // Rotate the base of the spine around the hip joint as well as
       // flexing the vertebrae. Hips and feet remain in the mocap stance.
       bones.spine.position.applyQuaternion(_q1.setFromAxisAngle(_v1.set(1, 0, 0), fwd));
@@ -1011,7 +1055,7 @@
         appliedPathLean = { yaw: 0, fwd: 0, side: 0 };
         if (!recovery) return;
         const t = C.ik.smooth((performance.now() - recovery.t0) / 285);
-        for (const key of ['yaw', 'fwd', 'side']) appliedPathLean[key] = recovery.lean[key] * (1 - t);
+        for (const key of Object.keys(recovery.lean)) appliedPathLean[key] = recovery.lean[key] * (1 - t);
         applyLean(appliedPathLean);
         for (const { bone, from } of recovery.arms) bone.quaternion.slerp(from, 1 - t);
         if (t >= 1) recovery = null;
@@ -1047,12 +1091,14 @@
         }
         const span = Math.max(1e-4, cur.at - prevAt);
         const st = Math.min(1, (t - prevAt) / span);
-        const e = ap.path.deal || ap.path.markerReach || ap.path.feltLean ? C.ik.smooth(st) : cur.ease(st);
+        const smoothPath = ap.path.blackjack || ap.name === 'blackjackRest' || ap.table;
+        const e = smoothPath || ap.path.deal || ap.path.markerReach || ap.path.feltLean ? C.ik.smooth(st) : cur.ease(st);
         const pos = _v1.copy(prevPos).lerp(cur.pos, e);
         if (cur.radius) C.handPaths.wheelArc(pos, prevPos, cur.pos, e, cur.radius);
-        pos.y += cur.arc * 4 * st * (1 - st);
+        const lift = 4 * st * (1 - st);
+        pos.y += cur.arc * (smoothPath ? lift * lift : lift);
         if (ap.path.deal && h.side === 'L') pos.y -= C.handPaths.drawDrop(t);
-        if (ap.pitchVelocity && h.side === 'R') pos.addScaledVector(ap.pitchVelocity, C.handPaths.flick(t));
+        if (ap.pitchVelocity && h.side === 'R') pos.addScaledVector(ap.pitchVelocity, C.handPaths.flick(t, ap.path.blackjack));
         if (!h._pathPos) h._pathPos = new THREE.Vector3();
         h._pathPos.copy(pos);
         h.pressure = C.ik.gripWeight(h.wps, t, ap.dur, h.grip);
@@ -1091,12 +1137,16 @@
       for (const h of ap.hands) {
         // Raise the wrist as the fingertips curl around a small object.
         // Keep the object contact itself on the authored trajectory.
-        const offset = h.chain.pinch[h.grip];
+        const offset = h.chain.pinch[ap.name === 'pushPayout' ? 'push' : h.grip];
         if (ap.path.rackPose) h.chain.rackPose = ap.path.rackPose(h.side, t);
         if (ap.wheelPose && h.side === 'L') h.chain.wheelPitch = 0.47 * ap.wheelPose.drive;
         if (ap.path.deal || ap.path.discard) {
           const pose = ap.path.discard ? C.handPaths.discardPose : C.handPaths.cardPose;
-          const deal = h.chain.deal = pose(h.side, t);
+          const deal = h.chain.deal = pose(h.side, t, ap.path.blackjack);
+          if (ap.path.blackjack && h.side === 'R') {
+            // Keep the cuff above the rack as the palm turns down.
+            deal.pitch = 0.19 * C.ik.smooth((t - 0.70) / 0.13);
+          }
           h.chain.gripOffset.copy(h.chain.pinch.press).multiplyScalar(deal.press)
             .lerp(h.chain.pinch.pinch, deal.pinch);
           // The fingertip sweeps an arc as the two distal joints close.
@@ -1108,13 +1158,16 @@
           h.chain.gripOffset.copy(h.chain.pinch.pinch).multiplyScalar(pose.pinch);
         } else if (offset) h.chain.gripOffset.copy(offset).multiplyScalar(h.pressure);
         if (ap.path.sweep) {
-          // At the outer seats the shoe and discard tray sit between
-          // the elbow and card. Point outwards and flex the wrist down
-          // so only the fingertips descend to the face of the card.
+          // Keep the palm in line with the forearm. The index and
+          // middle fingers press the face, with a slight outward turn.
           const x = group.worldToLocal(h._pathPos.clone()).x;
+          const edge = C.ik.smooth((Math.abs(x) - 0.30) / 0.37);
+          // Clear the shoe and the raised discard stock only as the
+          // forearm crosses them. Keep the wrist pointed along the fan.
+          h.chain.clearance = edge * (h.side === 'L' ? 0.151 : 0.099);
           h.chain.deal = {
-            weight: C.ik.smooth((Math.abs(x) - 0.26) / 0.42), pitch: 0.82,
-            yaw: h.side === 'L' ? 1.24 : -1.24, press: h.pressure, pinch: 0, roll: 0,
+            weight: Math.max(edge, 0.52 * h.pressure), pitch: 0.52 + 0.36 * edge,
+            yaw: h.side === 'L' ? 0.35 : -0.35, press: h.pressure, pinch: 0, roll: 0,
           };
         }
         h.chain.twinned = proximity;
@@ -1130,7 +1183,13 @@
       }
       // Brace after the reaching shoulder and chest settle.
       if (ap.freeArm) {
-        if (ap.path.feltLean) {
+        if (ap.table) {
+          const brace = ap.stance
+            ? C.ik.smooth(t / 0.39) - 0.47 * C.ik.smooth((t - 0.48) / 0.32)
+            : C.ik.smooth((appliedPathLean.fwd - 0.24) / 0.44);
+          const sign = ap.freeArm.side === 'L' ? 1 : -1;
+          freeTarget.lerp(group.localToWorld(_v1.set(sign * 0.36, 0.98, 0.58)), brace);
+        } else if (ap.path.feltLean) {
           const brace = C.ik.smooth((appliedPathLean.fwd - 0.46) / 0.38);
           const across = ap.freeArm.side === 'L' ? 0.36 : -0.36;
           freeTarget.lerp(group.localToWorld(_v1.set(across, 0.97, 0.46)), brace);
@@ -1140,7 +1199,7 @@
         const { side, from } = ap.freeArm;
         applyPalmIK(side, from.clone().lerp(freeTarget, C.ik.smooth((now - ap.t0) / 310)), 1);
       }
-      applyFingerCurl(dt);
+      applyFingerCurl(dt, t);
       // Solve both hands before notifying listeners. A skipped frame can
       // cross multiple events, including a two-hand transfer.
       for (const h of ap.hands) {
@@ -1171,7 +1230,7 @@
     // A constant track (or a throttled mixer) may skip a property write.
     // Restore the unmodified pose first, so additive head and shoulder
     // motion can never accumulate from the preceding frame.
-    const layers = [bones.spine, bones.chest, bones.neck, bones.head,
+    const layers = [bones.hips, ...thighs, bones.spine, bones.chest, bones.neck, bones.head,
       bones.shoulderL, bones.shoulderR].map(bone => ({
       bone, rotation: bone.quaternion.clone(), position: bone.position.clone(),
     }));
@@ -1208,6 +1267,7 @@
         chain.cuff.position.copy(chain.hand.position);
         chain.gripOffset.set(0, 0, 0);
         chain.twinned = 0;
+        chain.clearance = 0;
         chain.deal = null;
         chain.rackPose = null;
         chain.wheelPitch = 0;

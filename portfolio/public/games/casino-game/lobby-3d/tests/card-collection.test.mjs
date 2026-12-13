@@ -69,7 +69,7 @@ for (const [game, seed, used, bust] of [
   const surface = L.feltY + discard.userData.surface;
   table.userData.discard = discard;
   let dealer;
-  C.character.attach(app, root, { seed }, impl => { dealer = impl; });
+  C.character.attach(app, root, { seed, blackjack: game === 'blackjack' }, impl => { dealer = impl; });
   dealer.setIdle(app);
   const review = seed === 'review-blackjack';
   const live = [], cards = [];
@@ -121,6 +121,24 @@ for (const [game, seed, used, bust] of [
           assert.ok(clearance > (elbow ? 0.05 : 0.03), bone + ' clips the felt during ' + name);
           if (previous[bone]) assert.ok(previous[bone].distanceTo(pos) < 0.05, bone + ' jumped during ' + name);
           previous[bone] = pos;
+        }
+        if (review) {
+          // The close-up at the chip rack exposed a raised spare elbow
+          // and a bent wrist even when the fingertips hit every mark.
+          const joint = name => dealer.group.getObjectByName(name).getWorldPosition(new T.Vector3());
+          assert.ok(previous.Head.y - table.position.y > 1.18, 'head stays above the bank');
+          assert.ok(Math.abs(joint('upperarm_l').y - joint('upperarm_r').y) < 0.17, 'shoulders stay balanced');
+          for (const side of ['l', 'r']) {
+            const shoulder = joint('upperarm_' + side);
+            const elbow = previous['lowerarm_' + side], wrist = previous['hand_' + side];
+            const fingers = joint('middle_01_' + side).sub(wrist);
+            assert.ok(wrist.clone().sub(elbow).angleTo(fingers) < 1.1, name + ' wrist folds back');
+            assert.ok(shoulder.y > elbow.y + 0.04, name + ' elbow above shoulder');
+            if (name === 'sweepStart' && side === 'l' && t >= 0.64) {
+              const sleeve = table.worldToLocal(elbow.clone().lerp(wrist, 0.55));
+              assert.ok(sleeve.y > L.feltY + 0.210, 'sleeve clears the shoe during pickup');
+            }
+          }
         }
         const releasing = (name === 'sweepDealer' || name === 'sweepFinish') && t > 0.85;
         if (first && name.startsWith('sweep') && !releasing) {

@@ -6,7 +6,7 @@ const HP = globalThis.CASINO.handPaths;
 
 const IK_ACTIONS = ['dealCard', 'sweepChips', 'payChips', 'spinReach', 'spinFollow',
   'placeDolly', 'tapRack', 'washCards', 'shuffleRiffle',
-  'sortStack', 'takeFromRack', 'returnToRack', 'pushPayout',
+  'sortStack', 'takeFromRack', 'returnToRack', 'pushPayout', 'blackjackDeal', 'blackjackRest',
   'baccaratDeal', 'baccaratRest', 'baccaratCollect', 'rouletteLaunch', 'rouletteLaunchReverse'];
 
 test('every IK action has a valid path', () => {

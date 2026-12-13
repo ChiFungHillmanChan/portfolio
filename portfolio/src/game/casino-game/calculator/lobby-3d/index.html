@@ -9146,7 +9146,7 @@ THREE.SkeletonUtils = { clone };
       if (t <= clear) return draw(t);
       flatten();
       const left = side === 'L';
-      const pose = C.handPaths.cardPose(side, t);
+      const pose = C.handPaths.cardPose(side, t, layout === C.layouts.blackjack);
       const pivot = left ? 1 - C.ik.smooth((t - clear) / (0.49 - clear)) : 0;
       // Pivot about the pad, then about the pinched rear corner. The two
       // anchors describe the identical card plane at the transfer frame.
@@ -10224,7 +10224,8 @@ THREE.SkeletonUtils = { clone };
         }
       };
       await play('sortStack', {
-        refs: { shoe: touch(station, chips.length), target: touch(last, batches.at(-1).chips.length) },
+        refs: { shoe: touch(station, chips.length), target: touch(last, batches.at(-1).chips.length),
+          sortCount: batches.length },
         onProgress(t) {
           if (!current()) return;
           if (t > 0.46) spread(phase(t, 0.46, 0.83));
@@ -10281,7 +10282,7 @@ THREE.SkeletonUtils = { clone };
             if (upright) chip.rotation.y = 0;
           });
         },
-      }, paying ? 1 : 0.74);
+      }, paying ? 1 : 0.94);
       if (!current()) return;
       release();
       if (paying) paid += n;
@@ -10502,7 +10503,7 @@ THREE.SkeletonUtils = { clone };
       if (!last) {
         // Pull the fan in along its radius, clear of the chips and shoe.
         rack[0] = x * 0.84 / radius;
-        rack[2] = Math.max(0.49, z * 0.84 / radius);
+        rack[2] = Math.max(0.535, z * 0.84 / radius);
       }
       if (press?.[0] > 0.05 && target[0] <= 0.05) {
         // Keep the packet inside the deepest split fan at the two
@@ -10737,22 +10738,24 @@ THREE.SkeletonUtils = { clone };
   function wagerStance(group, pickup, side, joints) {
     const skinned = !!joints.hips;
     const spot = group.worldToLocal(new THREE.Vector3(...pickup)).multiply(group.scale);
-    const dx = Math.sign(spot.x) * Math.max(0, Math.abs(spot.x) - 0.27) * 0.78;
-    const dz = skinned ? 0.155 : 0.095;
+    const dx = Math.sign(spot.x) * Math.max(0, Math.abs(spot.x) - 0.27) * 0.84;
+    const dz = 0.155;
     const legs = ['L', 'R'].map(key => ({
       leads: key === side,
       joint: skinned ? group.getObjectByName('thigh_' + key.toLowerCase()) : joints['hip' + key],
     }));
     const hand = joints[(skinned ? 'hand' : 'wrist') + side];
     const shoulder = joints['shoulder' + side];
-    const sleeve = skinned ? [joints['foreArm' + side].position, hand.position] : [shoulder.scale, hand.scale];
+    // Keep the skinned sleeve continuous on the longest reach. Sliding
+    // the wrist bone out of the jacket exposes skin behind the cuff.
+    const sleeve = skinned ? joints['upperArm' + side] : shoulder;
     // The procedural jacket is rigid. Carry the collar and the seam
     // with the shoulder so the sleeve cannot detach on a long reach.
     const jacket = skinned ? [] : joints.spine.children.flatMap(child =>
       child.isMesh ? [child.position, child.scale] : [child.position]);
     const cuffs = skinned ? [] : [...shoulder.children, ...joints['elbow' + side].children]
       .filter(child => child.isMesh).map(child => child.scale);
-    const state = [group.position, ...legs.map(leg => leg.joint.quaternion), joints.spine.position, ...sleeve];
+    const state = [group.position, ...legs.map(leg => leg.joint.quaternion), joints.spine.position, sleeve.scale, hand.scale];
     if (skinned) state.push(joints.chest.position, shoulder.position);
     else state.push(...jacket, ...cuffs);
     const rest = state.map(value => value.clone());
@@ -10764,7 +10767,6 @@ THREE.SkeletonUtils = { clone };
       joint.position.addScaledVector(local, amount / joint.parent.getWorldScale(new THREE.Vector3()).x);
     };
     return {
-      flare: 0,
       reset() {
         if (moved) state.forEach((value, i) => value.copy(rest[i]));
         moved = false;
@@ -10773,7 +10775,6 @@ THREE.SkeletonUtils = { clone };
         state.forEach((value, i) => rest[i].copy(value));
         moved = true;
         const ramp = (a, b) => C.ik.smooth((t - a) / (b - a));
-        this.flare = ramp(0, 0.16) - ramp(0.83, 1);
         const weight = ramp(0, 0.35) - ramp(0.49, 0.79);
         group.position.x += dx * weight;
         group.position.z += dz * weight;
@@ -10792,15 +10793,15 @@ THREE.SkeletonUtils = { clone };
         delta.y = 0;
         const gap = delta.length();
         if (gap < 0.002) return false;
-        const distance = Math.min(0.42, gap * 1.06);
+        const distance = Math.min(0.42, gap * (skinned ? 1.06 : 1.19));
         delta.normalize();
         shift(joints.spine, delta, distance * (skinned ? 0.14 : 0.18));
         if (skinned) shift(joints.chest, delta, distance * 0.18);
         else for (const vector of jacket) vector.y *= 1 + distance * 0.32 / 0.46;
         shift(shoulder, delta, distance * (skinned ? 0.23 : 0.08));
         const scale = 1 + distance * 0.45 / 0.56;
-        sleeve[0].multiplyScalar(scale);
-        sleeve[1].multiplyScalar(skinned ? scale : 1 / scale);
+        sleeve.scale.multiplyScalar(scale);
+        hand.scale.multiplyScalar(1 / scale);
         for (const cuff of cuffs) { cuff.x /= scale; cuff.z /= scale; }
         return true;
       },
@@ -10888,7 +10889,7 @@ THREE.SkeletonUtils = { clone };
     return hand;
   }
 
-  function makeHumanRig({ suit = '#1a1a1a', shirt = '#f2f0e8', seed = '', railHeight } = {}) {
+  function makeHumanRig({ suit = '#1a1a1a', shirt = '#f2f0e8', seed = '', railHeight, blackjack } = {}) {
     const h = hashSeed(seed || Math.floor(performance.now()));
     // >>> keeps the shifted index unsigned — a signed >> on a hash above 2^31
     // went negative, so HAIRS[-4]/VESTS[-4] were undefined and THREE fell
@@ -11089,6 +11090,17 @@ THREE.SkeletonUtils = { clone };
     const _q = new THREE.Quaternion();
     let activePathHook = null;
     let serviceLean = 0, serviceSide = 0, serviceYaw = 0;
+    function shiftHips(x, z) {
+      spine.position.x = x;
+      spine.position.z = z;
+      for (const sign of [-1, 1]) {
+        const hip = joints[sign > 0 ? 'hipL' : 'hipR'];
+        hip.position.x = sign * 0.085 + x;
+        hip.position.z = z;
+        hip.rotation.x = z / HIP_Y;
+        hip.rotation.z = -x / HIP_Y;
+      }
+    }
     const gripOffset = { L: new THREE.Vector3(), R: new THREE.Vector3() };
     const pinch = { ball: [0.024, -0.029, 0.021], chip: [0.021, -0.007, 0.022],
       marker: [0.021, -0.007, 0.022], rake: [0.005, -0.021, 0.022] };
@@ -11096,6 +11108,7 @@ THREE.SkeletonUtils = { clone };
     const edgeOffset = new THREE.Vector3(0.027, -0.014, 0.029);
     let neutralLook = null;
     function clearLean() {
+      if (spine.position.x || spine.position.z) shiftHips(0, 0);
       spine.rotation.x -= serviceLean;
       spine.rotation.z += serviceSide;
       spine.rotation.y -= serviceYaw;
@@ -11103,23 +11116,38 @@ THREE.SkeletonUtils = { clone };
       if (neutralLook) neck.rotation.copy(neutralLook);
       neutralLook = null;
     }
-    function poseDigits(side, grip = 'relaxed', pressure = 1, ease = 1, deal, snap = 0, edge = 0) {
-      const { grips } = C.ik;
-      const shape = grips[grip] || grips.open;
+    function poseDigits(side, grip = 'relaxed', pressure = 1, ease = 1, deal, snap = 0, edge = 0, path, cut) {
+      const { grips, fingerYaw } = C.ik;
+      const bank = grip === 'chip' && C.ik.bankGrips[path];
+      const pose = bank || (grip === 'relaxed' && blackjack ? 'atRest' : grip);
+      const shape = grips[pose] || grips.open;
+      const sign = side === 'L' ? 1 : -1;
+      if (bank && pressure) ease = 1;
       digits[side].forEach((joints, digit) => {
         joints.forEach((joint, i) => {
-          const open = grips.open[digit][i];
-          let angle = open + (shape[digit][i] - open) * pressure;
-          if (edge) angle += (grips.chipEdge[digit][i] - angle) * edge * pressure;
+          const open = (bank ? grips.chipReady : grips.open)[digit][i];
+          const weight = bank ? C.ik.fingerPressure(pressure, digit, i, cut) : pressure;
+          let bend = shape[digit][i];
+          if (edge) bend += (grips.chipEdge[digit][i] - bend) * edge;
+          // The procedural pads extend past the terminal joint. Arch
+          // the longer middle finger to keep both pads on the same rim.
+          if (bank && digit === 1) bend += [-0.32, 0.27, 0.17][i];
+          else if (bank && !i && digit < 4) bend -= 0.09;
+          let angle = open + (bend - open) * weight;
           if (snap) angle += (grips.snap[digit][i] - angle) * snap;
           if (deal) {
             const draw = open + (grips.press[digit][i] - open) * deal.press;
-            const bend = grips.pinch[digit][i] + (digit < 2 && i === 0 ? 0.18 : 0);
-            angle = draw + (bend - draw) * deal.pinch;
+            const pinch = grips.pinch[digit][i] + (digit < 2 && i === 0 ? 0.18 : 0);
+            angle = draw + (pinch - draw) * deal.pinch;
           }
           const thumb = digit === 4 && i === 0;
           joint.rotation.x += (angle + (thumb ? 0.56 : 0) - joint.rotation.x) * ease;
-          if (thumb) {
+          if (thumb && bank) {
+            const close = bank === 'chipPush' ? 0 : weight;
+            joint.position.y = -0.006 - 0.0035 * close;
+            joint.position.z = 0.029;
+            joint.rotation.y += (sign * (0.49 * close - 0.43) - joint.rotation.y) * ease;
+          } else if (thumb) {
             const pinching = ['rake', 'chip', 'marker', 'service', 'ball'].includes(grip);
             // The short fallback thumb has two joints. Advance its base
             // around the palm as the pads oppose one another at the edge.
@@ -11127,6 +11155,11 @@ THREE.SkeletonUtils = { clone };
             joint.position.set(joint.position.x, -0.006 - 0.014 * oppose, 0.029 + 0.031 * oppose);
             const target = (side === 'L' ? -1 : 1) * (0.50 - (pinching ? 0.78 * pressure : 0.69 * oppose));
             joint.rotation.y += (target - joint.rotation.y) * ease;
+          } else if (!i || digit === 4) {
+            const key = digit + i;
+            const ready = bank ? fingerYaw.chipReady[key] : 0;
+            const yaw = fingerYaw[pose]?.[key] || 0;
+            joint.rotation.y += (sign * (ready + (yaw - ready) * weight) - joint.rotation.y) * ease;
           }
         });
       });
@@ -11171,12 +11204,13 @@ THREE.SkeletonUtils = { clone };
       return handContactWorld(side);
     }
 
-    function poseArm(side, target, palmAnchor, proximity = 0, deal, wheelPitch = 0, rake, lift = 0) {
+    function poseArm(side, target, palmAnchor, proximity = 0, deal, wheelPitch = 0, rake, table = false) {
       const shoulder = joints['shoulder' + side], elbow = joints['elbow' + side], wrist = joints['wrist' + side];
       const rootQ = group.getWorldQuaternion(new THREE.Quaternion());
       const scale = shoulder.getWorldScale(new THREE.Vector3()).x;
       const flare = 0.48 - 0.31 * proximity;
-      const pole = new THREE.Vector3(side === 'L' ? flare : -flare, -1 + 1.12 * lift, rake ? -0.62 : -0.1);
+      const pole = new THREE.Vector3(side === 'L' ? flare : -flare, -1, rake ? -0.62 : table ? -0.24 : -0.1);
+      const minElbowY = table ? group.getWorldPosition(new THREE.Vector3()).y + 0.987 : undefined;
       pole.applyQuaternion(rake && group.parent ? group.parent.getWorldQuaternion(new THREE.Quaternion()) : rootQ);
       const wristTarget = target.clone();
       const passes = palmAnchor ? (gripOffset[side].lengthSq() ? 5 : 3) : 1;
@@ -11184,7 +11218,7 @@ THREE.SkeletonUtils = { clone };
         const s = shoulder.getWorldPosition(new THREE.Vector3());
         const limited = C.ik.clampTableReach(s.toArray(), wristTarget.toArray(), (UPPER + FORE) * scale * 0.97);
         const solved = C.ik.solveTwoBone({ shoulder: s.toArray(), target: limited,
-          upperLen: UPPER * scale, foreLen: FORE * scale, pole: pole.toArray() });
+          upperLen: UPPER * scale, foreLen: FORE * scale, pole: pole.toArray(), minElbowY });
         const aim = (joint, from, to) => {
           const dir = new THREE.Vector3(...to).sub(from).normalize();
           dir.applyQuaternion(joint.parent.getWorldQuaternion(new THREE.Quaternion()).invert());
@@ -11229,7 +11263,7 @@ THREE.SkeletonUtils = { clone };
       }
     }
 
-    function playPath(app, path, { refs: incoming = {}, ms, on = {}, onProgress }) {
+    function playPath(app, path, { refs: incoming = {}, ms, on = {}, onProgress, name }) {
       const refs = { ...lastRefs, ...incoming };
       if (Object.values(path.hands).some(wps => wps.some(w => w.ref && !refs[w.ref]))) return Promise.resolve();
       Object.assign(lastRefs, incoming);
@@ -11239,6 +11273,7 @@ THREE.SkeletonUtils = { clone };
       const startLook = neck.rotation.clone();
       neutralLook ??= startLook;
       const initialLean = serviceLean;
+      const startX = spine.position.x, startZ = spine.position.z;
       const token = ++tokens.arms, gen = app.roomGen, t0 = performance.now(), duration = ms || path.dur;
       const rotation = group.getWorldQuaternion(new THREE.Quaternion());
       let hands = path.hands;
@@ -11279,15 +11314,16 @@ THREE.SkeletonUtils = { clone };
               previousAt = waypoint.at; previous = waypoint.pos;
             }
             const portion = Math.min(1, Math.max(0, (t - previousAt) / (current.at - previousAt)));
-            const ease = path.deal || path.markerReach || path.feltLean || (wheel && !current.ease)
+            const ease = path.deal || name === 'blackjackRest' || path.markerReach || path.feltLean || (wheel && !current.ease)
               ? C.ik.smooth : C.tween.easings[current.ease || 'inOutCubic'];
             const u = ease(portion);
             const position = previous.clone().lerp(current.pos, u);
             if (current.radius) C.handPaths.wheelArc(position, previous, current.pos, u, current.radius);
-            position.y += (current.arc || 0) * 4 * portion * (1 - portion);
+            const lift = 4 * portion * (1 - portion);
+            position.y += (current.arc || 0) * (path.blackjack || name === 'blackjackRest' || C.handPaths.tableReach(path) ? lift * lift : lift);
             if (path.deal && track.side === 'L') position.y -= C.handPaths.drawDrop(t);
             if (incoming.pitchVelocity && track.side === 'R') {
-              position.addScaledVector(incoming.pitchVelocity, C.handPaths.flick(t));
+              position.addScaledVector(incoming.pitchVelocity, C.handPaths.flick(t, path.blackjack));
             }
             track.position = position;
             gaze.add(position);
@@ -11300,6 +11336,9 @@ THREE.SkeletonUtils = { clone };
           // shorter forearm needs the left shoulder a little farther in.
           const reach = path.markerReach?.(gaze.z);
           const felt = path.feltLean?.(gaze, tracks[0].side);
+          if (!stance && (felt?.forward || startX || startZ)) {
+            shiftHips(approach(startX, felt?.shift || 0), approach(startZ, felt?.forward || 0));
+          }
           const lean = approach(initialLean, path.markerReach ? 0.24 + 0.98 * reach
             : felt ? felt.fwd * 1.16 : service ? 0.20 : Math.max(0, Math.min(0.41, (gaze.z - 0.10) * 0.96)));
           const side = approach(initialSide, path.markerReach ? -0.19 * reach
@@ -11324,10 +11363,10 @@ THREE.SkeletonUtils = { clone };
             const deal = path.packet
               ? C.handPaths.packetPose(track.side, t, pressure, path === C.handPaths.PATHS.rifflePacket)
               : path.discard ? C.handPaths.discardPose(track.side, t)
-              : path.deal && C.handPaths.cardPose(track.side, t);
+              : path.deal && C.handPaths.cardPose(track.side, t, path.blackjack);
             if (deal || pinch[track.grip]) {
               if (deal) offset.copy(pressOffset).multiplyScalar(deal.press).lerp(edgeOffset, deal.pinch);
-              else offset.set(...pinch[track.grip]).multiplyScalar(pressure);
+              else offset.set(...(name === 'pushPayout' ? [0.021, -0.007, 0.050] : pinch[track.grip])).multiplyScalar(pressure);
               if (path.markerReach) offset.z += 0.025 * reach;
               if (track.side === 'L') offset.x *= -1;
             }
@@ -11337,11 +11376,13 @@ THREE.SkeletonUtils = { clone };
             const snap = wheel && track.side === 'R' ? wheel.snap : 0;
             const edge = path.rackPose?.(track.side, t);
             poseArm(track.side, track.position, path.anchor === 'palm', proximity, deal || edge,
-              driving ? 0.47 * wheel.drive : 0, null, stance?.flare);
+              driving ? 0.47 * wheel.drive : 0, null, C.handPaths.tableReach(path));
             if (stance && stance.extend(track.position, handContactWorld(track.side))) {
-              poseArm(track.side, track.position, true, 0, null, 0, null, stance.flare);
+              poseArm(track.side, track.position, true, 0, null, 0, null, true);
             }
-            poseDigits(track.side, track.grip, pressure, deal || snap || pressure === 1 ? 1 : 1 - Math.exp(-32 * dt), deal, snap, edge?.weight);
+            const cut = name === 'sortStack' && C.ik.chipCut(track.waypoints, t, refs.sortCount);
+            poseDigits(track.side, track.grip, pressure, deal || snap || pressure === 1 ? 1 : 1 - Math.exp(-32 * dt),
+              deal, snap, edge?.weight, name, cut);
           }
           if (free) {
             gripOffset[free].set(0, 0, 0);
@@ -11500,7 +11541,7 @@ THREE.SkeletonUtils = { clone };
     }
 
     function play(app, clipName, { refs = {}, ms, on = {}, onProgress } = {}) {
-      if (C.ik && C.handPaths?.PATHS[clipName]) return playPath(app, C.handPaths.PATHS[clipName], { refs, ms, on, onProgress });
+      if (C.ik && C.handPaths?.PATHS[clipName]) return playPath(app, C.handPaths.PATHS[clipName], { refs, ms, on, onProgress, name: clipName });
       if (clipName === 'armsRest') clearLean();
       const clip = C.gestures.CLIPS[clipName];
       if (!clip) return Promise.resolve();
@@ -12059,7 +12100,7 @@ THREE.SkeletonUtils = { clone };
     const bowTie = attachBowTie(group, bones.neck);
     group.scale.setScalar(0.96 + ((h >>> 9) % 9) * 0.01);   // 0.96–1.04
     return { group, bones, mixer: new THREE.AnimationMixer(group), hash: h, bowTie,
-      observer: opts.observer, railHeight: opts.railHeight };
+      observer: opts.observer, railHeight: opts.railHeight, blackjack: opts.blackjack };
   }
 
   // charImpl: same method contract as rig.js's rig object.
@@ -12120,7 +12161,8 @@ THREE.SkeletonUtils = { clone };
         // Small objects sit between the thumb and opposing fingertips,
         // further from the wrist than a flat card under the palm.
         pinch: Object.fromEntries(Object.entries({
-          chip: [0.082, 0.046, 0.015], ball: [0.060, 0.068, 0.012], rake: [0.016, 0.014, 0],
+          chip: [0.082, 0.046, 0.015], push: [0.108, 0.046, 0.015],
+          ball: [0.060, 0.068, 0.012], rake: [0.016, 0.014, 0],
           marker: [0.067, 0.044, 0.016],
           press: [0.133, 0.029, 0.022], pinch: [0.065, 0.044, 0.026], curl: [0, 0.013, 0],
         }).map(([name, [reach, depth, inset]]) => [name,
@@ -12148,34 +12190,47 @@ THREE.SkeletonUtils = { clone };
       const poses = {};
       for (const [name, angles] of Object.entries(C.ik.grips)) {
         const pose = bone.quaternion.clone();
-        if (digit === 4 && joint === 0) {
+        const yaw = C.ik.fingerYaw[name];
+        if (yaw && (digit === 4 || joint === 0)) {
+          pose.multiply(_q1.setFromAxisAngle(oppose, yaw[digit + joint]));
+        } else if (digit === 4 && joint === 0) {
           // Oppose the thumb to the working finger for each grip.
-          const opposition = { ball: 0.50, chip: 0.34, chipEdge: 0.34, marker: 0.43, rake: 0.23, service: 0.32, card: 0.47, open: 0.39,
+          const opposition = { ball: 0.50, chip: 0.34, marker: 0.43, rake: 0.23, service: 0.32, card: 0.47, open: 0.39,
             pinch: 0.47, press: 0.38 };
           pose.multiply(_q1.setFromAxisAngle(oppose, opposition[name] || 0.08));
         }
         poses[name] = pose.multiply(_q1.setFromAxisAngle(axis, angles[digit][joint])).normalize();
       }
-      fingers[side].push({ bone, poses, current: poses.relaxed.clone() });
+      const rest = built.blackjack ? poses.atRest : poses.relaxed;
+      fingers[side].push({ bone, digit, joint, poses, rest, current: rest.clone() });
     });
 
-    function applyFingerCurl(dt) {
+    function applyFingerCurl(dt, t) {
       const ease = 1 - Math.exp(-Math.max(0, dt) * 32);
       for (const side of ['L', 'R']) {
         const hand = activePath?.hands.find(h => h.side === side);
         const grip = hand && !hand.resting ? hand.grip : carrySide === side ? carryGrip : 'relaxed';
-        for (const { bone, poses, current } of fingers[side]) {
-          const weight = grip === 'relaxed' ? 1 : hand?.pressure ?? (grip === 'marker' ? 1 : walkWeight);
-          _q1.copy(poses.open).slerp(poses[grip] || poses.open, weight);
-          if (hand?.chain.rackPose) _q1.slerp(poses.chipEdge, hand.chain.rackPose.weight * weight);
+        const bank = grip === 'chip' && hand && C.ik.bankGrips[activePath.name];
+        const cut = bank === 'chipSort' && C.ik.chipCut(hand.wps, t, activePath.sortCount);
+        const weight = grip === 'relaxed' ? 1 : hand?.pressure ?? (grip === 'marker' ? 1 : walkWeight);
+        for (const { bone, digit, joint, poses, rest, current } of fingers[side]) {
+          if (bank) {
+            _q2.copy(poses[bank]);
+            if (hand.chain.rackPose) _q2.slerp(poses.chipEdge, hand.chain.rackPose.weight);
+            _q1.copy(poses.chipReady).slerp(_q2, C.ik.fingerPressure(weight, digit, joint, cut));
+          } else if (grip === 'relaxed' || activePath?.name === 'blackjackRest') _q1.copy(rest);
+          else _q1.copy(poses.open).slerp(poses[grip] || poses.open, weight);
           const deal = hand?.chain.deal;
-          if (deal) _q1.copy(poses.open).slerp(poses.press, deal.press).slerp(poses.pinch, deal.pinch);
+          if (deal) {
+            const ready = built.blackjack && activePath.path.sweep ? poses.chipReady : poses.open;
+            _q1.copy(ready).slerp(poses.press, deal.press).slerp(poses.pinch, deal.pinch);
+          }
           const snap = grip === 'ball' && activePath?.wheelPose?.snap;
           if (snap) _q1.slerp(poses.snap, snap);
-          // A service prop may stay attached through several paths or be
-          // cancelled instantly. Its pressure curve already supplies the
-          // blend and must be exact at the attach and release boundaries.
-          if (deal || snap || grip === 'service' || grip === 'marker' || grip === 'relaxed' || hand?.pressure === 1) current.copy(_q1);
+          // A second smoothing pass would lag behind the prop's pressure
+          // curve and push still-curled fingertips through the cloth.
+          if (deal || snap || grip === 'service' || grip === 'marker' || (bank && weight)
+              || (grip === 'relaxed' && (!built.blackjack || !activePath)) || hand?.pressure === 1) current.copy(_q1);
           else current.slerp(_q1, ease);
           bone.quaternion.copy(current);
         }
@@ -12210,14 +12265,17 @@ THREE.SkeletonUtils = { clone };
       // elbows inward through the ribcage when the hands reach forward.
       const flare = 0.48 - 0.31 * (ch.twinned || 0);
       const back = ch.rake ? 0.62 : 0.10 + (freeArm ? 0.46 * walkWeight : 0);
-      // Flare the collecting elbow sideways above the shoe and tray.
-      const lift = activePath?.path.sweep || activePath?.path.discard
-        ? Math.min(1, Math.hypot(appliedPathLean.fwd, appliedPathLean.side) / 0.68)
-        : activePath?.stance ? activePath.stance.flare * (activePath.hands[0].side === side ? 1 : 0.65) : 0;
-      _v2.set(side === 'L' ? flare : -flare, -1 + 1.12 * lift, -back).applyQuaternion(_q1);
+      // Let gravity bring the elbows towards the waist. Only the working
+      // elbow needs to clear the table, independently of the other arm.
+      const posture = activePath?.table;
+      const working = posture ? activePath.hands.find(h => h.side === side)?.pressure || 0 : 0;
+      const blend = posture ? C.ik.smooth((appliedPathLean.fwd - 0.04) / 0.34) : 0;
+      const outward = flare + (0.31 + 0.18 * working - flare) * blend;
+      _v2.set(side === 'L' ? outward : -outward, -1, -back - (0.35 - 0.21 * working) * blend).applyQuaternion(_q1);
       const r = C.ik.solveTwoBone({
         shoulder: s, target: [targetW.x, targetW.y, targetW.z],
         upperLen: ch.upperLen, foreLen: ch.foreLen, pole: [_v2.x, _v2.y, _v2.z],
+        minElbowY: posture ? activePath.minElbowY + Math.max(ch.clearance, 0.026 * working) : undefined,
       });
       aimBone(ch.upper, ch.restDirUpper, ch.upperRestQ,
         _v1.set(r.elbow[0] - s[0], r.elbow[1] - s[1], r.elbow[2] - s[2]), weight);
@@ -12505,8 +12563,11 @@ THREE.SkeletonUtils = { clone };
         // a chained gesture neither leaks nor loses the frame hook.
         if (activePath) activePath.finish();
         const entry = {
-          token, gen, path, hands, on, dur, onProgress, holdAtEnd, t0: performance.now(),
+          token, gen, name, path, hands, on, dur, onProgress, holdAtEnd, t0: performance.now(),
+          table: C.handPaths.tableReach(path),
+          minElbowY: group.getWorldPosition(_v1).y + 0.961,
           pitchVelocity: callRefs.pitchVelocity,
+          sortCount: callRefs.sortCount,
           stance: path.wager && C.rig.wagerStance(group, refs.shoe, hands[0].side, bones),
           leanKeys: makeLeanKeys(hands, path),
           freeArm: hands.length === 1 && idleAction ? {
@@ -12536,6 +12597,13 @@ THREE.SkeletonUtils = { clone };
     // that would otherwise pitch the entire torso back and forth.
     function makeLeanKeys(hands, path) {
       const keys = [{ at: 0, ...appliedPathLean }];
+      if (path.blackjack) {
+        // The body stays centred through repeated draws. Only the
+        // forearms follow the fast turn and pitch of the card.
+        const ready = { yaw: 0.19, fwd: 0.26, side: 0.045, forward: 0.045 };
+        return [...keys, { at: 0.17, ...ready }, { at: 0.50, ...ready, side: 0.006 },
+          { at: 0.83, ...ready, side: 0, fwd: 0.31 }, { at: 1, ...ready }];
+      }
       if (path.wheel) {
         // Shift over the pocket once. Avoid making the shoulders chase
         // the much quicker hand movements on the race and number ring.
@@ -12551,6 +12619,10 @@ THREE.SkeletonUtils = { clone };
         // Re-aiming the torso at that instant would snap it to the
         // midpoint of the two hands as the receiving arm joins in.
         if (path.sweep && at <= 0.01) continue;
+        // The hand lowers into the tray on its own. Avoid bobbing the
+        // head twice for every colour in the payment.
+        if (path === C.handPaths.PATHS.returnToRack && (at < 0.41 || (at > 0.55 && at < 1))) continue;
+        if (path === C.handPaths.PATHS.takeFromRack && at < 0.28) continue;
         if (at === 1 && hands.every(h => h.wps[h.wps.length - 1].rest)) {
           keys.push({ at, yaw: 0, fwd: 0, side: 0 });
           break;
@@ -12593,13 +12665,26 @@ THREE.SkeletonUtils = { clone };
       const i = Math.max(1, keys.findIndex(k => k.at >= t));
       const a = keys[i - 1], b = keys[i];
       const u = C.ik.smooth((t - a.at) / (b.at - a.at));
-      const lerp = k => a[k] + (b[k] - a[k]) * u;
-      return { yaw: lerp('yaw'), fwd: lerp('fwd'), side: lerp('side') };
+      const lerp = k => (a[k] || 0) * (1 - u) + (b[k] || 0) * u;
+      return { yaw: lerp('yaw'), fwd: lerp('fwd'), side: lerp('side'), shift: lerp('shift'), forward: lerp('forward') };
     }
 
     // Distribute a reach between lower back, thorax and collarbones.
     // Move the shoulders before the IK pass so palm contact remains exact.
-    function applyLean({ yaw, fwd, side }) {
+    const thighs = ['thigh_l', 'thigh_r'].map(name => group.getObjectByName(name)).filter(Boolean);
+    function applyLean({ yaw, fwd, side, shift = 0, forward = 0 }) {
+      if (shift || forward) {
+        // Shift over the planted feet. Counter-rotate the thighs so the
+        // dealer doesn't drag both shoes sideways with the upper body.
+        const distance = Math.hypot(shift, forward);
+        const frame = group.getWorldQuaternion(_q1);
+        const delta = _v1.set(shift, -distance * distance / 1.7, forward).applyQuaternion(frame);
+        delta.applyQuaternion(bones.hips.parent.getWorldQuaternion(_q2).invert());
+        bones.hips.position.addScaledVector(delta, 1 / bones.hips.parent.getWorldScale(_v2).x);
+        const axis = _v1.set(forward, 0, -shift).normalize().applyQuaternion(frame);
+        axis.applyQuaternion(bones.hips.getWorldQuaternion(_q2).invert());
+        for (const thigh of thighs) thigh.quaternion.premultiply(_q2.setFromAxisAngle(axis, distance / 0.85));
+      }
       // Rotate the base of the spine around the hip joint as well as
       // flexing the vertebrae. Hips and feet remain in the mocap stance.
       bones.spine.position.applyQuaternion(_q1.setFromAxisAngle(_v1.set(1, 0, 0), fwd));
@@ -12636,7 +12721,7 @@ THREE.SkeletonUtils = { clone };
         appliedPathLean = { yaw: 0, fwd: 0, side: 0 };
         if (!recovery) return;
         const t = C.ik.smooth((performance.now() - recovery.t0) / 285);
-        for (const key of ['yaw', 'fwd', 'side']) appliedPathLean[key] = recovery.lean[key] * (1 - t);
+        for (const key of Object.keys(recovery.lean)) appliedPathLean[key] = recovery.lean[key] * (1 - t);
         applyLean(appliedPathLean);
         for (const { bone, from } of recovery.arms) bone.quaternion.slerp(from, 1 - t);
         if (t >= 1) recovery = null;
@@ -12672,12 +12757,14 @@ THREE.SkeletonUtils = { clone };
         }
         const span = Math.max(1e-4, cur.at - prevAt);
         const st = Math.min(1, (t - prevAt) / span);
-        const e = ap.path.deal || ap.path.markerReach || ap.path.feltLean ? C.ik.smooth(st) : cur.ease(st);
+        const smoothPath = ap.path.blackjack || ap.name === 'blackjackRest' || ap.table;
+        const e = smoothPath || ap.path.deal || ap.path.markerReach || ap.path.feltLean ? C.ik.smooth(st) : cur.ease(st);
         const pos = _v1.copy(prevPos).lerp(cur.pos, e);
         if (cur.radius) C.handPaths.wheelArc(pos, prevPos, cur.pos, e, cur.radius);
-        pos.y += cur.arc * 4 * st * (1 - st);
+        const lift = 4 * st * (1 - st);
+        pos.y += cur.arc * (smoothPath ? lift * lift : lift);
         if (ap.path.deal && h.side === 'L') pos.y -= C.handPaths.drawDrop(t);
-        if (ap.pitchVelocity && h.side === 'R') pos.addScaledVector(ap.pitchVelocity, C.handPaths.flick(t));
+        if (ap.pitchVelocity && h.side === 'R') pos.addScaledVector(ap.pitchVelocity, C.handPaths.flick(t, ap.path.blackjack));
         if (!h._pathPos) h._pathPos = new THREE.Vector3();
         h._pathPos.copy(pos);
         h.pressure = C.ik.gripWeight(h.wps, t, ap.dur, h.grip);
@@ -12716,12 +12803,16 @@ THREE.SkeletonUtils = { clone };
       for (const h of ap.hands) {
         // Raise the wrist as the fingertips curl around a small object.
         // Keep the object contact itself on the authored trajectory.
-        const offset = h.chain.pinch[h.grip];
+        const offset = h.chain.pinch[ap.name === 'pushPayout' ? 'push' : h.grip];
         if (ap.path.rackPose) h.chain.rackPose = ap.path.rackPose(h.side, t);
         if (ap.wheelPose && h.side === 'L') h.chain.wheelPitch = 0.47 * ap.wheelPose.drive;
         if (ap.path.deal || ap.path.discard) {
           const pose = ap.path.discard ? C.handPaths.discardPose : C.handPaths.cardPose;
-          const deal = h.chain.deal = pose(h.side, t);
+          const deal = h.chain.deal = pose(h.side, t, ap.path.blackjack);
+          if (ap.path.blackjack && h.side === 'R') {
+            // Keep the cuff above the rack as the palm turns down.
+            deal.pitch = 0.19 * C.ik.smooth((t - 0.70) / 0.13);
+          }
           h.chain.gripOffset.copy(h.chain.pinch.press).multiplyScalar(deal.press)
             .lerp(h.chain.pinch.pinch, deal.pinch);
           // The fingertip sweeps an arc as the two distal joints close.
@@ -12733,13 +12824,16 @@ THREE.SkeletonUtils = { clone };
           h.chain.gripOffset.copy(h.chain.pinch.pinch).multiplyScalar(pose.pinch);
         } else if (offset) h.chain.gripOffset.copy(offset).multiplyScalar(h.pressure);
         if (ap.path.sweep) {
-          // At the outer seats the shoe and discard tray sit between
-          // the elbow and card. Point outwards and flex the wrist down
-          // so only the fingertips descend to the face of the card.
+          // Keep the palm in line with the forearm. The index and
+          // middle fingers press the face, with a slight outward turn.
           const x = group.worldToLocal(h._pathPos.clone()).x;
+          const edge = C.ik.smooth((Math.abs(x) - 0.30) / 0.37);
+          // Clear the shoe and the raised discard stock only as the
+          // forearm crosses them. Keep the wrist pointed along the fan.
+          h.chain.clearance = edge * (h.side === 'L' ? 0.151 : 0.099);
           h.chain.deal = {
-            weight: C.ik.smooth((Math.abs(x) - 0.26) / 0.42), pitch: 0.82,
-            yaw: h.side === 'L' ? 1.24 : -1.24, press: h.pressure, pinch: 0, roll: 0,
+            weight: Math.max(edge, 0.52 * h.pressure), pitch: 0.52 + 0.36 * edge,
+            yaw: h.side === 'L' ? 0.35 : -0.35, press: h.pressure, pinch: 0, roll: 0,
           };
         }
         h.chain.twinned = proximity;
@@ -12755,7 +12849,13 @@ THREE.SkeletonUtils = { clone };
       }
       // Brace after the reaching shoulder and chest settle.
       if (ap.freeArm) {
-        if (ap.path.feltLean) {
+        if (ap.table) {
+          const brace = ap.stance
+            ? C.ik.smooth(t / 0.39) - 0.47 * C.ik.smooth((t - 0.48) / 0.32)
+            : C.ik.smooth((appliedPathLean.fwd - 0.24) / 0.44);
+          const sign = ap.freeArm.side === 'L' ? 1 : -1;
+          freeTarget.lerp(group.localToWorld(_v1.set(sign * 0.36, 0.98, 0.58)), brace);
+        } else if (ap.path.feltLean) {
           const brace = C.ik.smooth((appliedPathLean.fwd - 0.46) / 0.38);
           const across = ap.freeArm.side === 'L' ? 0.36 : -0.36;
           freeTarget.lerp(group.localToWorld(_v1.set(across, 0.97, 0.46)), brace);
@@ -12765,7 +12865,7 @@ THREE.SkeletonUtils = { clone };
         const { side, from } = ap.freeArm;
         applyPalmIK(side, from.clone().lerp(freeTarget, C.ik.smooth((now - ap.t0) / 310)), 1);
       }
-      applyFingerCurl(dt);
+      applyFingerCurl(dt, t);
       // Solve both hands before notifying listeners. A skipped frame can
       // cross multiple events, including a two-hand transfer.
       for (const h of ap.hands) {
@@ -12796,7 +12896,7 @@ THREE.SkeletonUtils = { clone };
     // A constant track (or a throttled mixer) may skip a property write.
     // Restore the unmodified pose first, so additive head and shoulder
     // motion can never accumulate from the preceding frame.
-    const layers = [bones.spine, bones.chest, bones.neck, bones.head,
+    const layers = [bones.hips, ...thighs, bones.spine, bones.chest, bones.neck, bones.head,
       bones.shoulderL, bones.shoulderR].map(bone => ({
       bone, rotation: bone.quaternion.clone(), position: bone.position.clone(),
     }));
@@ -12833,6 +12933,7 @@ THREE.SkeletonUtils = { clone };
         chain.cuff.position.copy(chain.hand.position);
         chain.gripOffset.set(0, 0, 0);
         chain.twinned = 0;
+        chain.clearance = 0;
         chain.deal = null;
         chain.rackPose = null;
         chain.wheelPitch = 0;
@@ -13528,7 +13629,7 @@ THREE.SkeletonUtils = { clone };
     return [shoulder[0] + delta[0] * scale, shoulder[1] + dy, shoulder[2] + delta[2] * scale];
   }
 
-  function solveTwoBone({ shoulder, target, upperLen, foreLen, pole }) {
+  function solveTwoBone({ shoulder, target, upperLen, foreLen, pole, minElbowY }) {
     const toT = sub(target, shoulder);
     let d = len(toT);
     const maxR = (upperLen + foreLen) * 0.9999;      // never fully lock straight
@@ -13545,6 +13646,19 @@ THREE.SkeletonUtils = { clone };
     if (len(bend) < 1e-6) bend = cross(dir, [0, 1, 0]);
     if (len(bend) < 1e-6) bend = cross(dir, [1, 0, 0]);
     bend = norm(bend);
+    // A tucked elbow can meet the rail before the hand reaches the felt.
+    // Rotate only as far round the elbow circle as clearance requires.
+    // Its centre, radius and both bone lengths stay fixed.
+    if (minElbowY !== undefined && shoulder[1] + a * dir[1] + h * bend[1] < minElbowY) {
+      const up = norm(sub([0, 1, 0], mul(dir, dir[1])));
+      const height = h * up[1];
+      if (height > 1e-6) {
+        const rise = Math.min(1, (minElbowY - shoulder[1] - a * dir[1]) / height);
+        const lateral = norm(cross(dir, up));
+        const outward = dot(lateral, bend) < 0 ? -1 : 1;
+        bend = add(mul(up, rise), mul(lateral, outward * Math.sqrt(Math.max(0, 1 - rise * rise))));
+      }
+    }
     const elbow = add(add(shoulder, mul(dir, a)), mul(bend, h));
     return { elbow, hand, clamped };
   }
@@ -13568,19 +13682,58 @@ THREE.SkeletonUtils = { clone };
   // The procedural hand uses the same profiles relative to its own bind.
   const grips = {
     relaxed: [[.13,.17,.09], [.15,.21,.11], [.18,.24,.13], [.20,.28,.15], [-.36,.10,.09]],
+    // A resting hand has a progressive curl from index to little finger.
+    atRest: [[.18,.33,.15], [.23,.40,.20], [.26,.53,.26], [.34,.60,.30], [-.37,.16,.14]],
     open: [[.03,.03,.02], [.04,.04,.02], [.06,.08,.03], [.08,.09,.04], [-.52,.07,.05]],
     card: [[.025,.055,.02], [.03,.06,.025], [.065,.085,.04], [.085,.10,.05], [-.56,.09,.06]],
     press: [[.18,.19,.13], [.05,.25,.10], [.08,.38,.20], [.13,.50,.35], [-.62,.09,.04]],
     pinch: [[-.08,1.36,.95], [-.09,1.39,.93], [.08,.74,.86], [.20,.70,.72], [-.18,.12,.02]],
     chip: [[.32,.44,.21], [.14,.76,.35], [.26,.40,.19], [.30,.37,.18], [-.37,.235,.17]],
-    // Curl the two working fingers around the exposed face of a rack roll.
-    chipEdge: [[.31,.65,.28], [.21,.86,.39], [.26,.40,.19], [.30,.37,.18], [-.38,.22,.16]],
+    // The thumb and first two pads form a tripod around a 52 mm chip.
+    // Lift the other knuckles and curl their tips clear of adjacent bets.
+    chipReady: [[.06,.18,.09], [.07,.19,.11], [.09,.28,.16], [.12,.36,.18], [-.52,.09,.09]],
+    chipHold: [[.27,.47,.27], [.13,.75,.43], [.02,.81,.57], [.09,.90,.63], [-.39,.26,.20]],
+    chipEdge: [[.29,.69,.32], [.20,.90,.43], [-.08,.91,.63], [.02,.91,.70], [-.41,.25,.19]],
+    chipSort: [[.20,.62,.24], [.09,.84,.36], [-.04,.92,.64], [.07,.94,.64], [-.41,.28,.25]],
+    chipPush: [[.26,.52,.26], [.14,.72,.42], [-.04,.78,.62], [.03,.88,.72], [-.52,.17,.14]],
     marker: [[.35,.87,.53], [.34,.90,.51], [.41,.72,.39], [.48,.61,.35], [-.18,.39,.35]],
     ball: [[.27,.65,.32], [.43,.90,.46], [.39,.79,.38], [.42,.70,.35], [-.14,.24,.22]],
     snap: [[.20,.36,.16], [.70,1.44,.85], [.48,.96,.48], [.50,.89,.42], [-.51,.10,.08]],
     rake: [[.73,1.35,.92], [.84,1.41,.98], [.83,1.42,.92], [.80,1.31,.88], [-.17,.47,.60]],
     service: [[.24,.45,.25], [.30,.50,.28], [.34,.58,.30], [.38,.62,.32], [-.18,.28,.17]],
   };
+
+  // Yaw across the palm at the four knuckles, then at the three thumb
+  // joints. Rolling the thumb in segments brings the pad round the rim.
+  const fingerYaw = {
+    atRest: [-.04, -.01, .015, .05, .12, .10, .09],
+    chipReady: [-.06, -.02, .025, .07, .15, .09, .07],
+    chipHold: [-.02, -.02, .025, .05, .22, .15, .11],
+    chipEdge: [0, -.02, .035, .07, .21, .16, .13],
+    chipSort: [-.02, -.04, .005, .04, .24, .17, .13],
+    chipPush: [-.01, -.03, .025, .06, .09, .10, .10],
+  };
+  const bankGrips = {
+    collectWager: 'chipHold', takeFromRack: 'chipHold', returnToRack: 'chipHold',
+    sortStack: 'chipSort', pushPayout: 'chipPush',
+  };
+  // Lead with the knuckles and close the fingertips last. Both ends
+  // stay exact even if a frame straddles chip contact or release.
+  function fingerPressure(pressure, digit, joint, cut) {
+    const lag = 0.10 + 0.08 * joint + 0.025 * digit;
+    if (cut) pressure *= 1 - cut * (digit === 4 ? 0.32 : digit === 0 ? 0.19 : 0);
+    return pressure * (1 - lag * (1 - pressure));
+  }
+
+  // While sorting, ease the thumb off each pile and close it again
+  // before reaching the next one. The middle finger guides the stack.
+  function chipCut(points, t, count) {
+    if (!(count > 1)) return 0;
+    const end = points.findIndex(p => p.event === 'release');
+    const start = points[end - 1].at;
+    const travel = smooth((t - start) / (points[end].at - start));
+    return Math.sin(Math.PI * travel * (count - 1)) ** 2;
+  }
 
   // Ease into a pinch just before contact and open after releasing.
   // A hand without an event (e.g. steadying a packet) keeps its grip.
@@ -13596,7 +13749,8 @@ THREE.SkeletonUtils = { clone };
     return smooth(1 + (t - start) * duration / 140) * smooth(1 + (finish - t) * duration / 130);
   }
 
-  C.ik = { solveTwoBone, clampTableReach, smooth, strideProgress, grips, gripWeight };
+  C.ik = { solveTwoBone, clampTableReach, smooth, strideProgress, grips, gripWeight,
+    fingerYaw, bankGrips, fingerPressure, chipCut };
 })();
 
 
@@ -13694,11 +13848,17 @@ THREE.SkeletonUtils = { clone };
   }
   // Wind up and follow through. Unit slope at release matches the
   // initial velocity of the card slide, falling to zero at either end.
-  function flick(t) {
+  function flick(t, blackjack) {
     const d = t - deal.release;
+    if (blackjack) {
+      // A light lead-in and a longer follow-through keep the pitching
+      // hand from jerking back before the card leaves the fingers.
+      const span = d < 0 ? 0.036 : 0.086;
+      return 0.58 * d * Math.max(0, 1 - Math.abs(d) / span) ** 2;
+    }
     return d * Math.max(0, 1 - Math.abs(d) / 0.068) ** 2;
   }
-  function cardPose(side, t) {
+  function cardPose(side, t, blackjack) {
     const ramp = (a, b) => C.ik.smooth((t - a) / (b - a));
     if (side === 'L') {
       const lift = ramp(deal.clear, 0.395);
@@ -13714,7 +13874,7 @@ THREE.SkeletonUtils = { clone };
     return {
       press: 0, pinch: ramp(0.405, deal.meet) * (1 - ramp(deal.release, 0.915)),
       weight: ramp(0.12, 0.40) * (1 - ramp(deal.release, 1)), pitch: 0,
-      roll: (Math.PI - deal.tilt) * ramp(0.14, 0.44) * (1 - ramp(0.555, 0.775)),
+      roll: (Math.PI - deal.tilt) * ramp(0.14, 0.44) * (1 - (blackjack ? ramp(0.53, 0.81) : ramp(0.555, 0.775))),
     };
   }
   // The right hand comes under the rear corner of the squared cards.
@@ -13728,16 +13888,16 @@ THREE.SkeletonUtils = { clone };
       // Reach down to the packet with the fingers. The wrist stays
       // above the felt as the index slides underneath the lifted edge.
       weight: ready * (1 - ramp(0.82, 1)), pitch: 0.61 * ready * (1 - ramp(0.28, 0.43)),
+      yaw: 0.50 * ready * (1 - ramp(0.24, 0.42)) - 0.62 * ramp(0.425, 0.63),
       roll: Math.PI * ready * (1 - ramp(0.395, 0.641)),
     };
   }
   function discardLean(point, side) {
-    const pose = feltLean(point, side);
-    // Bend a little farther for the low pickup, then relax as the cards rise.
-    pose.fwd += 0.245 * C.ik.smooth((point.x + 0.37) / 0.27) * C.ik.smooth((1.054 - point.y) / 0.109);
+    const pose = sweepLean(point, side);
+    pose.fwd += 0.052 * C.ik.smooth((1.030 - point.y) / 0.16);
     return pose;
   }
-  const cardSweep = { continuous: true, feltLean, grip: 'press', anchor: 'palm', sweep: true };
+  const cardSweep = { continuous: true, feltLean: sweepLean, grip: 'press', anchor: 'palm', sweep: true };
   const finishSweep = [
     { at: 0.01, ref: 'shoe', event: 'grab' },
     { at: 0.50, ref: 'target', event: 'contact' },
@@ -13758,10 +13918,10 @@ THREE.SkeletonUtils = { clone };
   }
   function cardDeal(dur, blackjack = false) {
     const x = deal.edge * Math.cos(deal.tilt), y = deal.edge * Math.sin(deal.tilt);
-    return { dur, deal: true, continuous: true, grip: 'card', anchor: 'palm', hands: {
+    return { dur, deal: true, blackjack, continuous: true, grip: 'card', anchor: 'palm', hands: {
       L: [
-        { at: 0.095, ref: 'shoe', offset: [-0.012, 0.095, -0.015] },
-        { at: deal.grab, ref: 'shoe', event: 'grab' },
+        ...(blackjack ? [] : [{ at: 0.095, ref: 'shoe', offset: [-0.012, 0.095, -0.015] }]),
+        { at: deal.grab, ref: 'shoe', event: 'grab', arc: blackjack ? 0.034 : 0 },
         { at: deal.clear, ref: 'shoe', offset: [-0.209, -deal.drop, 0.074] },
         { at: 0.395, ref: 'shoe', offset: [-0.305, 0.114, 0.090] },
         { at: 0.49, ref: 'rack', offset: [x, -y, 0] },
@@ -13777,7 +13937,9 @@ THREE.SkeletonUtils = { clone };
         // the wrist. Blackjack has a deeper row of cards to clear.
         { at: 0.64, ref: 'rack', offset: blackjack ? [-0.114, 0.082, 0.052] : [-0.08, 0.092, 0.030] },
         { at: deal.release, ref: 'target', event: 'release' },
-        { at: 1, rest: true, arc: blackjack ? 0.055 : 0 },
+        // Keep the pitching hand near the next transfer. A separate
+        // rest stroke returns both hands after the last card.
+        blackjack ? { at: 1, ref: 'rack', offset: [-0.124, 0.042, 0.048], arc: 0.02 } : { at: 1, rest: true },
       ],
     } };
   }
@@ -13795,18 +13957,35 @@ THREE.SkeletonUtils = { clone };
   }
   // The closer service strip needs less waist flexion than the card arc.
   function bankLean(point, side) {
-    const lean = feltLean(point, side);
-    lean.fwd = Math.min(0.66, lean.fwd);
-    return lean;
+    const reach = C.ik.smooth((point.z - 0.30) / 0.44);
+    return {
+      yaw: 0.18 + (side === 'L' ? -1 : 1) * 0.15 * reach,
+      fwd: 0.30 + 0.19 * reach, side: point.x * 0.14,
+      shift: point.x * 0.16, forward: 0.070 + 0.07 * reach,
+    };
+  }
+  // Shift weight first, then extend the arm. A sideways reach comes
+  // from the hips, with only a small drop of the working shoulder.
+  function sweepLean(point, side) {
+    const reach = C.ik.smooth((point.z - 0.36) / 0.74);
+    const lateral = Math.max(-1, Math.min(1, point.x / 0.78));
+    return {
+      yaw: 0.18 + (side === 'L' ? -1 : 1) * (0.10 + 0.26 * reach),
+      fwd: 0.27 + 0.44 * reach - 0.075 * lateral * lateral,
+      side: lateral * 0.095,
+      shift: lateral * 0.167,
+      forward: 0.067 + 0.085 * reach,
+    };
   }
   // Step across to the outer spots. The two central spots call for
   // a deeper forward bend and a turn of the working shoulder instead.
   function wagerLean({ x, z }, side) {
+    if (z < 0.85 && Math.abs(x) < 0.35) return bankLean({ x, z }, side);
     const reach = C.ik.smooth((z - 0.77) / 0.62);
     return {
-      yaw: 0.21 + (side === 'L' ? -1 : 1) * (0.34 + 0.26 * reach),
-      fwd: 0.56 + 0.44 * reach,
-      side: Math.max(-0.17, Math.min(0.17, x * 0.32)),
+      yaw: 0.18 + (side === 'L' ? -1 : 1) * (0.17 + 0.29 * reach),
+      fwd: 0.43 + 0.43 * reach,
+      side: Math.max(-0.10, Math.min(0.10, x * 0.18)),
     };
   }
   // Rest the thumb on the rim and curl the index over the face. Level the palm
@@ -13920,9 +14099,12 @@ THREE.SkeletonUtils = { clone };
     // Scale the two hands, turn and friction slide together. The left
     // hand is already poised over the shoe as the right follows through.
     blackjackDeal: cardDeal(870, true),
+    blackjackRest: { dur: 310, continuous: true, anchor: 'palm', hands: twoHands(() => [
+      { at: 1, rest: true, arc: 0.038 },
+    ]) },
     // Separate the exposed card first, lift the fingers over its edge,
     // and slide the lower card out to the other side of the seat.
-    splitPair: { dur: 1550, continuous: true, feltLean, grip: 'press', anchor: 'palm', mirrorBySide: 'target', hands: { R: [
+    splitPair: { dur: 1550, continuous: true, feltLean: sweepLean, grip: 'press', anchor: 'palm', mirrorBySide: 'target', hands: { R: [
       { at: 0.19, ref: 'target', offset: [0, 0.093, -0.045], arc: 0.062 },
       { at: 0.26, ref: 'target', event: 'contact' },
       { at: 0.42, ref: 'shoe' },
@@ -13932,9 +14114,9 @@ THREE.SkeletonUtils = { clone };
     ] } },
     // Keep pressure on the same packet between seats. Each linked
     // motion starts on the last contact, with no return to idle.
-    sweepStart: { dur: 670, ...cardSweep, mirrorBySide: 'target', hands: { R: [
-      { at: 0.48, ref: 'target', offset: [0, 0.165, -0.01], arc: 0.064 },
-      { at: 0.66, ref: 'target', event: 'contact' },
+    sweepStart: { dur: 795, ...cardSweep, mirrorBySide: 'target', hands: { R: [
+      { at: 0.52, ref: 'target', offset: [0, 0.165, -0.01], arc: 0.055 },
+      { at: 0.70, ref: 'target', event: 'contact' },
       { at: 1, ref: 'rack' },
     ] } },
     sweepNext: { dur: 510, ...cardSweep, mirrorBySide: 'target', hands: { R: [
@@ -14046,7 +14228,7 @@ THREE.SkeletonUtils = { clone };
     ] } },
     // Lift straight clear of the dividers before rolling the chips flat.
     // Approach the rack with the wrist already turned on the reverse trip.
-    takeFromRack: { dur: 900, continuous: true, feltLean: bankLean, rackPose: rackPose(0, 0.22, 0.44, 0.71),
+    takeFromRack: { dur: 1000, continuous: true, feltLean: bankLean, rackPose: rackPose(0, 0.22, 0.44, 0.71),
       grip: 'chip', anchor: 'palm', mirrorBySide: 'shoe', hands: { R: [
       { at: 0.18, ref: 'shoe', offset: [0, 0.078, 0], arc: 0.042 },
       { at: 0.28, ref: 'shoe', event: 'grab' },
@@ -14068,12 +14250,11 @@ THREE.SkeletonUtils = { clone };
       { at: 0.86, ref: 'target' },
       { at: 1, rest: true, arc: 0.085 },
     ] } },
-    pushPayout: { dur: 560, continuous: true, feltLean: bankLean, grip: 'chip', anchor: 'palm', mirrorBySide: 'target', hands: { R: [
+    pushPayout: { dur: 710, continuous: true, feltLean: bankLean, grip: 'chip', anchor: 'palm', mirrorBySide: 'target', hands: { R: [
       { at: 0.19, ref: 'shoe', offset: [0, 0.044, -0.023] },
       { at: 0.31, ref: 'shoe', event: 'contact' },
       { at: 0.48, ref: 'target', event: 'release' },
-      { at: 0.62, ref: 'target', offset: [0, 0.065, 0.026] },
-      { at: 1, rest: true, arc: 0.053 },
+      { at: 1, rest: true, arc: 0.058 },
     ] } },
     // Close cards are squared by hand. Both palms travel in from the
     // outside of the two rows, then one holds the packet for pickup.
@@ -14243,7 +14424,8 @@ THREE.SkeletonUtils = { clone };
     return errs;
   }
 
-  C.handPaths = { PATHS, REFS, EVENTS, validatePath, deal, cardPose, discard, discardPose, packetPose, drawDrop, flick,
+  const tableReach = path => path.wager || path.feltLean === bankLean || path.feltLean === sweepLean || path.discard;
+  C.handPaths = { PATHS, REFS, EVENTS, validatePath, deal, cardPose, discard, discardPose, packetPose, drawDrop, flick, tableReach,
     wheelArc, wheelPose, launchAngle, bandRadius };
 })();
 
@@ -17294,7 +17476,7 @@ THREE.SkeletonUtils = { clone };
     if (opts.withDealer) {
       // west pit-lane entry, short enough to stay clear of the neighbouring
       // table's dealer (row spacing 3.9m — the old 3.2m walked through him)
-      const dealer = A.makeDealer({ seed: opts.dealerSeed, walkIn: [-2.4, 0] });
+      const dealer = A.makeDealer({ seed: opts.dealerSeed, blackjack: true, walkIn: [-2.4, 0] });
       dealer.position.set(0, 0, -0.18);
       g.add(dealer);
       dealer.userData.idle(C.app);
