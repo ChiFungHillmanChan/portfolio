@@ -31,7 +31,7 @@ function useHandbookPostMetadata(path) {
 
 const SITE_URL = 'https://hillmanchan.com';
 const DEFAULT_IMAGE = `${SITE_URL}/port_logo.png`;
-const HOME_DESCRIPTION = 'Hillman Chan is a software engineer specialising in AI and full-stack development, with 5+ client projects delivered worth over HK$500,000 in total.';
+const HOME_DESCRIPTION = 'Hillman Chan is a software engineer specialising in AI and 3D browser games. He founded JARVIS AI and delivered 5+ client projects worth over HK$500,000.';
 
 const PAGE_METADATA = {
   '/': {
@@ -48,7 +48,7 @@ const PAGE_METADATA = {
   },
   '/about': {
     title: 'About | Hillman Chan',
-    description: 'Learn about Hillman Chan, a software engineer in AI and full-stack development who has delivered 5+ client projects and leads JARVIS AI Limited.',
+    description: 'Meet Hillman Chan, founder of JARVIS AI and software engineer at Evoke AI Lab. Explore his work in education, client software and 3D browser games.',
   },
   '/projects': {
     title: 'Projects | Hillman Chan',

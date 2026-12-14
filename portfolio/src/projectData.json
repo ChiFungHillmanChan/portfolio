@@ -20,6 +20,24 @@
         ]
     },
     {
+        "id": 25,
+        "title": "Beyond the Gate",
+        "shortDescription": "Explore 18 connected 3D scenes in your browser. Each hides an Easter egg, and one opens the way to a secret nineteenth scene.",
+        "fullDescription": "What if you could step through a gate instead of watching it open on screen? I built this unofficial fan game inspired by Solo Leveling with Three.js, TypeScript and help from AI. Walk through a burning city, follow the rails into a crystal mine and look for an Easter egg in each of the 18 scenes. One unlocks a hidden nineteenth scene. You can play in English or Cantonese on desktop or mobile, and your browser saves your place.",
+        "image": "beyond_the_gate.jpg",
+        "url": "https://solo-leveling.hillmanchan.com/",
+        "category": "game",
+        "sourceCode": "no-source-code",
+        "demoUrl": "https://solo-leveling.hillmanchan.com/",
+        "liveDemo": "beyond_the_gate_demo.mp4",
+        "technologies": [
+            "Three.js",
+            "TypeScript",
+            "WebGL",
+            "Vite"
+        ]
+    },
+    {
         "id": 15,
         "title": "Scene — macOS Workspace Switcher",
         "shortDescription": "A native macOS menu-bar app that switches apps, window layouts, and Focus modes with one shortcut. 11 pre-built layouts, ⌘⌃1–9 global hotkeys, and automation triggers — keyboard-first and fully open source.",

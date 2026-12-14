@@ -11,8 +11,8 @@ const CATEGORIES = [['all', 'Selected work'], ['fullstack', 'Full stack'], ['pro
 
 export function RoomGuideContent({ onExplore }) {
   return <div className="room-content room-guide-content">
-    <p className="room-intro">Hi! I’m Hillman, a software engineer who likes building useful things and making room for a little play.</p>
-    <p>This is my room. Click the objects to explore — the two computers are a good place to start.</p>
+    <p className="room-intro">Hi, I’m Hillman. I build AI tools and 3D browser games, so I turned my portfolio into a room you can explore.</p>
+    <p>Click anything that catches your eye, or start with the two computers.</p>
     <div className="room-guide-choices">
       <button className="room-guide-choice" onClick={() => onExplore('experience')} aria-label="Explore Experience on the MacBook"><strong>Experience <RoomIcon /></strong><span>The MacBook holds my work, skills and education.</span></button>
       <button className="room-guide-choice" onClick={() => onExplore('projects')} aria-label="Explore Projects on the Dell monitor"><strong>Projects <RoomIcon /></strong><span>The Dell monitor shows what I’ve built, with demos and games to try.</span></button>
@@ -25,7 +25,7 @@ export function RoomGuideContent({ onExplore }) {
 
 export function ExperienceContent() {
   return <div className="room-content">
-    <p className="room-intro">I’m Hillman, a software engineer specialising in AI and full-stack development. I’ve delivered 5+ client projects worth over HK$500,000 in total, work as an AI Software Engineer at Evoke AI Lab, and lead JARVIS AI Limited.</p>
+    <p className="room-intro">I founded JARVIS AI to build a Mac assistant for email, calendars and notes. At Evoke AI Lab, I build tools for students and researchers. My freelance work ranges from booking systems to financial software.</p>
     <h3>Where I’ve been</h3>
     <ol className="room-timeline">{experience.map((role) => <li key={role.company}>
       <p className="room-meta">{role.start_date} – {role.end_date}</p>

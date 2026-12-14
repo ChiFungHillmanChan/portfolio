@@ -12,6 +12,17 @@ test('keeps the standard portfolio as the main home page', async () => {
   expect(screen.queryByTitle('Explore Hillman’s interactive room')).not.toBeInTheDocument();
 });
 
+test('features Beyond the Gate and links to its playable site from the project page', async () => {
+  window.history.replaceState({}, '', '/');
+  render(<App />);
+  const feature = await screen.findByRole('link', { name: 'Beyond the Gate' });
+  const card = screen.getByRole('link', { name: 'View details for Beyond the Gate' });
+  expect(card).toHaveAttribute('href', feature.getAttribute('href'));
+  fireEvent.click(feature);
+  expect(await screen.findByRole('link', { name: 'Play Game' })).toHaveAttribute('href', 'https://solo-leveling.hillmanchan.com/');
+  expect(document.querySelector('video source')).toHaveAttribute('src', expect.stringContaining('beyond_the_gate_demo.mp4'));
+});
+
 test('links from the top 3 projects to the full projects page', async () => {
   window.history.replaceState({}, '', '/portfolio');
   render(<App />);

@@ -67,10 +67,13 @@ const AboutMe = () => {
           About Hillman Chan
         </motion.h1>
         <p className="text-lg text-gray-700 dark:text-gray-300 leading-relaxed max-w-3xl">
-          I'm a software engineer specialising in AI and full-stack development. I've delivered 5+ client projects with a combined value of over HK$500,000, owning each one end to end: scoping, written agreements, architecture, build, launch and support. Alongside client work, I'm an AI Software Engineer at Evoke AI Lab and the CEO and Founder of JARVIS AI Limited.
+          I’m Hillman, an AI software engineer at Evoke AI Lab and the founder of JARVIS AI Limited. At Evoke, I built a forum where over 300 students across eight Hong Kong institutions collaborate on medical research. At JARVIS, I’m building a Mac assistant that brings email, calendars and notes into one place.
         </p>
         <p className="mt-4 text-base text-gray-600 dark:text-gray-400 leading-relaxed max-w-3xl">
-          Alongside software engineering, my experience in tutoring and customer-facing work has strengthened how I communicate and collaborate with people from different backgrounds.
+          I’ve delivered 5+ client projects worth over HK$500,000 in total. I work directly with clients from the first conversation through launch and support. For a UK salon, I built a bilingual booking system that keeps calendars in sync so two people can’t book the same slot.
+        </p>
+        <p className="mt-4 text-base text-gray-600 dark:text-gray-400 leading-relaxed max-w-3xl">
+          I’ve taught programming to students, teachers and company managers. When I code for fun, I make 3D browser games and hide Easter eggs in them.
         </p>
       </motion.section>
       

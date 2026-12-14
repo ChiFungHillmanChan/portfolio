@@ -76,7 +76,10 @@ const MainContent = () => {
                             AI & Full-Stack Development
                         </p>
                         <p className="text-base md:text-lg text-gray-700 dark:text-gray-400 leading-relaxed">
-                            I'm a software engineer specialising in AI and full-stack development. I've delivered 5+ client projects with a combined value of over HK$500,000, including fintech platforms, booking systems, e-commerce stores and mobile apps. I also work as an AI Software Engineer at Evoke AI Lab and lead JARVIS AI Limited as CEO and Founder.
+                            I founded JARVIS AI, where I’m building a Mac assistant that brings your email, calendar and notes together. At Evoke AI Lab, I build tools for students and researchers.
+                        </p>
+                        <p className="mt-4 text-base md:text-lg text-gray-700 dark:text-gray-400 leading-relaxed">
+                            For fun, I make 3D worlds you can explore in your browser. In <Link to="/project/25" className="font-medium underline underline-offset-4 hover:text-blue-500">Beyond the Gate</Link>, there are 18 scenes in plain sight. I hid a nineteenth. Can you find it?
                         </p>
                         <div className="mt-6 flex flex-wrap items-center justify-center gap-4 md:justify-start">
                             <Link to="/room" className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-gray-800 px-5 py-3 font-semibold text-white hover:bg-gray-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-blue-500 dark:bg-gray-100 dark:text-gray-900 dark:hover:bg-white">
