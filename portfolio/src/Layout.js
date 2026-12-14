@@ -311,7 +311,7 @@ const Layout = () => {
                             <div className="text-center md:text-left">
                                 <h4 className="text-xl font-bold mb-4">About Me</h4>
                                 <p className="text-gray-300">
-                                Software engineer specialising in AI and full-stack development, with 5+ client projects delivered worth over HK$500,000.
+                                I’m Hillman, a full-stack engineer and founder of JARVIS AI. I’ve delivered 5+ client projects worth over HK$500,000 in total.
                                 </p>
                             </div>
                             <div className="text-center md:text-left">
