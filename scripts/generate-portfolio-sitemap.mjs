@@ -11,7 +11,7 @@ const STATIC_PATHS = [
   '/contact',
   '/handbook',
   '/handbook/ai-engineer',
-  '/notes',
+  '/blogs',
   '/my-offer/services',
   '/my-offer/coaching',
   '/my-offer/coffee',
@@ -28,7 +28,7 @@ export function buildSitemap(projects, handbook, notes = []) {
   const paths = [
     ...STATIC_PATHS,
     ...handbookPostPaths(handbook),
-    ...notes.flatMap(({ slug }) => [`/notes/${slug}`, `/notes/${slug}/en`]),
+    ...notes.flatMap(({ slug }) => [`/blogs/${slug}`, `/blogs/${slug}/en`]),
     ...projects.filter((project) => project.category !== 'none')
       .map((project) => `/project/${project.id}`),
   ];

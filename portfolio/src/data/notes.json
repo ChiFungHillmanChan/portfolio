@@ -2,6 +2,10 @@
  {
   "slug": "ai-income",
   "date": "2026-12-22",
+  "topics": [
+   "ai",
+   "freelance"
+  ],
   "image": "/note-images/ai-income.jpg",
   "zh": {
    "title": "AI 可以幫你賺錢嗎？我把自己的收入拆開給你看",
@@ -21,6 +25,10 @@
  {
   "slug": "freelance-start",
   "date": "2026-12-22",
+  "topics": [
+   "freelance",
+   "career"
+  ],
   "image": "/note-images/freelance-start.jpg",
   "zh": {
    "title": "沒有十年經驗，我怎樣開始接 project",
@@ -40,6 +48,9 @@
  {
   "slug": "study-cs-2026",
   "date": "2026-12-22",
+  "topics": [
+   "career"
+  ],
   "image": "/note-images/study-cs-2026.jpg",
   "zh": {
    "title": "2026 年，還應該讀 CS 嗎？",
@@ -59,6 +70,9 @@
  {
   "slug": "interview-cancelled",
   "date": "2026-12-22",
+  "topics": [
+   "career"
+  ],
   "image": "/note-images/interview-cancelled.jpg",
   "zh": {
    "title": "面試前一天，公司說不用來了",
@@ -78,6 +92,10 @@
  {
   "slug": "ai-3d-character",
   "date": "2026-12-22",
+  "topics": [
+   "ai",
+   "building"
+  ],
   "image": "/note-images/ai-3d-character.jpg",
   "zh": {
    "title": "不懂 3D，我怎樣用 AI 做出一個像樣的人物",
@@ -97,6 +115,10 @@
  {
   "slug": "cantonese-tts",
   "date": "2026-12-22",
+  "topics": [
+   "ai",
+   "building"
+  ],
   "image": "/note-images/cantonese-tts.jpg",
   "zh": {
    "title": "AI 讀錯廣東話，我就寫錯字給它看",

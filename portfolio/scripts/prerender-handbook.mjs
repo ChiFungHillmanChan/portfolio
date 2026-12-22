@@ -1,8 +1,8 @@
-// Static pages for the AI Engineer Handbook and the field notes, written after
+// Static pages for the AI Engineer Handbook and the blog, written after
 // `react-scripts build` (postbuild).
 //
 // Link previews (WhatsApp, Threads, LinkedIn) and search crawlers do not run JavaScript, so on the
-// plain SPA every post would show the portfolio home page's title. For the handbook home, the notes
+// plain SPA every post would show the portfolio home page's title. For the handbook home, the blog
 // list and each post in each language this copies build/index.html, sets the page's own <title>, description,
 // canonical, og:/twitter: tags, hreflang alternates and JSON-LD, and puts the article text inside
 // #root. React replaces that text when it starts (createRoot, not hydrate).
@@ -22,7 +22,9 @@ const AUTHOR = 'Hillman Chan';
 // Same slug and name as the ai-engineer entry in src/data/handbooks.js.
 const HANDBOOK = { slug: 'ai-engineer', name: 'AI Engineer Handbook' };
 const HOME_PATH = `/handbook/${HANDBOOK.slug}`;
-const NOTES_PATH = '/notes';
+const NOTES_PATH = '/blogs';
+// Posts that were public under /notes before the blog moved to /blogs. Never add to this list.
+const MOVED_FROM_NOTES = ['ai-income', 'freelance-start', 'study-cs-2026', 'interview-cancelled', 'ai-3d-character', 'cantonese-tts'];
 const LANGS = { zh: 'zh-HK', en: 'en' };
 
 // The template tags this script owns. Each is removed from the template and written again once.
@@ -40,7 +42,7 @@ export function escapeHtml(text) {
 
 const postPath = (slug, lang) => (lang === 'en' ? `${HOME_PATH}/${slug}/en` : `${HOME_PATH}/${slug}`);
 
-// The title and description of the handbook home and the notes list are the ones Seo.js sets in the
+// The title and description of the handbook home and the blog list are the ones Seo.js sets in the
 // browser. Seo.js is JSX in the CRA bundle, so the entry is read from its source, not imported.
 export function homeMetadata(seoSource, path = HOME_PATH) {
   const literal = "'((?:[^'\\\\]|\\\\.)*)'";
@@ -175,7 +177,7 @@ const noteFigure = (note, lang) => (note.image
     + `<figcaption>${escapeHtml(IMAGE_CREDIT[lang])}</figcaption></figure>`
   : '');
 
-// The field notes: the list, then each note in zh and en.
+// The blog: the list, then each post in zh and en.
 export function planNotes(notes, { seoSource }) {
   const list = homeMetadata(seoSource, NOTES_PATH);
   const items = notes.map((note) => `<li><a href="${notePath(note.slug, 'zh')}">${escapeHtml(note.zh.title)}</a> / `
@@ -188,7 +190,7 @@ export function planNotes(notes, { seoSource }) {
       description: list.description,
       lang: LANGS.zh,
       alternates: null,
-      bodyHtml: `<h1>Field notes</h1><p>${escapeHtml(list.description)}</p><ul>${items}</ul>`,
+      bodyHtml: `<h1>Blogs</h1><p>${escapeHtml(list.description)}</p><ul>${items}</ul>`,
       type: 'website',
     }),
     ...notes.flatMap((note) => ['zh', 'en'].map((lang) => pageEntry(notePath(note.slug, lang), {
@@ -206,7 +208,13 @@ export function planNotes(notes, { seoSource }) {
   ];
 }
 
-// Writes build/_prerender/**/index.html and build/_prerender/manifest.json; returns the manifest.
+// The old S3 keys and where each one now leads. deploy.yml uploads them as website redirects (301).
+export function movedAddresses() {
+  const pages = ['', ...MOVED_FROM_NOTES.flatMap((slug) => [`/${slug}`, `/${slug}/en`])];
+  return pages.map((page) => ({ key: `notes${page}`, to: `${SITE}${NOTES_PATH}${page}` }));
+}
+
+// Writes build/_prerender/**/index.html, manifest.json and redirects.json; returns the manifest.
 export function writePrerender({ buildDir, book, notes, seoSource }) {
   const template = readFileSync(join(buildDir, 'index.html'), 'utf8');
   const readFragment = (slug, lang) =>
@@ -222,6 +230,7 @@ export function writePrerender({ buildDir, book, notes, seoSource }) {
   }
   const manifest = entries.map(({ key, file }) => ({ key, file }));
   writeFileSync(join(outDir, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+  writeFileSync(join(outDir, 'redirects.json'), `${JSON.stringify(movedAddresses(), null, 2)}\n`);
   return manifest;
 }
 
@@ -233,5 +242,5 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
     notes: JSON.parse(read('../src/data/notes.json')),
     seoSource: read('../src/components/Seo.js'),
   });
-  console.log(`prerender-handbook: wrote ${manifest.length} handbook and note pages to build/_prerender/`);
+  console.log(`prerender-handbook: wrote ${manifest.length} handbook and blog pages to build/_prerender/`);
 }

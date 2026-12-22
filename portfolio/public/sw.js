@@ -84,10 +84,10 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname === '/room-viewer' || url.pathname.startsWith('/room-viewer/')) return;
 
   if (req.mode === 'navigate') {
-    // Handbook and field note addresses answer with their own prerendered page (the post's title,
+    // Handbook and blog addresses answer with their own prerendered page (the post's title,
     // preview tags and article text). Still network-first, but never stored as /index.html, or one
     // post would become the offline shell for every page of the site.
-    const isShell = !url.pathname.startsWith('/handbook/') && !/^\/notes(\/|$)/.test(url.pathname);
+    const isShell = !url.pathname.startsWith('/handbook/') && !/^\/(blogs|notes)(\/|$)/.test(url.pathname);
     event.respondWith(
       fetch(req).then((resp) => {
         if (isShell && resp.ok && (resp.headers.get('content-type') || '').includes('text/html')) {

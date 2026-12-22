@@ -5,7 +5,7 @@ import photo from '../../assets/profile_pic_author.jpg';
 
 const HANDBOOK_LINE = 'AI software engineer in Hong Kong and the UK. I write this handbook and keep it up to date.';
 
-// Who wrote the post, shown at the end of every handbook post and field note.
+// Who wrote the post, shown at the end of every handbook and blog post.
 const AuthorBox = ({ line = HANDBOOK_LINE }) => (
   <section
     aria-label="About the author"

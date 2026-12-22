@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { JSDOM } from 'jsdom';
-import { pageFor, plan, planNotes, homeMetadata, writePrerender } from './prerender-handbook.mjs';
+import { movedAddresses, pageFor, plan, planNotes, homeMetadata, writePrerender } from './prerender-handbook.mjs';
 import { postTitle } from '../src/data/handbookTitles.mjs';
 
 const publicDir = new URL('../public/', import.meta.url);
@@ -154,7 +154,7 @@ test('writePrerender writes every page and a manifest of S3 key to file', () => 
     const written = JSON.parse(readFileSync(join(buildDir, '_prerender', 'manifest.json'), 'utf8'));
     assert.deepEqual(written, manifest);
     assert.equal(written.length, 163 + 1 + notes.length * 2);
-    assert.ok(written.some(({ key }) => key === 'notes'));
+    assert.ok(written.some(({ key }) => key === 'blogs'));
     assert.ok(written.every(({ key, file }) => Object.keys({ key, file }).length === 2 && existsSync(join(buildDir, file))));
     const page = readFileSync(join(buildDir, '_prerender/handbook/ai-engineer/function-calling-and-tool-use/en/index.html'), 'utf8');
     assert.match(page, /og:title" content="3\.1 Function Calling and Tool Use \| AI Engineer Handbook"/);
@@ -163,23 +163,23 @@ test('writePrerender writes every page and a manifest of S3 key to file', () => 
   }
 });
 
-test('the notes list and each note in both languages get their own page', () => {
+test('the blog list and each post in both languages get their own page', () => {
   const pages = planNotes(notes, { seoSource });
   const page = (key) => pages.find((entry) => entry.key === key).page;
   assert.equal(pages.length, 1 + notes.length * 2);
   assert.equal(new Set(pages.map((entry) => entry.key)).size, pages.length);
 
-  const list = pageFor(template, page('notes'));
-  assert.equal(attr(list, 'property="og:title"'), 'Field notes | Hillman Chan');
-  assert.match(list, /<a href="\/notes\/ai-income\/en"[ >]/);
+  const list = pageFor(template, page('blogs'));
+  assert.equal(attr(list, 'property="og:title"'), 'Blogs | Hillman Chan');
+  assert.match(list, /<a href="\/blogs\/ai-income\/en"[ >]/);
 
   const note = notes.find(({ slug }) => slug === 'ai-income');
-  const zh = pageFor(template, page('notes/ai-income'));
+  const zh = pageFor(template, page('blogs/ai-income'));
   assert.match(zh, /<html lang="zh-HK"/);
   assert.equal(attr(zh, 'property="og:title"'), `${note.zh.title} | Hillman Chan`);
   assert.equal(attr(zh, 'name="description"'), note.zh.summary);
-  assert.equal(attr(zh, 'rel="canonical"'), 'https://hillmanchan.com/notes/ai-income');
-  assert.equal(attr(zh, 'hreflang="en"'), 'https://hillmanchan.com/notes/ai-income/en');
+  assert.equal(attr(zh, 'rel="canonical"'), 'https://hillmanchan.com/blogs/ai-income');
+  assert.equal(attr(zh, 'hreflang="en"'), 'https://hillmanchan.com/blogs/ai-income/en');
   assert.ok(zh.includes(note.zh.html), 'the article text is in the page');
   const data = JSON.parse(zh.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
   assert.equal(data.datePublished, note.date);
@@ -188,7 +188,16 @@ test('the notes list and each note in both languages get their own page', () => 
   assert.equal(attr(zh, 'name="twitter:card"'), 'summary_large_image');
   assert.equal(data.image, picture);
   assert.match(zh, /<figure><img src="\/note-images\/[^"]+" alt="[^"]+"[^>]*><figcaption>圖片由 AI 生成<\/figcaption>/);
-  assert.match(pageFor(template, page('notes/ai-income/en')), /<html lang="en"/);
+  assert.match(pageFor(template, page('blogs/ai-income/en')), /<html lang="en"/);
+});
+
+test('every old /notes address leads to a page that exists', () => {
+  const pages = new Set(planNotes(notes, { seoSource }).map(({ page }) => `https://hillmanchan.com${page.path}`));
+  const moved = movedAddresses();
+  assert.equal(moved.length, 13);
+  assert.deepEqual(moved[0], { key: 'notes', to: 'https://hillmanchan.com/blogs' });
+  assert.ok(moved.some(({ key }) => key === 'notes/ai-income/en'));
+  for (const { key, to } of moved) assert.ok(pages.has(to), `${key} -> ${to}`);
 });
 
 test('the "enable JavaScript" notice is left out, so bots do not index it', () => {
