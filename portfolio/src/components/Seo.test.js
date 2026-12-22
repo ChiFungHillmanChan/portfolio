@@ -113,7 +113,7 @@ test('a handbook post address sets the post metadata in the page head', async ()
 
 test('field notes get their own title and summary', async () => {
   const note = notes[0];
-  expect(seoForNotePath(`/notes/${note.slug}`)).toEqual({ title: `${note.zh.title} | Hillman Chan`, description: note.zh.summary });
+  expect(seoForNotePath(`/notes/${note.slug}`)).toEqual({ title: `${note.zh.title} | Hillman Chan`, description: note.zh.summary, image: note.image });
   expect(seoForNotePath('/notes/nope')).toBeNull();
   expect(seoForNotePath('/notes')).toBeNull();
 
@@ -121,6 +121,8 @@ test('field notes get their own title and summary', async () => {
   expect(document.title).toBe('Field notes | Hillman Chan');
   await waitFor(() => expect(document.title).toBe(`${note.en.title} | Hillman Chan`));
   expect(meta('meta[name="description"]')).toBe(note.en.summary);
+  expect(meta('meta[property="og:image"]')).toBe(`https://hillmanchan.com${note.image}`);
+  expect(meta('meta[name="twitter:card"]')).toBe('summary_large_image');
 });
 
 test('the handbook and note contents stay out of the main bundle', () => {

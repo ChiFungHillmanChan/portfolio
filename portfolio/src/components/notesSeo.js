@@ -11,5 +11,5 @@ export function seoForNotePath(path) {
   const note = match && notes.find(({ slug }) => slug === match[1].toLowerCase());
   if (!note) return null;
   const lang = match[2] ? 'en' : 'zh';
-  return { title: noteTitle(note, lang), description: note[lang].summary };
+  return { title: noteTitle(note, lang), description: note[lang].summary, image: note.image };
 }

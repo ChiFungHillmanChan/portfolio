@@ -1,14 +1,17 @@
+import fs from 'fs';
+import path from 'path';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import notes from '../../data/notes.json';
 import NotesIndexPage from './NotesIndexPage';
+import { IMAGE_CREDIT } from '../../data/notesMeta.mjs';
 import NotePage from './NotePage';
 
 const Address = () => <output data-testid="address">{useLocation().pathname}</output>;
 
-const open = (path) => render(
-  <MemoryRouter initialEntries={[path]}>
+const open = (address) => render(
+  <MemoryRouter initialEntries={[address]}>
     <Address />
     <Routes>
       <Route path="/notes" element={<NotesIndexPage />} />
@@ -40,6 +43,16 @@ test('a note shows its text and switches language', async () => {
   expect(screen.getByRole('heading', { level: 1, name: note.en.title })).toHaveAttribute('lang', 'en');
 });
 
+test('every note shows its picture, described and labelled as AI-generated', () => {
+  notes.forEach((note) => ['zh', 'en'].forEach((lang) => {
+    const { unmount } = open(`/notes/${note.slug}${lang === 'en' ? '/en' : ''}`);
+    expect(screen.getByRole('img', { name: note[lang].imageAlt })).toHaveAttribute('src', note.image);
+    expect(screen.getByText(IMAGE_CREDIT[lang])).toBeInTheDocument();
+    expect(fs.existsSync(path.join(process.cwd(), 'public', note.image))).toBe(true);
+    unmount();
+  }));
+});
+
 test('the last note still suggests others, never itself', () => {
   const last = notes[notes.length - 1];
   open(`/notes/${last.slug}/en`);
@@ -59,6 +72,6 @@ test('an address with capitals or a trailing slash is corrected', () => {
 });
 
 test('unpublished notes and author remarks are not in the public data', () => {
-  notes.forEach((note) => expect(Object.keys(note).sort()).toEqual(['date', 'en', 'slug', 'zh']));
+  notes.forEach((note) => expect(Object.keys(note).sort()).toEqual(['date', 'en', 'image', 'slug', 'zh']));
   expect(JSON.stringify(notes)).not.toContain('【');
 });

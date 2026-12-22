@@ -1,7 +1,7 @@
 import React, { useEffect } from 'react';
 import { Link, Navigate, useLocation, useParams } from 'react-router-dom';
 import notes from '../../data/notes.json';
-import { notePath } from '../../data/notesMeta.mjs';
+import { IMAGE_CREDIT, notePath } from '../../data/notesMeta.mjs';
 import AuthorBox from '../handbook/AuthorBox';
 import { CopyLinkButton, LanguageSwitch, htmlLang } from '../handbook/PostControls';
 import { formatNoteDate } from './noteDate';
@@ -47,6 +47,13 @@ const NotePage = () => {
             <CopyLinkButton path={path} title={entry.title} />
           </div>
         </header>
+
+        {note.image && (
+          <figure className="mb-8" lang={textLang}>
+            <img src={note.image} alt={entry.imageAlt} width="1600" height="900" className="block w-full h-auto rounded-2xl bg-gray-200 dark:bg-gray-700" />
+            <figcaption className="mt-2 text-sm text-gray-600 dark:text-gray-400">{IMAGE_CREDIT[lang]}</figcaption>
+          </figure>
+        )}
 
         <div
           className="handbook-article"

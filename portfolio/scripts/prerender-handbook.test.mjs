@@ -183,6 +183,11 @@ test('the notes list and each note in both languages get their own page', () => 
   assert.ok(zh.includes(note.zh.html), 'the article text is in the page');
   const data = JSON.parse(zh.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/)[1]);
   assert.equal(data.datePublished, note.date);
+  const picture = `https://hillmanchan.com${note.image}`;
+  assert.equal(attr(zh, 'property="og:image"'), picture);
+  assert.equal(attr(zh, 'name="twitter:card"'), 'summary_large_image');
+  assert.equal(data.image, picture);
+  assert.match(zh, /<figure><img src="\/note-images\/[^"]+" alt="[^"]+"[^>]*><figcaption>圖片由 AI 生成<\/figcaption>/);
   assert.match(pageFor(template, page('notes/ai-income/en')), /<html lang="en"/);
 });
 

@@ -147,6 +147,7 @@ function Seo() {
     const previousTitle = document.title;
     const restore = [];
     const url = `${SITE_URL}${path}`;
+    const image = metadata.image ? `${SITE_URL}${metadata.image}` : DEFAULT_IMAGE;
 
     document.title = metadata.title;
     setMeta('name', 'description', metadata.description, restore);
@@ -154,11 +155,11 @@ function Seo() {
     setMeta('property', 'og:description', metadata.description, restore);
     setMeta('property', 'og:type', 'website', restore);
     setMeta('property', 'og:url', url, restore);
-    setMeta('property', 'og:image', DEFAULT_IMAGE, restore);
-    setMeta('name', 'twitter:card', 'summary', restore);
+    setMeta('property', 'og:image', image, restore);
+    setMeta('name', 'twitter:card', metadata.image ? 'summary_large_image' : 'summary', restore);
     setMeta('name', 'twitter:title', metadata.title, restore);
     setMeta('name', 'twitter:description', metadata.description, restore);
-    setMeta('name', 'twitter:image', DEFAULT_IMAGE, restore);
+    setMeta('name', 'twitter:image', image, restore);
     setHeadElement(
       'link[rel="canonical"]',
       () => {
@@ -176,7 +177,7 @@ function Seo() {
       document.title = previousTitle;
       restore.reverse().forEach((undo) => undo());
     };
-  }, [path, metadata.title, metadata.description, noindex]);
+  }, [path, metadata.title, metadata.description, metadata.image, noindex]);
 
   return null;
 }

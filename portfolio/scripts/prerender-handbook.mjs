@@ -14,7 +14,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { postHeading, postTitle } from '../src/data/handbookTitles.mjs';
-import { notePath, noteTitle } from '../src/data/notesMeta.mjs';
+import { IMAGE_CREDIT, notePath, noteTitle } from '../src/data/notesMeta.mjs';
 
 const SITE = 'https://hillmanchan.com';
 const IMAGE = `${SITE}/port_logo.png`;
@@ -53,6 +53,7 @@ export function homeMetadata(seoSource, path = HOME_PATH) {
 
 function headTags(page) {
   const url = SITE + page.path;
+  const image = page.image ? SITE + page.image : IMAGE;
   const meta = (key, name, content) => `<meta ${key}="${name}" content="${escapeHtml(content)}">`;
   const tags = [
     meta('name', 'description', page.description),
@@ -61,11 +62,11 @@ function headTags(page) {
     meta('property', 'og:title', page.title),
     meta('property', 'og:description', page.description),
     meta('property', 'og:url', url),
-    meta('property', 'og:image', IMAGE),
-    meta('name', 'twitter:card', 'summary'),
+    meta('property', 'og:image', image),
+    meta('name', 'twitter:card', page.image ? 'summary_large_image' : 'summary'),
     meta('name', 'twitter:title', page.title),
     meta('name', 'twitter:description', page.description),
-    meta('name', 'twitter:image', IMAGE),
+    meta('name', 'twitter:image', image),
   ];
   if (page.alternates) {
     const link = (hreflang, path) => `<link rel="alternate" hreflang="${hreflang}" href="${escapeHtml(SITE + path)}">`;
@@ -82,7 +83,7 @@ function headTags(page) {
       dateModified: page.dateModified,
       inLanguage: page.lang,
       mainEntityOfPage: url,
-      image: IMAGE,
+      image,
     };
     // < keeps any "</script>" or "<!--" in a title from ending the script element early.
     const json = JSON.stringify(data).replace(/</g, '\\u003c');
@@ -169,6 +170,11 @@ export function plan(book, { readFragment, seoSource }) {
   ];
 }
 
+const noteFigure = (note, lang) => (note.image
+  ? `<figure><img src="${escapeHtml(note.image)}" alt="${escapeHtml(note[lang].imageAlt)}" width="1600" height="900">`
+    + `<figcaption>${escapeHtml(IMAGE_CREDIT[lang])}</figcaption></figure>`
+  : '');
+
 // The field notes: the list, then each note in zh and en.
 export function planNotes(notes, { seoSource }) {
   const list = homeMetadata(seoSource, NOTES_PATH);
@@ -191,7 +197,8 @@ export function planNotes(notes, { seoSource }) {
       lang: LANGS[lang],
       alternates: { zh: notePath(note.slug, 'zh'), en: notePath(note.slug, 'en') },
       heading: note[lang].title,
-      bodyHtml: note[lang].html,
+      bodyHtml: noteFigure(note, lang) + note[lang].html,
+      image: note.image,
       type: 'article',
       datePublished: note.date,
       dateModified: note.date,

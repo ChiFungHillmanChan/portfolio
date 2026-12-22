@@ -17,21 +17,26 @@ const NotesIndexPage = () => (
 
     <ul className="grid gap-5">
       {notes.map((note) => (
-        <li key={note.slug} className="rounded-2xl bg-white dark:bg-gray-700 shadow p-6">
-          <p className="mb-2 text-sm text-gray-500 dark:text-gray-400">
-            {formatNoteDate(note.date)} · {note.zh.readingMinutes} min read
-          </p>
-          <h2 className="text-xl md:text-2xl font-bold leading-snug text-gray-900 dark:text-white">
-            <Link to={notePath(note.slug, 'zh')} lang="zh-HK" className="hover:text-blue-500 transition-colors">
-              {note.zh.title}
-            </Link>
-          </h2>
-          <p lang="zh-HK" className="mt-2 text-gray-700 dark:text-gray-200">{note.zh.summary}</p>
-          <p className="mt-3 text-sm">
-            <Link to={notePath(note.slug, 'en')} className="font-medium text-blue-500 hover:underline underline-offset-2">
-              English: {note.en.title}
-            </Link>
-          </p>
+        <li key={note.slug} className="rounded-2xl bg-white dark:bg-gray-700 shadow overflow-hidden sm:flex">
+          {note.image && (
+            <img src={note.image} alt="" loading="lazy" width="1600" height="900" className="block w-full aspect-video sm:w-56 sm:aspect-auto sm:h-auto shrink-0 object-cover bg-gray-200 dark:bg-gray-600" />
+          )}
+          <div className="p-6 min-w-0">
+            <p className="mb-2 text-sm text-gray-500 dark:text-gray-400">
+              {formatNoteDate(note.date)} · {note.zh.readingMinutes} min read
+            </p>
+            <h2 className="text-xl md:text-2xl font-bold leading-snug text-gray-900 dark:text-white">
+              <Link to={notePath(note.slug, 'zh')} lang="zh-HK" className="hover:text-blue-500 transition-colors">
+                {note.zh.title}
+              </Link>
+            </h2>
+            <p lang="zh-HK" className="mt-2 text-gray-700 dark:text-gray-200">{note.zh.summary}</p>
+            <p className="mt-3 text-sm">
+              <Link to={notePath(note.slug, 'en')} className="font-medium text-blue-500 hover:underline underline-offset-2">
+                English: {note.en.title}
+              </Link>
+            </p>
+          </div>
         </li>
       ))}
     </ul>
