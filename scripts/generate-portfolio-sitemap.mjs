@@ -11,6 +11,7 @@ const STATIC_PATHS = [
   '/contact',
   '/handbook',
   '/handbook/ai-engineer',
+  '/notes',
   '/my-offer/services',
   '/my-offer/coaching',
   '/my-offer/coffee',
@@ -23,10 +24,11 @@ function handbookPostPaths(book) {
   return slugs.flatMap((slug) => [`/handbook/ai-engineer/${slug}`, `/handbook/ai-engineer/${slug}/en`]);
 }
 
-export function buildSitemap(projects, handbook) {
+export function buildSitemap(projects, handbook, notes = []) {
   const paths = [
     ...STATIC_PATHS,
     ...handbookPostPaths(handbook),
+    ...notes.flatMap(({ slug }) => [`/notes/${slug}`, `/notes/${slug}/en`]),
     ...projects.filter((project) => project.category !== 'none')
       .map((project) => `/project/${project.id}`),
   ];
@@ -44,5 +46,6 @@ export function buildSitemap(projects, handbook) {
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   const projects = JSON.parse(readFileSync(new URL('../portfolio/src/projectData.json', import.meta.url), 'utf8'));
   const handbook = JSON.parse(readFileSync(new URL('../portfolio/src/data/handbook.json', import.meta.url), 'utf8'));
-  writeFileSync(new URL('../portfolio/public/sitemap.xml', import.meta.url), buildSitemap(projects, handbook));
+  const notes = JSON.parse(readFileSync(new URL('../portfolio/src/data/notes.json', import.meta.url), 'utf8'));
+  writeFileSync(new URL('../portfolio/public/sitemap.xml', import.meta.url), buildSitemap(projects, handbook, notes));
 }

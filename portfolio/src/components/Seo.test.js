@@ -7,6 +7,8 @@ import Seo from './Seo';
 import { seoForHandbookPath } from './handbookSeo';
 import handbook from '../data/handbook';
 import { findPost } from '../data/handbookPosts';
+import notes from '../data/notes.json';
+import { seoForNotePath } from './notesSeo';
 
 function Navigate() {
   const navigate = useNavigate();
@@ -109,11 +111,27 @@ test('a handbook post address sets the post metadata in the page head', async ()
     .toHaveAttribute('href', 'https://hillmanchan.com/handbook/ai-engineer/function-calling-and-tool-use/en');
 });
 
-test('the handbook contents stay out of the main bundle', () => {
+test('field notes get their own title and summary', async () => {
+  const note = notes[0];
+  expect(seoForNotePath(`/notes/${note.slug}`)).toEqual({ title: `${note.zh.title} | Hillman Chan`, description: note.zh.summary, image: note.image });
+  expect(seoForNotePath('/notes/nope')).toBeNull();
+  expect(seoForNotePath('/notes')).toBeNull();
+
+  render(<MemoryRouter initialEntries={[`/notes/${note.slug}/en`]}><Seo /></MemoryRouter>);
+  expect(document.title).toBe('Field notes | Hillman Chan');
+  await waitFor(() => expect(document.title).toBe(`${note.en.title} | Hillman Chan`));
+  expect(meta('meta[name="description"]')).toBe(note.en.summary);
+  expect(meta('meta[property="og:image"]')).toBe(`https://hillmanchan.com${note.image}`);
+  expect(meta('meta[name="twitter:card"]')).toBe('summary_large_image');
+});
+
+test('the handbook and note contents stay out of the main bundle', () => {
   // Seo is in the main bundle (the room imports it); handbook data must only load on demand.
   const source = readFileSync(path.join(__dirname, 'Seo.js'), 'utf8');
 
   expect(source).not.toMatch(/from '\.\.\/data\/handbook/);
-  expect(source).not.toMatch(/from '\.\/handbookSeo'/);
+  expect(source).not.toMatch(/from '\.\.\/data\/notes/);
+  expect(source).not.toMatch(/from '\.\/(?:handbook|notes)Seo'/);
   expect(source).toContain("import('./handbookSeo')");
+  expect(source).toContain("import('./notesSeo')");
 });
