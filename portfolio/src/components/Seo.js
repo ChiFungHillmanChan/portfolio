@@ -2,31 +2,42 @@ import { useEffect, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import projectData from '../projectData.json';
 
-// Same pattern as HANDBOOK_POST_PATH in handbookSeo.js, kept here so that module (and the
-// handbook contents it imports) loads only on a handbook post.
-const HANDBOOK_POST_PATH = /^\/handbook\/[^/]+\/[^/]+(\/en)?$/i;
+// Posts whose title and description load on demand, so their contents stay out of the main bundle
+// (the room imports this module). The handbook pattern is the one in handbookSeo.js.
+const POST_SOURCES = [
+  {
+    pattern: /^\/handbook\/[^/]+\/[^/]+(\/en)?$/i,
+    index: '/handbook',
+    load: () => import('./handbookSeo').then(({ seoForHandbookPath }) => seoForHandbookPath),
+  },
+  {
+    pattern: /^\/notes\/[^/]+(\/en)?$/i,
+    index: '/notes',
+    load: () => import('./notesSeo').then(({ seoForNotePath }) => seoForNotePath),
+  },
+];
 
-// A handbook post's title and description, loaded on demand. Until it arrives (one chunk the
-// post page has usually loaded already) the handbook index metadata stands in.
-function useHandbookPostMetadata(path) {
-  const isPost = HANDBOOK_POST_PATH.test(path);
+// The title and description of a handbook post or field note. Until they arrive (one chunk the
+// post page has usually loaded already) the metadata of that section's index page stands in.
+function usePostMetadata(path) {
+  const source = POST_SOURCES.find(({ pattern }) => pattern.test(path));
   const [loaded, setLoaded] = useState(null);
 
   useEffect(() => {
-    if (!isPost) return undefined;
+    if (!source) return undefined;
     let current = true;
-    import('./handbookSeo')
-      .then(({ seoForHandbookPath }) => {
-        if (current) setLoaded({ path, metadata: seoForHandbookPath(path) });
+    source.load()
+      .then((seoForPath) => {
+        if (current) setLoaded({ path, metadata: seoForPath(path) });
       })
       .catch(() => {
         // The chunk could not load: keep the stand-in metadata.
       });
     return () => { current = false; };
-  }, [path, isPost]);
+  }, [path, source]);
 
-  if (!isPost) return null;
-  return loaded && loaded.path === path && loaded.metadata ? loaded.metadata : PAGE_METADATA['/handbook'];
+  if (!source) return null;
+  return loaded && loaded.path === path && loaded.metadata ? loaded.metadata : PAGE_METADATA[source.index];
 }
 
 const SITE_URL = 'https://hillmanchan.com';
@@ -63,6 +74,11 @@ const PAGE_METADATA = {
   '/handbook/ai-engineer': {
     title: 'AI Engineer Handbook (free) | Hillman Chan',
     description: 'The AI 軟件工程師完整學習手冊, a free handbook in Traditional Chinese and English on software fundamentals, LLMs, RAG, agents, AI ops and evaluation, safety, ML fundamentals, building projects and interviews, with project ideas and an appendix. Read it online, one topic at a time.',
+  },
+  // Parsed by scripts/prerender-handbook.mjs as well: same single-quoted form.
+  '/notes': {
+    title: 'Field notes | Hillman Chan',
+    description: 'Short posts by Hillman Chan, in Traditional Chinese and English, on AI income, client projects, interviews, 3D and Cantonese voices.',
   },
   '/contact': {
     title: 'Contact | Hillman Chan',
@@ -119,13 +135,13 @@ function Seo() {
   const projectMatch = path.match(/^\/project\/([^/]+)$/);
   const project = projectMatch && projectData.find(({ id }) => String(id) === projectMatch[1]);
   const missingProject = Boolean(projectMatch && !project);
-  const handbookPost = useHandbookPostMetadata(path);
+  const post = usePostMetadata(path);
   const noindex = missingProject || project?.category === 'none' || path === '/my-offer';
   const metadata = project
     ? { title: `${project.title} | Hillman Chan`, description: project.shortDescription }
     : missingProject
       ? { title: 'Project Not Found | Hillman Chan', description: 'This project could not be found.' }
-      : handbookPost || PAGE_METADATA[path] || PAGE_METADATA['/'];
+      : post || PAGE_METADATA[path] || PAGE_METADATA['/'];
 
   useEffect(() => {
     const previousTitle = document.title;

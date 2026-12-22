@@ -271,8 +271,8 @@ async function shellNavigation(pathname, { offline = false } = {}) {
   return { response, stored };
 }
 
-test('shell: handbook pages are fetched fresh but never stored as the offline shell', async () => {
-  for (const path of ['/handbook/ai-engineer', '/handbook/ai-engineer/function-calling-and-tool-use/en']) {
+test('shell: handbook and note pages are fetched fresh but never stored as the offline shell', async () => {
+  for (const path of ['/handbook/ai-engineer', '/handbook/ai-engineer/function-calling-and-tool-use/en', '/notes', '/notes/ai-income/en']) {
     const online = await shellNavigation(path);
     assert.equal(online.response.status, 200, `${path} is network-first`);
     assert.deepEqual(online.stored, [], `${path} must not overwrite /index.html in the shell cache`);

@@ -24,6 +24,7 @@ test('includes canonical page and available project URLs, omitting unavailable p
     'https://hillmanchan.com/contact',
     'https://hillmanchan.com/handbook',
     'https://hillmanchan.com/handbook/ai-engineer',
+    'https://hillmanchan.com/notes',
     'https://hillmanchan.com/my-offer/services',
     'https://hillmanchan.com/my-offer/coaching',
     'https://hillmanchan.com/my-offer/coffee',
@@ -68,7 +69,14 @@ test('lists every handbook post in both languages, preface first', () => {
   assert.equal(urls.at(-1), 'https://hillmanchan.com/project/123');
 });
 
-test('the committed sitemap lists the handbook posts', () => {
+test('lists every field note in both languages', () => {
+  const xml = buildSitemap([], undefined, [{ slug: 'one' }, { slug: 'two' }]);
+  const notes = [...xml.matchAll(/<loc>https:\/\/hillmanchan\.com(\/notes\/[^<]+)<\/loc>/g)].map((match) => match[1]);
+  assert.deepEqual(notes, ['/notes/one', '/notes/one/en', '/notes/two', '/notes/two/en']);
+});
+
+test('the committed sitemap lists the handbook posts and field notes', () => {
   const xml = readFileSync(sitemapUrl, 'utf8');
   assert.match(xml, /<loc>https:\/\/hillmanchan\.com\/handbook\/ai-engineer\/function-calling-and-tool-use\/en<\/loc>/);
+  assert.match(xml, /<loc>https:\/\/hillmanchan\.com\/notes\/ai-income\/en<\/loc>/);
 });

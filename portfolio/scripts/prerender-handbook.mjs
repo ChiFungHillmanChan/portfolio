@@ -1,8 +1,9 @@
-// Static pages for the AI Engineer Handbook, written after `react-scripts build` (postbuild).
+// Static pages for the AI Engineer Handbook and the field notes, written after
+// `react-scripts build` (postbuild).
 //
 // Link previews (WhatsApp, Threads, LinkedIn) and search crawlers do not run JavaScript, so on the
-// plain SPA every post would show the portfolio home page's title. For the handbook home and each
-// post in each language this copies build/index.html, sets the page's own <title>, description,
+// plain SPA every post would show the portfolio home page's title. For the handbook home, the notes
+// list and each post in each language this copies build/index.html, sets the page's own <title>, description,
 // canonical, og:/twitter: tags, hreflang alternates and JSON-LD, and puts the article text inside
 // #root. React replaces that text when it starts (createRoot, not hydrate).
 //
@@ -13,6 +14,7 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { postHeading, postTitle } from '../src/data/handbookTitles.mjs';
+import { notePath, noteTitle } from '../src/data/notesMeta.mjs';
 
 const SITE = 'https://hillmanchan.com';
 const IMAGE = `${SITE}/port_logo.png`;
@@ -20,6 +22,7 @@ const AUTHOR = 'Hillman Chan';
 // Same slug and name as the ai-engineer entry in src/data/handbooks.js.
 const HANDBOOK = { slug: 'ai-engineer', name: 'AI Engineer Handbook' };
 const HOME_PATH = `/handbook/${HANDBOOK.slug}`;
+const NOTES_PATH = '/notes';
 const LANGS = { zh: 'zh-HK', en: 'en' };
 
 // The template tags this script owns. Each is removed from the template and written again once.
@@ -37,13 +40,13 @@ export function escapeHtml(text) {
 
 const postPath = (slug, lang) => (lang === 'en' ? `${HOME_PATH}/${slug}/en` : `${HOME_PATH}/${slug}`);
 
-// The handbook home's title and description are the ones Seo.js sets in the browser. Seo.js is
-// JSX in the CRA bundle, so the entry is read from its source rather than imported.
-export function homeMetadata(seoSource) {
+// The title and description of the handbook home and the notes list are the ones Seo.js sets in the
+// browser. Seo.js is JSX in the CRA bundle, so the entry is read from its source, not imported.
+export function homeMetadata(seoSource, path = HOME_PATH) {
   const literal = "'((?:[^'\\\\]|\\\\.)*)'";
-  const match = new RegExp(`'${HOME_PATH}':\\s*\\{\\s*title:\\s*${literal},\\s*description:\\s*${literal},?\\s*\\}`)
+  const match = new RegExp(`'${path}':\\s*\\{\\s*title:\\s*${literal},\\s*description:\\s*${literal},?\\s*\\}`)
     .exec(seoSource);
-  if (!match) throw new Error(`PAGE_METADATA['${HOME_PATH}'] (title, description) not found in Seo.js`);
+  if (!match) throw new Error(`PAGE_METADATA['${path}'] (title, description) not found in Seo.js`);
   const unescape = (text) => text.replace(/\\(.)/g, '$1');
   return { title: unescape(match[1]), description: unescape(match[2]) };
 }
@@ -75,6 +78,7 @@ function headTags(page) {
       headline: page.title,
       description: page.description,
       author: { '@type': 'Person', name: AUTHOR, url: SITE },
+      ...(page.datePublished && { datePublished: page.datePublished }),
       dateModified: page.dateModified,
       inLanguage: page.lang,
       mainEntityOfPage: url,
@@ -130,20 +134,21 @@ function homeBody(book, home) {
     + `<ul>${item({ ...book.preface, part: 0 })}</ul>${parts.join('')}`;
 }
 
-// Every page to write: the handbook home, then the preface and each topic in zh and en.
+const pageEntry = (path, page) => {
+  const key = path.slice(1);
+  return { key, file: `_prerender/${key}/index.html`, page: { path, ...page } };
+};
+
+// Every handbook page to write: the handbook home, then the preface and each topic in zh and en.
 // readFragment(slug, lang) returns the post's HTML fragment; a missing one throws, so the build
 // fails rather than shipping an empty post.
 export function plan(book, { readFragment, seoSource }) {
   const home = homeMetadata(seoSource);
-  const entry = (path, page) => {
-    const key = path.slice(1);
-    return { key, file: `_prerender/${key}/index.html`, page: { path, ...page } };
-  };
   const posts = [{ ...book.preface, part: 0 },
     ...book.parts.flatMap((part) => part.topics.map((topic) => ({ ...topic, part: part.number })))];
 
   return [
-    entry(HOME_PATH, {
+    pageEntry(HOME_PATH, {
       title: home.title,
       description: home.description,
       lang: LANGS.zh,
@@ -151,7 +156,7 @@ export function plan(book, { readFragment, seoSource }) {
       bodyHtml: homeBody(book, home),
       type: 'website',
     }),
-    ...posts.flatMap((post) => ['zh', 'en'].map((lang) => entry(postPath(post.slug, lang), {
+    ...posts.flatMap((post) => ['zh', 'en'].map((lang) => pageEntry(postPath(post.slug, lang), {
       title: postTitle(post, lang, HANDBOOK.name),
       description: post[lang].summary,
       lang: LANGS[lang],
@@ -164,12 +169,42 @@ export function plan(book, { readFragment, seoSource }) {
   ];
 }
 
+// The field notes: the list, then each note in zh and en.
+export function planNotes(notes, { seoSource }) {
+  const list = homeMetadata(seoSource, NOTES_PATH);
+  const items = notes.map((note) => `<li><a href="${notePath(note.slug, 'zh')}">${escapeHtml(note.zh.title)}</a> / `
+    + `<a href="${notePath(note.slug, 'en')}" lang="en">${escapeHtml(note.en.title)}</a>`
+    + `<p>${escapeHtml(note.zh.summary)}</p></li>`).join('');
+
+  return [
+    pageEntry(NOTES_PATH, {
+      title: list.title,
+      description: list.description,
+      lang: LANGS.zh,
+      alternates: null,
+      bodyHtml: `<h1>Field notes</h1><p>${escapeHtml(list.description)}</p><ul>${items}</ul>`,
+      type: 'website',
+    }),
+    ...notes.flatMap((note) => ['zh', 'en'].map((lang) => pageEntry(notePath(note.slug, lang), {
+      title: noteTitle(note, lang),
+      description: note[lang].summary,
+      lang: LANGS[lang],
+      alternates: { zh: notePath(note.slug, 'zh'), en: notePath(note.slug, 'en') },
+      heading: note[lang].title,
+      bodyHtml: note[lang].html,
+      type: 'article',
+      datePublished: note.date,
+      dateModified: note.date,
+    }))),
+  ];
+}
+
 // Writes build/_prerender/**/index.html and build/_prerender/manifest.json; returns the manifest.
-export function writePrerender({ buildDir, book, seoSource }) {
+export function writePrerender({ buildDir, book, notes, seoSource }) {
   const template = readFileSync(join(buildDir, 'index.html'), 'utf8');
   const readFragment = (slug, lang) =>
     readFileSync(join(buildDir, book.contentPath, `${slug}.${lang}.html`), 'utf8');
-  const entries = plan(book, { readFragment, seoSource });
+  const entries = [...plan(book, { readFragment, seoSource }), ...planNotes(notes, { seoSource })];
 
   const outDir = join(buildDir, '_prerender');
   rmSync(outDir, { recursive: true, force: true });
@@ -188,7 +223,8 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) 
   const manifest = writePrerender({
     buildDir: fileURLToPath(new URL('../build/', import.meta.url)),
     book: JSON.parse(read('../src/data/handbook.json')),
+    notes: JSON.parse(read('../src/data/notes.json')),
     seoSource: read('../src/components/Seo.js'),
   });
-  console.log(`prerender-handbook: wrote ${manifest.length} handbook pages to build/_prerender/`);
+  console.log(`prerender-handbook: wrote ${manifest.length} handbook and note pages to build/_prerender/`);
 }

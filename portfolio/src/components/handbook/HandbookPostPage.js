@@ -7,6 +7,7 @@ import {
 import { postHeading } from '../../data/handbookTitles.mjs';
 import { rememberLanguage } from '../../handbookSupport';
 import AuthorBox from './AuthorBox';
+import { CopyLinkButton, LanguageSwitch, htmlLang } from './PostControls';
 import SupportBox from './SupportBox';
 import './handbookArticle.css';
 
@@ -23,13 +24,7 @@ const loadDiagramFont = () => {
   document.head.appendChild(link);
 };
 
-// zh is the default edition and has no suffix in the address.
-const LANGUAGES = [
-  { code: 'zh', label: '繁體中文' },
-  { code: 'en', label: 'English' },
-];
 const NO_SECTIONS = [];
-const htmlLang = (lang) => (lang === 'en' ? 'en' : 'zh-HK');
 
 // A missing fragment is answered by the site's own index.html (CloudFront's fallback, status 200).
 // It must never be injected into the article.
@@ -123,59 +118,7 @@ const ChevronIcon = ({ direction = 'right', className = 'h-3.5 w-3.5' }) => (
   </svg>
 );
 
-const LinkIcon = () => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" className="h-4 w-4">
-    <path d="M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1" />
-    <path d="M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1" />
-  </svg>
-);
-
 const partLabel = (part, lang) => `Part ${String(part.number).padStart(2, '0')} · ${part[lang].title}`;
-// Phones get a 44px-tall tap target; from sm up the controls keep their compact size.
-const TAP = 'min-h-[44px] sm:min-h-0';
-
-// Uses the phone's share sheet where there is one, otherwise copies the address.
-const CopyLinkButton = ({ path, title }) => {
-  const [note, setNote] = useState('');
-  useEffect(() => {
-    if (!note) return undefined;
-    const timer = setTimeout(() => setNote(''), 2500);
-    return () => clearTimeout(timer);
-  }, [note]);
-
-  const share = async () => {
-    const url = `${window.location.origin}${path}`;
-    if (typeof navigator.share === 'function') {
-      try {
-        await navigator.share({ title, url });
-        return;
-      } catch (error) {
-        if (error && error.name === 'AbortError') return; // the reader closed the share sheet
-      }
-    }
-    try {
-      await navigator.clipboard.writeText(url);
-      setNote('Link copied');
-    } catch {
-      setNote('The link could not be copied');
-    }
-  };
-
-  return (
-    <span className="inline-flex items-center gap-2">
-      <button
-        type="button"
-        onClick={share}
-        className={`${TAP} inline-flex items-center gap-1.5 rounded-lg border border-gray-300 dark:border-gray-500 px-3 py-2 sm:py-1 font-medium text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors`}
-      >
-        <LinkIcon />
-        Copy link
-      </button>
-      <span role="status" aria-live="polite" className="text-xs text-gray-500 dark:text-gray-400">{note}</span>
-    </span>
-  );
-};
-
 // Every post grouped by Part, with the current one highlighted.
 const BookContents = ({ book, handbookSlug, current, lang, label }) => {
   const posts = allPosts(book);
@@ -383,23 +326,12 @@ const HandbookPostPage = () => {
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-gray-600 dark:text-gray-300">
               <span>{`${entry.readingMinutes} min read`}</span>
               <span>{`Last checked ${checkedDate}`}</span>
-              <span role="group" aria-label="Language" className="inline-flex overflow-hidden rounded-lg border border-gray-300 dark:border-gray-500">
-                {LANGUAGES.map((option) => (
-                  <Link
-                    key={option.code}
-                    // Section ids are the same in both editions, so the other language opens at
-                    // the section being read.
-                    to={{ pathname: postPath(handbookSlug, post.slug, option.code), hash: active ? `#${active}` : '' }}
-                    lang={htmlLang(option.code)}
-                    aria-current={option.code === lang ? 'page' : undefined}
-                    className={`${TAP} inline-flex items-center px-3 py-2 sm:py-1 font-semibold transition-colors ${option.code === lang
-                      ? 'bg-gray-800 text-white dark:bg-white dark:text-gray-900'
-                      : 'text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700'}`}
-                  >
-                    {option.label}
-                  </Link>
-                ))}
-              </span>
+              <LanguageSwitch
+                lang={lang}
+                // Section ids are the same in both editions, so the other language opens at
+                // the section being read.
+                to={(code) => ({ pathname: postPath(handbookSlug, post.slug, code), hash: active ? `#${active}` : '' })}
+              />
               <CopyLinkButton path={path} title={postHeading(post, lang)} />
             </div>
           </header>

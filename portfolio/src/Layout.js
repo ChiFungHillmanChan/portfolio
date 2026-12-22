@@ -69,7 +69,7 @@ const Layout = () => {
                         </button>
 
                         {/* Desktop Menu */}
-                        <ul className="hidden md:flex items-center space-x-6">
+                        <ul className="hidden md:flex items-center space-x-4 lg:space-x-6 whitespace-nowrap">
                             <li>
                                 <Link to="/room" className="hover:text-blue-500 transition-colors duration-300">
                                     3D room
@@ -97,6 +97,14 @@ const Layout = () => {
                                     className={`hover:text-blue-500 transition-colors duration-300 ${location.pathname.startsWith('/handbook') ? 'text-blue-500' : ''}`}
                                 >
                                     Handbook
+                                </Link>
+                            </li>
+                            <li>
+                                <Link 
+                                    to="/notes"
+                                    className={`hover:text-blue-500 transition-colors duration-300 ${location.pathname.startsWith('/notes') ? 'text-blue-500' : ''}`}
+                                >
+                                    Notes
                                 </Link>
                             </li>
                             <li>
@@ -204,6 +212,15 @@ const Layout = () => {
                                                     onClick={() => setIsMenuOpen(false)}
                                                 >
                                                     Handbook
+                                                </Link>
+                                            </li>
+                                            <li>
+                                                <Link 
+                                                    to="/notes"
+                                                    className={`block py-2 hover:text-blue-500 transition-colors duration-300 ${location.pathname.startsWith('/notes') ? 'text-blue-500' : ''}`}
+                                                    onClick={() => setIsMenuOpen(false)}
+                                                >
+                                                    Notes
                                                 </Link>
                                             </li>
                                             <li>
@@ -330,6 +347,11 @@ const Layout = () => {
                                     <li>
                                         <Link to="/handbook" className="hover:text-blue-400 transition-colors">
                                             Handbook
+                                        </Link>
+                                    </li>
+                                    <li>
+                                        <Link to="/notes" className="hover:text-blue-400 transition-colors">
+                                            Notes
                                         </Link>
                                     </li>
                                     <li>
