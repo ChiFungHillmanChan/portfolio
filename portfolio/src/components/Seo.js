@@ -11,13 +11,13 @@ const POST_SOURCES = [
     load: () => import('./handbookSeo').then(({ seoForHandbookPath }) => seoForHandbookPath),
   },
   {
-    pattern: /^\/notes\/[^/]+(\/en)?$/i,
-    index: '/notes',
+    pattern: /^\/blogs\/[^/]+(\/en)?$/i,
+    index: '/blogs',
     load: () => import('./notesSeo').then(({ seoForNotePath }) => seoForNotePath),
   },
 ];
 
-// The title and description of a handbook post or field note. Until they arrive (one chunk the
+// The title and description of a handbook or blog post. Until they arrive (one chunk the
 // post page has usually loaded already) the metadata of that section's index page stands in.
 function usePostMetadata(path) {
   const source = POST_SOURCES.find(({ pattern }) => pattern.test(path));
@@ -76,8 +76,8 @@ const PAGE_METADATA = {
     description: 'The AI 軟件工程師完整學習手冊, a free handbook in Traditional Chinese and English on software fundamentals, LLMs, RAG, agents, AI ops and evaluation, safety, ML fundamentals, building projects and interviews, with project ideas and an appendix. Read it online, one topic at a time.',
   },
   // Parsed by scripts/prerender-handbook.mjs as well: same single-quoted form.
-  '/notes': {
-    title: 'Field notes | Hillman Chan',
+  '/blogs': {
+    title: 'Blogs | Hillman Chan',
     description: 'Short posts by Hillman Chan, in Traditional Chinese and English, on AI income, client projects, interviews, 3D and Cantonese voices.',
   },
   '/contact': {

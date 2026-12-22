@@ -23,7 +23,7 @@ const NotePage = () => {
     if (path) window.scrollTo(0, 0);
   }, [path]);
 
-  if (!path) return <Navigate to="/notes" replace />;
+  if (!path) return <Navigate to="/blogs" replace />;
   if (pathname !== path) return <Navigate to={{ pathname: path, search, hash }} replace />;
 
   const note = notes[index];
@@ -34,8 +34,8 @@ const NotePage = () => {
     <div className="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 py-4 md:py-10">
       <article>
         <header className="mb-8">
-          <Link to="/notes" className="inline-block mb-3 text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white hover:underline underline-offset-2">
-            Field notes
+          <Link to="/blogs" className="inline-block mb-3 text-sm text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white hover:underline underline-offset-2">
+            Blogs
           </Link>
           <h1 lang={textLang} className="mb-4 text-3xl md:text-4xl font-bold leading-tight text-gray-900 dark:text-white">
             {entry.title}
@@ -63,10 +63,10 @@ const NotePage = () => {
         />
       </article>
 
-      <AuthorBox line="AI software engineer in Hong Kong and the UK. I write these notes about my own work." />
+      <AuthorBox line="AI software engineer in Hong Kong and the UK. I write these posts about my own work." />
 
-      <nav aria-labelledby="more-notes" className="mt-10">
-        <h2 id="more-notes" className="mb-3 text-lg font-bold text-gray-900 dark:text-white">More notes</h2>
+      <nav aria-labelledby="more-posts" className="mt-10">
+        <h2 id="more-posts" className="mb-3 text-lg font-bold text-gray-900 dark:text-white">More posts</h2>
         <ul className="grid gap-3">
           {notesAfter(index).map((other) => (
             <li key={other.slug}>

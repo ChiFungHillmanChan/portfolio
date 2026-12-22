@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 
-// The language switch and share button under a post's title (handbook posts and field notes).
+// The language switch and share button under a post's title (handbook and blog posts).
 
 // zh is the default edition and has no suffix in the address.
 const LANGUAGES = [

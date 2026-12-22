@@ -1,5 +1,5 @@
 import React, { Suspense, useEffect, useState } from 'react';
-import { Route, createBrowserRouter, createRoutesFromElements, RouterProvider } from 'react-router-dom';
+import { Navigate, Route, createBrowserRouter, createRoutesFromElements, RouterProvider, useLocation } from 'react-router-dom';
 import BugSpark from '@bugspark/widget';
 import RoomSession from './room/RoomSession';
 import lazyWithReload from './lazyWithReload';
@@ -29,6 +29,13 @@ const CardDrawerGame = lazyWithReload(() => import('./game/card-drawer/CardDrawe
 const DaSiuYanGame = lazyWithReload(() => import('./game/da-siu-yan/DaSiuYanGame'));
 const SiuHeiBouGame = lazyWithReload(() => import('./game/siu-hei-bou/SiuHeiBouGame'));
 const RubiksCubePractice = lazyWithReload(() => import('./game/rubiks-cube-practice/RubiksCubePractice'));
+
+// The blog's first address was /notes. S3 redirects a page load; this covers links inside the app
+// and offline visits.
+const MovedToBlogs = () => {
+  const { pathname, search, hash } = useLocation();
+  return <Navigate to={{ pathname: pathname.replace(/^\/notes/i, '/blogs'), search, hash }} replace />;
+};
 
 const GAME_SUBDOMAIN_COMPONENTS = {
   'prompt-hunter': PromptHunterGame,
@@ -121,9 +128,10 @@ function PortfolioRouter() {
           <Route path="/handbook/:slug" element={<HandbookPage />} />
           <Route path="/handbook/:slug/:post" element={<HandbookPostPage />} />
           <Route path="/handbook/:slug/:post/en" element={<HandbookPostPage />} />
-          <Route path="/notes" element={<NotesIndexPage />} />
-          <Route path="/notes/:slug" element={<NotePage />} />
-          <Route path="/notes/:slug/en" element={<NotePage />} />
+          <Route path="/blogs" element={<NotesIndexPage />} />
+          <Route path="/blogs/:slug" element={<NotePage />} />
+          <Route path="/blogs/:slug/en" element={<NotePage />} />
+          <Route path="/notes/*" element={<MovedToBlogs />} />
           
           {/* My Offer Routes */}
           <Route path="/my-offer" element={<MyOfferHub />} />

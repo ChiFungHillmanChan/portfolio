@@ -101,10 +101,10 @@ const Layout = () => {
                             </li>
                             <li>
                                 <Link 
-                                    to="/notes"
-                                    className={`hover:text-blue-500 transition-colors duration-300 ${location.pathname.startsWith('/notes') ? 'text-blue-500' : ''}`}
+                                    to="/blogs"
+                                    className={`hover:text-blue-500 transition-colors duration-300 ${location.pathname.startsWith('/blogs') ? 'text-blue-500' : ''}`}
                                 >
-                                    Notes
+                                    Blogs
                                 </Link>
                             </li>
                             <li>
@@ -216,11 +216,11 @@ const Layout = () => {
                                             </li>
                                             <li>
                                                 <Link 
-                                                    to="/notes"
-                                                    className={`block py-2 hover:text-blue-500 transition-colors duration-300 ${location.pathname.startsWith('/notes') ? 'text-blue-500' : ''}`}
+                                                    to="/blogs"
+                                                    className={`block py-2 hover:text-blue-500 transition-colors duration-300 ${location.pathname.startsWith('/blogs') ? 'text-blue-500' : ''}`}
                                                     onClick={() => setIsMenuOpen(false)}
                                                 >
-                                                    Notes
+                                                    Blogs
                                                 </Link>
                                             </li>
                                             <li>
@@ -350,8 +350,8 @@ const Layout = () => {
                                         </Link>
                                     </li>
                                     <li>
-                                        <Link to="/notes" className="hover:text-blue-400 transition-colors">
-                                            Notes
+                                        <Link to="/blogs" className="hover:text-blue-400 transition-colors">
+                                            Blogs
                                         </Link>
                                     </li>
                                     <li>

@@ -111,14 +111,14 @@ test('a handbook post address sets the post metadata in the page head', async ()
     .toHaveAttribute('href', 'https://hillmanchan.com/handbook/ai-engineer/function-calling-and-tool-use/en');
 });
 
-test('field notes get their own title and summary', async () => {
+test('blog posts get their own title and summary', async () => {
   const note = notes[0];
-  expect(seoForNotePath(`/notes/${note.slug}`)).toEqual({ title: `${note.zh.title} | Hillman Chan`, description: note.zh.summary, image: note.image });
-  expect(seoForNotePath('/notes/nope')).toBeNull();
-  expect(seoForNotePath('/notes')).toBeNull();
+  expect(seoForNotePath(`/blogs/${note.slug}`)).toEqual({ title: `${note.zh.title} | Hillman Chan`, description: note.zh.summary, image: note.image });
+  expect(seoForNotePath('/blogs/nope')).toBeNull();
+  expect(seoForNotePath('/blogs')).toBeNull();
 
-  render(<MemoryRouter initialEntries={[`/notes/${note.slug}/en`]}><Seo /></MemoryRouter>);
-  expect(document.title).toBe('Field notes | Hillman Chan');
+  render(<MemoryRouter initialEntries={[`/blogs/${note.slug}/en`]}><Seo /></MemoryRouter>);
+  expect(document.title).toBe('Blogs | Hillman Chan');
   await waitFor(() => expect(document.title).toBe(`${note.en.title} | Hillman Chan`));
   expect(meta('meta[name="description"]')).toBe(note.en.summary);
   expect(meta('meta[property="og:image"]')).toBe(`https://hillmanchan.com${note.image}`);
