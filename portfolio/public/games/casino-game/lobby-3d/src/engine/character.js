@@ -18,6 +18,7 @@
     shoulderR: 'clavicle_r', upperArmR: 'upperarm_r', foreArmR: 'lowerarm_r', handR: 'hand_r',
   };
   const IDLE_CLIP = 'Idle_Loop';
+  const TALK_CLIP = 'Idle_Talking_Loop';
 
   // Task 6: gesture -> mocap clip map. The brief guessed Quaternius names
   // (Wave/Yes/No) that do NOT exist in this committed pack — see
@@ -174,7 +175,9 @@
     // The source's trapezius extends above collarY. Keep only the actual
     // neck/head bare; the old height-only mask exposed a skin wedge from
     // the throat all the way onto one shoulder during the idle pose.
-    if (y > L.collarY && y < 1.63 && ax > 0.062 && ax < 0.25) return 'SUIT';
+    // The jaw in front of the ear is as wide as that mask: without the last
+    // test one vertex on each cheek took the suit colour, a dark blotch.
+    if (y > L.collarY && y < 1.63 && ax > 0.062 && ax < 0.25 && !(z > 0.01 && y > 1.59)) return 'SUIT';
     if (y > L.collarY || ax > L.wristX) return 'SKIN';
     if (y < L.ankleY) return 'SHOES';
     if (ax > L.cuffX && y > 1.30) return 'WHITE';        // shirt cuffs
@@ -432,8 +435,11 @@
 
     attachTailoring(group, bones);
     const bowTie = attachBowTie(group, bones.neck);
+    // Eyes that turn, lids that close and a jaw that opens (face.js). Built
+    // while the clone is still in its bind pose at the origin.
+    const face = C.face.install(group, bones);
     group.scale.setScalar(0.96 + ((h >>> 9) % 9) * 0.01);   // 0.96–1.04
-    return { group, bones, mixer: new THREE.AnimationMixer(group), hash: h, bowTie,
+    return { group, bones, mixer: new THREE.AnimationMixer(group), hash: h, bowTie, face,
       observer: opts.observer, railHeight: opts.railHeight, blackjack: opts.blackjack };
   }
 
@@ -685,7 +691,10 @@
       const axis = ch.restDirFore;
       const projection = delta.x * axis.x + delta.y * axis.y + delta.z * axis.z;
       const twist = delta.set(axis.x * projection, axis.y * projection, axis.z * projection, delta.w).normalize();
-      if (weight < 1) twist.slerp(_identityQ, 1 - weight);
+      // Turning a palm right over is more than one elbow can show without
+      // wringing the sleeve. A gesture may leave part of the turn at the wrist.
+      const share = weight * (ch.deal?.twistShare ?? 1);
+      if (share < 1) twist.slerp(_identityQ, 1 - share);
       ch.fore.quaternion.multiply(twist);
       localQ.premultiply(twist.invert());
       if (weight >= 1) ch.hand.quaternion.copy(localQ);
@@ -969,8 +978,8 @@
           local.add(_v1.copy(prev?.pos || h.start).lerp(wp.pos, (at - start) / (wp.at - start)));
         }
         group.worldToLocal(local.divideScalar(hands.length));
-        if (path.feltLean) {
-          keys.push({ at, ...path.feltLean(local, hands[0].side) });
+        if (path.posture || path.feltLean) {
+          keys.push({ at, ...(path.posture || path.feltLean)(local, hands[0].side) });
           continue;
         }
         // A marker has to reach the exact cell. Hinge at the waist and
@@ -1156,7 +1165,8 @@
           const pose = C.handPaths.packetPose(h.side, t, h.pressure, ap.path === C.handPaths.PATHS.rifflePacket);
           h.chain.deal = pose;
           h.chain.gripOffset.copy(h.chain.pinch.pinch).multiplyScalar(pose.pinch);
-        } else if (offset) h.chain.gripOffset.copy(offset).multiplyScalar(h.pressure);
+        } else if (ap.path.gesture) h.chain.deal = ap.path.gesture(h.side, t);
+        else if (offset) h.chain.gripOffset.copy(offset).multiplyScalar(h.pressure);
         if (ap.path.sweep) {
           // Keep the palm in line with the forearm. The index and
           // middle fingers press the face, with a slight outward turn.
@@ -1234,6 +1244,165 @@
       bones.shoulderL, bones.shoulderR].map(bone => ({
       bone, rotation: bone.quaternion.clone(), position: bone.position.clone(),
     }));
+    // ---- life layer (logic/humanize.js, engine/face.js) ----
+    // Breathing, balance, attention and speech run on every dealer whether
+    // or not a script is driving it. All of it is added on top of the mocap
+    // pose each frame. The part that moves the trunk is applied BEFORE the
+    // arm solve, so hands planted on the layout stay planted while the body
+    // moves over them.
+    const H = C.humanize;
+    const rand = H.rng(built.hash ^ 0x5bd1e995);
+    const life = {
+      clock: rand() * 40, seed: built.hash & 0xffff,
+      breath: rand(), breathRate: 1 / (3.5 + rand()), air: 0, effort: 0,
+      shift: H.shifter(rand), blink: H.blinker(rand), watch: H.attention(rand),
+      busy: 0, talk: 0, weight: 0, settle: 9,
+      sway: { lean: 0, nod: 0, twist: 0 },
+      speech: null, speechT: 0, mood: 0, smile: 0, jaw: 0, round: 0, raise: 0, knit: 0,
+      headYaw: { x: 0, v: 0 }, headPitch: { x: 0, v: 0 }, chestYaw: { x: 0, v: 0 },
+      gaze: new THREE.Vector3(), gazeYaw: 0, gazePitch: 0, gazeMode: 'rest',
+      eye: { yaw: 0, pitch: 0, dartYaw: 0, dartPitch: 0, dartIn: 0 },
+    };
+    const FORWARD = new THREE.Vector3(0, 0, 1);
+    let talkAction = null, talkWeight = 0;
+    let walkAim = null;   // { forward, facing, t } while travelling
+
+    // Rotate a bone about an axis given in the dealer's own frame.
+    function turnAbout(bone, axis, angle) {
+      _v1.copy(axis).applyQuaternion(group.getWorldQuaternion(_q1))
+        .applyQuaternion(bone.parent.getWorldQuaternion(_q2).invert());
+      bone.quaternion.premultiply(_q2.setFromAxisAngle(_v1, angle));
+    }
+
+    function applyLife(dt) {
+      life.clock += dt;
+      const ease = (rate) => 1 - Math.exp(-dt * rate);
+      life.busy += ((activePath && !activePath.holding ? 1 : 0) - life.busy) * ease(5);
+      life.talk += ((life.speech ? 1 : 0) - life.talk) * ease(6);
+      // 1 standing at ease, falling as the dealer walks or works with its hands.
+      const calm = (1 - walkWeight) * (1 - 0.8 * life.busy);
+
+      // Breathing never stops. It deepens and quickens after a walk.
+      life.effort = walking ? Math.min(1, life.effort + dt * 0.3) : Math.max(0, life.effort - dt * 0.11);
+      life.breath += dt * life.breathRate * (1 + 0.6 * life.effort);
+      const air = life.air = H.breath(life.breath) * (0.8 + 0.7 * life.effort);
+      bones.chest.rotation.x -= 0.013 * air;
+      bones.spine.rotation.x -= 0.004 * air;
+      bones.shoulderL.position.y += 0.0026 * air;
+      bones.shoulderR.position.y += 0.0026 * air;
+
+      // Balance: a slow drift the trunk never quite holds still against.
+      const t = life.clock, s = life.seed, sway = life.sway;
+      sway.lean = H.noise(t * 0.21, s) * 0.011 * calm;
+      sway.nod = H.noise(t * 0.17 + 31, s + 1) * 0.008 * calm;
+      sway.twist = H.noise(t * 0.12 + 67, s + 2) * 0.016 * calm;
+      bones.spine.rotation.z += sway.lean;
+      bones.spine.rotation.x += sway.nod;
+      bones.spine.rotation.y += sway.twist * 0.5;
+      bones.chest.rotation.y += sway.twist * 0.5;
+
+      // Weight settles on one leg, stays a while, then crosses to the other.
+      // The hips move over the standing foot, the pelvis drops on the free
+      // side and the spine curves back so the head stays over the feet.
+      const weight = life.weight = life.shift.step(dt, calm > 0.7 && !life.speech) * calm;
+      if (Math.abs(weight) > 1e-4) {
+        applyLean({ yaw: 0.035 * weight, fwd: 0, side: -0.04 * weight, shift: 0.02 * weight });
+        const tilt = 0.028 * weight;
+        turnAbout(bones.hips, FORWARD, tilt);
+        for (const thigh of thighs) turnAbout(thigh, FORWARD, -tilt);
+        turnAbout(bones.spine, FORWARD, -tilt * 0.85);
+      }
+
+      // Walking: lean into the first steps, sit back into the last ones, and
+      // rock once on arrival before standing still.
+      if (walking && walkAim) {
+        const ramp = 0.18, u = walkAim.t;
+        const push = u < ramp ? Math.sin(Math.PI * u / ramp) : u > 1 - ramp ? -0.7 * Math.sin(Math.PI * (1 - u) / ramp) : 0;
+        bones.spine.rotation.x += 0.034 * push;
+        life.settle = 0;
+      } else if (life.settle < 0.9) {
+        life.settle += dt;
+        bones.spine.rotation.x += 0.022 * H.settle(life.settle);
+      }
+
+      // A long look to one side takes the shoulders part of the way with it.
+      const over = life.gazeYaw - H.clamp(life.gazeYaw, -0.42, 0.42);
+      H.spring(life.chestYaw, walking ? life.gazeYaw * 0.22 : over * 0.5 * calm, dt, 4.5, 1);
+      bones.chest.rotation.y += life.chestYaw.x;
+
+      // Speaking brings in the talking idle under the same planted hands.
+      if (talkAction && idleAction) {
+        const free = !walking && mocapArmsToken === null;
+        const w = free ? 0.6 * life.talk : 0;
+        if (w !== talkWeight) {
+          talkWeight = w;
+          talkAction.setEffectiveWeight(w);
+          if (free) idleAction.setEffectiveWeight(1 - w);
+        }
+      }
+    }
+
+    // Eyes, lids, lips and brows. Runs last, once the head has its final
+    // pose, so the eyes can fix on a point in the room while the head moves.
+    function applyFace(dt) {
+      const face = built.face;
+      if (!face) return;
+      const ease = (rate) => 1 - Math.exp(-dt * rate);
+      const eye = life.eye;
+      // The eyes never rest on one point. They make small jumps a few times
+      // a second, wider ones across a face they are looking at.
+      eye.dartIn -= dt;
+      if (eye.dartIn <= 0) {
+        const wide = life.gazeMode === 'subject' || life.gazeMode === 'directed';
+        const span = wide ? 0.034 : 0.013;
+        eye.dartYaw = (rand() * 2 - 1) * span;
+        eye.dartPitch = (rand() * 2 - 1) * span * 0.7;
+        eye.dartIn = 0.3 + rand() * (wide ? 0.9 : 1.7);
+      }
+      face.eyeRoot.updateWorldMatrix(true, false);
+      const local = face.eyeRoot.worldToLocal(_v1.copy(life.gaze));
+      const centre = face.eyeCentre.L;
+      const dy = local.y - centre.y, dz = local.z - centre.z;
+      let yaw = eye.yaw, pitch = eye.pitch;
+      if (dz > 0.05) {
+        yaw = H.clamp(Math.atan2(local.x, dz) + eye.dartYaw, -0.44, 0.44);
+        pitch = H.clamp(Math.atan2(-dy, Math.hypot(local.x, dz)) + eye.dartPitch, -0.30, 0.42);
+      }
+      // A saccade is over in a few hundredths of a second.
+      eye.yaw += (yaw - eye.yaw) * ease(36);
+      eye.pitch += (pitch - eye.pitch) * ease(36);
+      // Both eyes turn in a little toward a near target.
+      const verge = Math.min(0.06, 0.032 / Math.max(0.3, local.length()));
+      face.aim('L', eye.yaw - verge, eye.pitch);
+      face.aim('R', eye.yaw + verge, eye.pitch);
+
+      // Blink less while concentrating on the hands, more while talking. The
+      // upper lid also follows the eye down, half closing over the felt.
+      const blink = face.canBlink ? life.blink.step(dt, life.speech ? 1.5 : life.busy > 0.5 ? 0.45 : 1) : 0;
+      const lowered = H.clamp((eye.pitch - 0.06) / 0.55, 0, 0.5) + 0.10 * life.smile;
+      face.lids(1 - (1 - blink) * (1 - Math.min(0.6, lowered)));
+
+      let open = 0, round = 0, stress = 0, tail = 0;
+      const line = life.speech;
+      if (line) {
+        const m = line.at(life.speechT);
+        open = m.open; round = m.round;
+        stress = line.stress(life.speechT) * m.talking;
+        // A question lifts the brows as it ends.
+        if (line.question) tail = H.smooth((life.speechT - line.dur + 500) / 300) * H.smooth((line.dur + 350 - life.speechT) / 300);
+      }
+      life.jaw += (open - life.jaw) * ease(32);
+      life.round += (round - life.round) * ease(24);
+      // A service smile for a guest in front of them, more for a greeting.
+      const mood = line ? life.mood : life.gazeMode === 'subject' ? 0.16 : 0;
+      life.smile += (mood - life.smile) * ease(line ? 5 : 1.6);
+      face.mouth(Math.min(1, life.jaw * 0.9 + 0.05 * life.effort * life.air), life.round * 0.8, life.smile);
+      const raise = 0.5 * stress + 0.6 * tail + H.clamp(-eye.pitch / 0.3, 0, 0.5) + 0.25 * life.mood * life.talk;
+      life.raise += (Math.min(1, raise) - life.raise) * ease(10);
+      life.knit += (0.4 * life.busy * (1 - life.talk) - life.knit) * ease(4);
+      face.brow(life.raise, life.knit);
+    }
+
     function driveFrame(dt, force = false) {
       const idle = !force && !tempDriveRefs && !recovery && !raking;
       raking = false;
@@ -1243,7 +1412,7 @@
       const far = distance > 10;
       if (far !== wasFar) {
         wasFar = far;
-        group.traverse((o) => { if (o.isMesh || o.isSkinnedMesh) o.castShadow = !far; });
+        group.traverse((o) => { if (o.isMesh || o.isSkinnedMesh) o.castShadow = !far && !o.userData.noShadow; });
       }
       if (idle && distance > 4.5) {
         const rate = far ? (app.IS_MOBILE ? 8 : 10) : (app.IS_MOBILE ? 15 : 20);
@@ -1272,11 +1441,13 @@
         chain.rackPose = null;
         chain.wheelPitch = 0;
       }
+      applyLife(dt);
       applyNeutralArms();
       applyArmPath(dt);
       if (!walking) carrySide = null;
       applyLook(dt);
       applyHeadGesture();
+      applyFace(dt);
     }
 
     function setIdle() {
@@ -1285,6 +1456,12 @@
       idleAction = mixer.clipAction(findClip(IDLE_CLIP));
       idleAction.play();
       idleAction.time = (built.hash % 100) * findClip(IDLE_CLIP).duration / 100;
+      const talkClip = findClip(TALK_CLIP);
+      if (talkClip) {
+        talkAction = mixer.clipAction(talkClip);
+        talkAction.play();
+        talkAction.setEffectiveWeight(talkWeight = 0);
+      }
       driveFrame(0, true);
       const hook = (dt) => {
         if (app.roomGen !== gen) { idleAction?.stop(); return app.offFrame(hook); }
@@ -1296,39 +1473,130 @@
       return hook;
     }
 
-    // ---- head look-at (same clamping/feel as rig.js) ----
-    const look = { yaw: 0, pitch: 0, tYaw: 0, tPitch: 0 };
+    // ---- attention: where the head and eyes are pointed ----
+    // In order of priority: the direction of travel while walking, the
+    // hands while they work, a target a script asked for, and otherwise
+    // whatever the dealer chooses to look at (humanize.js attention()). The
+    // head is a spring, so it starts late, arrives a little late and
+    // settles; the eyes get there first (applyFace).
+    const look = { yaw: 0, pitch: 0, tYaw: 0, tPitch: 0, at: -1e9, point: null };
+    // The head bone's bind orientation. With it, the direction the face
+    // points can be read back out of any animated pose.
+    const headBindInvQ = bones.head.getWorldQuaternion(new THREE.Quaternion()).invert();
+    const eyeMid = built.face ? built.face.eyeCentre.L.clone().add(built.face.eyeCentre.R).multiplyScalar(0.5) : null;
+    const eyeWorld = new THREE.Vector3(), bodyInvQ = new THREE.Quaternion();
+    // Direction from the eyes to a point in the room, as yaw and pitch in
+    // the dealer's own frame. Pitch is positive downward.
+    function sightTo(point) {
+      const d = _v2.copy(point).sub(eyeWorld).applyQuaternion(bodyInvQ);
+      const flat = Math.hypot(d.x, d.z) || 1e-4;
+      return { yaw: Math.atan2(d.x, d.z), pitch: -Math.atan2(d.y, flat), dist: flat };
+    }
     function applyLook(dt) {
-      let yaw = look.tYaw, pitch = look.tPitch;
-      if (activePath && !walking) {
-        // Follow the live point of contact while working. At a two-handed
+      // Read the pose the body layers have produced so far: where the eyes
+      // are, and which way the face already points. The head is then turned
+      // by the difference, so it ends up on the target whatever the mocap
+      // posture underneath is doing.
+      bones.head.updateWorldMatrix(true, false);
+      group.getWorldQuaternion(bodyInvQ).invert();
+      if (eyeMid) built.face.eyeRoot.updateWorldMatrix(false, false);
+      if (eyeMid) built.face.eyeRoot.localToWorld(eyeWorld.copy(eyeMid));
+      else bones.head.getWorldPosition(eyeWorld);
+      const facing = _v3.copy(FORWARD).applyQuaternion(headBindInvQ)
+        .applyQuaternion(bones.head.getWorldQuaternion(_q1)).applyQuaternion(bodyInvQ);
+      const baseYaw = Math.atan2(facing.x, facing.z), basePitch = -Math.asin(H.clamp(facing.y, -1, 1));
+
+      let yaw, pitch, omega = 7.5, fixed = false;
+      if (walking && walkAim) {
+        // Look where the feet are going, then at where the walk will end.
+        // The body turns later than this, so the head leads every turn.
+        const heading = _v2.copy(FORWARD).applyQuaternion(group.quaternion);
+        const turn = (walkAim.t > 0.70 ? walkAim.facing : walkAim.forward) - Math.atan2(heading.x, heading.z);
+        life.gazeYaw = H.clamp(Math.atan2(Math.sin(turn), Math.cos(turn)), -0.8, 0.8);
+        life.gazePitch = 0.07;
+        life.gazeMode = 'walk';
+        yaw = life.gazeYaw * 0.85 - baseYaw;
+        pitch = life.gazePitch - basePitch;
+        omega = 9;
+      } else if (activePath && !activePath.path.gesture) {
+        // Follow the live point of contact while working. (A gesture is
+        // made to the players, so the eyes stay up with them.) At a two-handed
         // transfer, look between the hands. The back has already pitched
         // toward the table, so subtract that rotation from the neck's aim.
         _v2.set(0, 0, 0);
         for (const h of activePath.hands) _v2.add(h._pathPos || h.start);
-        const p = group.worldToLocal(_v2.divideScalar(activePath.hands.length));
+        life.gaze.copy(_v2.divideScalar(activePath.hands.length));
+        fixed = true;
+        const p = group.worldToLocal(_v2);
         yaw = Math.max(-0.49, Math.min(0.49, Math.atan2(p.x, Math.max(0.25, p.z)) * 0.61 - appliedPathLean.yaw));
         pitch = Math.max(-0.12, Math.min(0.44,
           Math.atan2(1.40 - p.y, Math.hypot(p.x, p.z)) * 0.63 - appliedPathLean.fwd * 0.67));
         if (activePath.wheelPose) {
           yaw += (0.56 - yaw) * activePath.wheelPose.layout;
           pitch += (0.19 - pitch) * activePath.wheelPose.layout;
+          fixed = activePath.wheelPose.layout < 0.5;
         }
+        omega = 11;
+        life.gazeYaw = yaw + baseYaw; life.gazePitch = pitch + basePitch; life.gazeMode = 'work';
+      } else {
+        // A script's target holds for a few seconds. After that the dealer
+        // looks about for itself, drifting back to face the front.
+        const since = life.clock - look.at, directed = since < 6 && look.point;
+        const fade = directed ? 1 : Math.max(0, 1 - (since - 6) / 10);
+        let g;
+        if (directed) {
+          const aim = sightTo(look.point);
+          g = { yaw: H.clamp(aim.yaw, -0.9, 0.9), pitch: H.clamp(aim.pitch, -0.4, 0.7), mode: 'directed' };
+          fixed = true;
+          life.gaze.copy(look.point);
+        } else {
+          const subject = app.camera ? sightTo(app.camera.position) : null;
+          g = life.watch.step(dt, { subject, down: built.observer ? 0.2 : 0.34, engaged: life.talk > 0.3,
+            rest: { yaw: look.tYaw * fade, pitch: look.tPitch * fade + 0.03 * (1 - fade) } });
+          if (g.mode === 'subject') { life.gaze.copy(app.camera.position); fixed = true; }
+        }
+        // People blink as their eyes cross a wide angle.
+        if (Math.abs(g.yaw - life.gazeYaw) + Math.abs(g.pitch - life.gazePitch) > 0.4) life.blink.trigger();
+        life.gazeYaw = g.yaw; life.gazePitch = g.pitch; life.gazeMode = g.mode;
+        yaw = H.clamp(H.headShare(g.yaw, 0.09, 0.82) - baseYaw, -0.75, 0.75);
+        pitch = H.clamp(H.headShare(g.pitch, 0.05, 0.78) - basePitch, -0.45, 0.5);
       }
-      const ease = 1 - Math.exp(-dt * (activePath ? 10 : 6));
-      look.yaw += (yaw - look.yaw) * ease;
-      look.pitch += (pitch - look.pitch) * ease;
-      bones.neck.rotation.y += look.yaw * 0.4;
-      bones.neck.rotation.x += look.pitch * 0.4;
-      bones.head.rotation.y += look.yaw * 0.6;
-      bones.head.rotation.x += look.pitch * 0.6;
+      if (!fixed) {
+        // No point in the room to fix on: look four metres out along the line of sight.
+        const flat = Math.cos(life.gazePitch) * 4;
+        life.gaze.set(Math.sin(life.gazeYaw) * flat, -Math.sin(life.gazePitch) * 4, Math.cos(life.gazeYaw) * flat)
+          .applyQuaternion(_q1.copy(bodyInvQ).invert()).add(eyeWorld);
+      }
+      look.yaw = H.spring(life.headYaw, yaw, dt, omega, 0.8);
+      look.pitch = H.spring(life.headPitch, pitch, dt, omega, 0.86);
+      // Speech moves the head: a dip on each stressed syllable and a slow
+      // wander between them. A question ends with the head tipped.
+      let beat = 0, wander = 0, tip = 0;
+      if (life.talk > 0.01) {
+        const t = life.clock, s = life.seed, line = life.speech;
+        beat = (line ? 0.045 * line.stress(life.speechT) : 0) + H.noise(t * 1.3, s + 5) * 0.018 * life.talk;
+        wander = H.noise(t * 0.9 + 11, s + 6) * 0.034 * life.talk;
+        tip = H.noise(t * 0.7 + 23, s + 7) * 0.028 * life.talk;
+        if (line?.question) tip += 0.07 * H.smooth((life.speechT - line.dur + 500) / 350) * life.talk;
+      }
+      bones.neck.rotation.y += (look.yaw + wander) * 0.4;
+      bones.neck.rotation.x += (look.pitch + beat) * 0.4;
+      bones.neck.rotation.z += tip * 0.4;
+      bones.head.rotation.y += (look.yaw + wander) * 0.6;
+      bones.head.rotation.x += (look.pitch + beat) * 0.6;
+      bones.head.rotation.z += tip * 0.6;
     }
     function lookAt(_app, worldTarget) {
       const local = group.worldToLocal(new THREE.Vector3(...worldTarget));
       look.tYaw = Math.max(-0.7, Math.min(0.7, Math.atan2(local.x, local.z)));
       const flat = Math.hypot(local.x, local.z) || 1e-4;
       look.tPitch = Math.max(-0.35, Math.min(0.35, -Math.atan2(local.y - 1.5, flat)));
-      if (app.REDUCED) { look.yaw = look.tYaw; look.pitch = look.tPitch; }
+      look.point = (look.point || new THREE.Vector3()).set(...worldTarget);
+      look.at = life.clock;
+      if (app.REDUCED) {
+        look.yaw = life.headYaw.x = look.tYaw; look.pitch = life.headPitch.x = look.tPitch;
+        life.headYaw.v = life.headPitch.v = 0;
+      }
     }
 
     // ---- procedural head gesture layer (nod / headShake — see HEAD_GESTURES
@@ -1407,6 +1675,8 @@
       rail = built.railHeight && C.rig.railStride(start, destination, grip);
       const yaw = rail?.yaw ?? Math.atan2(destination.x - start.x, destination.z - start.z);
       const forward = new THREE.Quaternion().setFromAxisAngle(_v1.set(0, 1, 0), yaw);
+      const ahead = _v1.copy(FORWARD).applyQuaternion(facing);
+      walkAim = { forward: yaw, facing: Math.atan2(ahead.x, ahead.z), t: 0 };
       if (entering) {
         group.quaternion.copy(forward);
         if (rail) group.position.z -= rail.back;
@@ -1425,6 +1695,7 @@
           if (done) return;
           done = true;
           walking = false;
+          walkAim = null;
           rail = null;
           walkWeight = 0;
           if (carryGrip !== 'marker') carrySide = null;
@@ -1447,6 +1718,7 @@
         advanceWalk = () => {
           if (app.roomGen !== gen || tokens.body !== token) return finish();
           const t = Math.min(1, (performance.now() - t0) / duration);
+          if (walkAim) walkAim.t = t;
           const d = distance * C.ik.strideProgress(t);
           const turnIn = entering ? 1 : C.ik.smooth(t / 0.19);
           const turnOut = C.ik.smooth((1 - t) / 0.20);
@@ -1471,6 +1743,7 @@
       const release = acquireDrive();
       return new Promise((resolve) => {
         const entry = { spec: { ...spec, dur: ms || spec.dur }, t0: performance.now() };
+        life.blink.trigger();   // a nod or a shake of the head starts with a blink
         const done = () => {
           if (headGesture === entry) headGesture = null;
           app.offFrame(watch);
@@ -1531,19 +1804,64 @@
       if (MOCAP_MAP[name]) return playMocap(name, opts.ms);
       if (HEAD_GESTURES[name]) return playHeadGesture(name, opts.ms);
       if (name === 'armsRest') { beginRecovery(); tokens.arms += 1; return Promise.resolve(); }
-      if (C.handPaths.PATHS[name]) return playPath(name, opts);
-      return Promise.resolve();
+      const path = C.handPaths.PATHS[name];
+      if (!path) return Promise.resolve();
+      if (path.gesture && !opts.refs?.front) opts = { ...opts, refs: { ...opts.refs, front: frontOfDealer() } };
+      return playPath(name, opts);
+    }
+    // A point on the felt in front of the dealer, for gestures made to the
+    // room: at the height the hands are resting, a forearm's length out.
+    function frontOfDealer() {
+      const height = Math.min(handContactWorld('L').y, handContactWorld('R').y);
+      const p = group.localToWorld(new THREE.Vector3(0, 0, 0.40));
+      return [p.x, height, p.z];
     }
     // See rig.js's stop() for why 'mouth' also cancels via stopBubble.
     const stop = (track) => {
       tokens[track] += 1;
       if (track === 'mouth') C.assets.stopBubble(group);
     };
+    // Lines a dealer says with a smile.
+    const WARM = /welcome|enjoy|good luck|thank|congrat|winner|well done|歡迎|恭喜|多謝|好運/i;
     function say(_app, text, o = {}) {
-      // GLB face is static — subtle head bob stands in for the mouth flap
-      return C.assets.speechBubbleOn(app, group, text, {
-        ...o,
-        mouthPulse: (t) => { if (bones.head) bones.head.rotation.x += Math.sin(t / 140) * 0.02; },
+      const bubble = (mouthPulse) => C.assets.speechBubbleOn(app, group, text, { ...o, mouthPulse });
+      if (app.REDUCED) return bubble(null);
+      // The bubble's own frame hook reports the time into the line. The
+      // face reads it from here on its next frame (applyFace, applyLook).
+      const line = H.speech(text, o.ms ?? 2600);
+      life.speech = line;
+      life.speechT = 0;
+      life.mood = WARM.test(text) ? 0.75 : 0.2;
+      const release = acquireDrive();   // keep the face moving even without setIdle()
+      return bubble((t) => { if (life.speech === line) life.speechT = t; }).then(() => {
+        if (life.speech === line) life.speech = null;
+        release();
+      });
+    }
+    // Lip movement for a line that is heard, not shown: the roulette calls
+    // come from the sound engine and have no speech bubble.
+    function speak(_app, text, o = {}) {
+      if (app.REDUCED || !built.face) return Promise.resolve();
+      const line = H.speech(text, o.ms ?? 320 + 215 * H.speech(text, 1000).count);
+      const token = ++tokens.mouth, gen = app.roomGen, t0 = performance.now();
+      life.speech = line;
+      life.speechT = 0;
+      life.mood = WARM.test(text) ? 0.75 : 0.2;
+      const release = acquireDrive();
+      return new Promise((resolve) => {
+        const done = () => {
+          app.offFrame(watch);
+          if (life.speech === line) life.speech = null;
+          release();
+          resolve();
+        };
+        const watch = () => {
+          const t = performance.now() - t0;
+          if (tokens.mouth !== token || app.roomGen !== gen || life.speech !== line || t >= line.dur) done();
+          else life.speechT = t;
+        };
+        watch.cancel = done;
+        app.onFrame(watch);
       });
     }
     function dispose() {
@@ -1554,7 +1872,8 @@
       group.parent?.remove(group);
     }
 
-    return { group, bones, mixer, tokens, play, stop, say, lookAt, setIdle, walkIn, walkTo, handContactWorld, gripRake, dispose };
+    return { group, bones, mixer, tokens, play, stop, say, speak, lookAt, setIdle, walkIn, walkTo, handContactWorld, gripRake, dispose,
+      life, face: built.face };
   }
 
   function attach(app, root, opts, onReady) {

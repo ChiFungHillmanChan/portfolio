@@ -1898,7 +1898,11 @@
       dealerRig?.stop?.('body'); dealerRig?.stop?.('arms');
       dolly.visible = false;
     };
-    g.userData.spinTo = async (pocket, { onLaunch } = {}) => {
+    // `onClose` fires once per spin, at the moment the dealer calls "no
+    // more bets". Procedure: the ball is spun first, and the call comes
+    // while it is still running, with a flat hand passed over the layout.
+    // Without a dealer's hands to show it, the call comes at the launch.
+    g.userData.spinTo = async (pocket, { onLaunch, onClose } = {}) => {
       const prior = spinGeneration;
       if (sorting) await sorting;
       if (prior !== spinGeneration) return;
@@ -1907,7 +1911,24 @@
       markerGeneration++; dolly.visible = false;
       await walkDealer(DEALER_HOME);
       if (!active()) return;
-      await wheel.spinTo(pocket, dealerRig, active, onLaunch, () => walkDealer(BANK));
+      let called = false;
+      const close = () => {
+        if (called || !active()) return;
+        called = true;
+        onClose?.();
+      };
+      const hands = dealerRig && !C.app.REDUCED && C.handPaths?.PATHS.rouletteLaunch;
+      await wheel.spinTo(pocket, dealerRig, active, (direction) => {
+        onLaunch?.(direction);
+        if (!hands) close();
+      }, async () => {
+        await walkDealer(BANK);
+        if (!active() || called) return;
+        rigPlay('noMoreBets', {});
+        dealerRig.speak?.(C.app, 'No more bets');
+        close();
+      });
+      close();   // a cancelled launch must not leave the call unsaid
     };
 
     return g;

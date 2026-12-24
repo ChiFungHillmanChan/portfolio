@@ -21,7 +21,7 @@ async function setup() {
   });
   context.self = context;
   for (const file of ['vendor/three-0.149.0.min', 'vendor/three-addons-0.149', 'src/engine/tween',
-    'src/engine/assets', 'src/engine/rig', 'src/engine/character', 'src/logic/ik', 'src/logic/hand-paths']) {
+    'src/engine/assets', 'src/engine/rig', 'src/engine/face', 'src/engine/character', 'src/logic/ik', 'src/logic/humanize', 'src/logic/hand-paths']) {
     vm.runInContext(read(file + '.js').toString(), context);
   }
   const { THREE, CASINO: C } = context;

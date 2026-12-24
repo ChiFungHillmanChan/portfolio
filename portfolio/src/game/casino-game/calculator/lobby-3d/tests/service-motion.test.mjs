@@ -209,7 +209,7 @@ async function characterSetup({ fallback = false } = {}) {
     createImageBitmap: async () => ({ width: 2, height: 2, close() {} }) });
   context.self = context;
   for (const file of ['vendor/three-0.149.0.min.js', 'vendor/three-addons-0.149.js',
-    'src/engine/tween.js', 'src/engine/assets.js', 'src/engine/rig.js', 'src/engine/character.js',
+    'src/engine/tween.js', 'src/engine/assets.js', 'src/engine/rig.js', 'src/engine/face.js', 'src/engine/character.js', 'src/logic/humanize.js',
     'src/logic/ik.js', 'src/logic/gestures.js', 'src/logic/hand-paths.js', 'src/engine/service-motion.js']) {
     vm.runInContext(readFileSync(new URL('../' + file, import.meta.url), 'utf8'), context, { filename: file });
   }

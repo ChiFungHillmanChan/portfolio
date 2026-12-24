@@ -160,6 +160,55 @@ test('repeated launches reverse both strokes and the ball trail even for identic
   }
 });
 
+test('the dealer calls no more bets once the ball is away, passing one hand over the layout', async () => {
+  const { table, hooks, tick } = setup(true);
+  const rig = table.userData.dealerRig;
+  const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+  const hand = side => rig.group.worldToLocal(rig.handContactWorld(side).clone());
+  const resting = hooks.size;
+  const events = [];
+  let now = 0, done = false, min = Infinity, max = -Infinity, other = 0, rest;
+  const spin = table.userData.spinTo(23, {
+    onLaunch: () => events.push(['launch', now]),
+    onClose: () => { events.push(['close', now]); rest = hand('L'); },
+  }).then(() => { done = true; });
+  while (!done && now < 40000) {
+    now += 20; tick(now); await flush();
+    if (events.length === 2 && now - events[1][1] < 1700) {
+      const x = hand('R').x;
+      min = Math.min(min, x); max = Math.max(max, x);
+      other = Math.max(other, hand('L').distanceTo(rest));
+      assert.ok(!done, 'the ball is still running through the call');
+    }
+  }
+  await spin;
+  assert.deepEqual(events.map(e => e[0]), ['launch', 'close'], 'spin first, then one call');
+  assert.ok(events[1][1] - events[0][1] > 200, 'the hands leave the wheel before the call');
+  assert.ok(max - min > 0.3, 'the right hand crosses the layout: ' + (max - min));
+  assert.ok(other < 0.04, 'the left hand stays down: ' + other);
+  const coasting = hooks.size;
+  now += 32000; tick(now);   // the rotor coasts on after the result, as in the launch test
+  assert.equal(hooks.size, resting, 'the signal leaves nothing running: ' + coasting + ' hooks at the result');
+});
+
+test('with no dealer hands to show it the call comes at the launch, and never for a cancelled spin', async () => {
+  const { table } = setup();
+  const events = [];
+  await table.userData.spinTo(5, { onLaunch: () => events.push('launch'), onClose: () => events.push('close') });
+  assert.deepEqual(events, ['launch', 'close']);
+
+  const live = setup(true);
+  const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+  let calls = 0;
+  const cancelled = live.table.userData.spinTo(14, { onClose: () => calls++ });
+  await flush();
+  live.tick(300);
+  live.table.userData.cancelSpin();
+  await cancelled;
+  live.tick(5000);
+  assert.equal(calls, 0);
+});
+
 test('reduced motion seats the requested result directly and leaves no animation or sound', async () => {
   const { C, table, hooks } = setup();
   let sounds = 0;

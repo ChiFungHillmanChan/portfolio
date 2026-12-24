@@ -390,6 +390,9 @@
         if (motion && await motion.rest() === false) return false;
         if (!active()) return false;
         status = `${kind === 'buyIn' ? 'Chips' : 'Cash'} ready · ${amount.toLocaleString('en-US', { maximumFractionDigits: 2 })} credits`;
+        // Cage procedure: once the money has changed hands the teller
+        // shows both hands empty, backs and palms, to the camera above.
+        rig.play(app, 'clearHands');
         return true;
       } finally {
         if (generation === run) busy = false;

@@ -224,7 +224,9 @@ before(async () => {
   loadScript(sandbox, 'vendor/three-addons-0.149.js');
   loadScript(sandbox, 'src/engine/assets.js');
   loadScript(sandbox, 'src/engine/rig.js');
+  loadScript(sandbox, 'src/engine/face.js');
   loadScript(sandbox, 'src/engine/character.js');
+  loadScript(sandbox, 'src/logic/humanize.js');
   loadScript(sandbox, 'src/logic/ik.js');
 
   CTX_THREE = sandbox.THREE;

@@ -198,7 +198,9 @@ test('animated dealer reaches each community card and recovers between decisions
   });
   load('vendor/three-addons-0.149.js');
   load('src/engine/rig.js');
+  load('src/engine/face.js');
   load('src/engine/character.js');
+  load('src/logic/humanize.js');
   C.app = app;
   await C.character.preload('./assets/');
   assert.equal(C.character.ready, 'ready');

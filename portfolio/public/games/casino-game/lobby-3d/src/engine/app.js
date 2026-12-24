@@ -173,6 +173,10 @@
 
       // ----- frame loop -----
       let proxTimer = 0, nearId, zoneId, stepAccum = 0;
+      // The walking view (logic/humanize.js): the eye dips on each footfall
+      // and sways with each stride, and the footstep sounds as the foot
+      // lands. Off under reduced motion, where the old fixed beat remains.
+      let gait = null, gaitView = null, gaitBusy = false;
       let queued = false;
       const tick = C.renderBudget.clock();
       const covered = () => document.visibilityState === 'hidden' || (budget.phone && innerHeight >= innerWidth);
@@ -206,11 +210,12 @@
         const locked = C.app.inputLocked;
         const f = locked ? 0 : (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
         const s = locked ? 0 : (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
-        const active = f || s || glide || flyHook || look?.dragging || now < wakeUntil
+        const active = f || s || glide || flyHook || look?.dragging || now < wakeUntil || gaitBusy
           || (locked && (C.app.tableBusy?.() ?? true)) || C.app.serviceBusy?.();
         const dt = tick(now, active, REDUCED);
         if (dt === null) return schedule();
         if (dirtySize) resize();
+        const fromX = P.x, fromZ = P.z;
         if (f || s) {
           glide = null; cancelFly();
           const speed = SPEED * (shiftHeld ? 1.8 : 1);
@@ -240,7 +245,15 @@
             }
           }
         }
-        if (stepAccum > 0.45) { stepAccum = 0; C.sound?.play('step'); }   // footsteps
+        const H = !REDUCED && C.humanize;
+        if (H) {
+          // A raised camera pose is a shot, not a walk: no stride there.
+          const pace = dt > 0 && P.eyeY == null ? Math.hypot(P.x - fromX, P.z - fromZ) / dt : 0;
+          gaitView = H.stride(gait ??= H.strideState(), dt, pace, SPEED);
+          if (gaitView.step) C.sound?.play('step');
+          gaitBusy = gait.amp > 0.004;   // keep drawing until the view has settled
+          stepAccum = 0;
+        } else if (stepAccum > 0.45) { stepAccum = 0; C.sound?.play('step'); }   // footsteps
         // proximity + zone checks at ~10 Hz
         proxTimer += dt;
         if (proxTimer > 0.1) {
@@ -264,13 +277,18 @@
         if (trainingView) {
           trainingView(camera);
         } else {
-          const eye = P.eyeY ?? C.floorplan.EYE;
-          camera.position.set(P.x, eye, P.z);
+          const g = gaitView && gaitBusy ? gaitView : null;
+          const eye = (P.eyeY ?? C.floorplan.EYE) + (g ? g.y : 0);
+          const pitch = P.pitch + (g ? g.pitch : 0);
+          // Camera right at yaw 0 (+Z) is -X.
+          const x = P.x - Math.cos(P.yaw) * (g ? g.x : 0), z = P.z + Math.sin(P.yaw) * (g ? g.x : 0);
+          camera.position.set(x, eye, z);
           camera.lookAt(
-            P.x + Math.sin(P.yaw) * Math.cos(P.pitch),
-            eye + Math.sin(P.pitch),
-            P.z + Math.cos(P.yaw) * Math.cos(P.pitch),
+            x + Math.sin(P.yaw) * Math.cos(pitch),
+            eye + Math.sin(pitch),
+            z + Math.cos(P.yaw) * Math.cos(pitch),
           );
+          if (g) camera.rotateZ(g.roll);
         }
         visibility.update(camera);
         frameHooks.forEach((fn) => fn(dt, now / 1000));

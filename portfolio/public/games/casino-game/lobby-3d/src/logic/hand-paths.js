@@ -5,7 +5,9 @@
   // tested. See tests/hand-paths.test.mjs and the plan doc for the data
   // model. Positions are WORLD-space refs resolved at play() time, exactly
   // like gestures.js aim refs; offsets/arcs are meters.
-  const REFS = ['shoe', 'target', 'rack', 'rim'];
+  // 'front' is a point on the felt directly in front of the dealer, for
+  // gestures made to the room. The rig supplies it when the caller does not.
+  const REFS = ['shoe', 'target', 'rack', 'rim', 'front'];
   const EVENTS = ['grab', 'contact', 'release'];
   const EASINGS = ['inOutCubic', 'outCubic', 'outQuart', 'outBack', 'accelerate'];
 
@@ -252,7 +254,64 @@
       ...(last ? [{ at: 1, rest: true }] : []),
     ] } };
   }
+  // ---- procedure gestures ---------------------------------------------
+  // What a dealer signals with empty hands, for the players and for the
+  // cameras above the table. Each returns the turn of the hand at time t:
+  // `roll` turns the palm about the fingers (0 is palm down), `yaw` and
+  // `pitch` aim the fingers, and `weight` says how far that aim replaces
+  // the line of the forearm. A dealer's hands turn thumbs outward, so the
+  // roll is mirrored between the two.
+  const ramp = (t, from, span) => { const u = Math.max(0, Math.min(1, (t - from) / span)); return u * u * (3 - 2 * u); };
+  // Clearing the hands: brush the palms across each other, turn both
+  // palms up and apart, hold, turn them down again.
+  function clearHandsPose(side, t) {
+    const sign = side === 'L' ? 1 : -1;
+    const meet = ramp(t, 0.03, 0.15), show = ramp(t, 0.32, 0.18), away = ramp(t, 0.70, 0.14);
+    return {
+      weight: 0.8 * ramp(t, 0, 0.14) * (1 - ramp(t, 0.86, 0.14)),
+      roll: -sign * (1.45 * meet + 1.25 * show) * (1 - away),
+      yaw: sign * (-0.30 * meet * (1 - show) + 0.14 * show * (1 - away)),
+      pitch: -0.10 * show * (1 - away),
+      press: 0, pinch: 0, twistShare: 0.55,
+    };
+  }
+  // A signal is made standing up. The shoulders turn a little after the
+  // hand and the back stays straight: bending over the layout is how a
+  // dealer reaches for something, and it would hide the face.
+  const signalPosture = ({ x, z }) => ({
+    yaw: Math.max(-0.13, Math.min(0.13, Math.atan2(x, Math.abs(z) + 0.10) * 0.24)),
+    fwd: 0.045,
+    side: Math.max(-0.04, Math.min(0.04, x * 0.10)),
+  });
+
+  // "No more bets": one flat hand passed across the layout, palm down,
+  // the fingers leading the sweep.
+  function noMoreBetsPose(side, t) {
+    const sign = side === 'L' ? 1 : -1;
+    return {
+      weight: 0.75 * ramp(t, 0.02, 0.2) * (1 - ramp(t, 0.80, 0.2)),
+      roll: 0,
+      yaw: sign * (0.34 * ramp(t, 0.26, 0.38) - 0.17),
+      pitch: -0.06,
+      press: 0, pinch: 0, twistShare: 1,
+    };
+  }
+
   const PATHS = {
+    clearHands: { dur: 2300, continuous: true, anchor: 'palm', gesture: clearHandsPose, posture: signalPosture, hands: twoHands(sign => [
+      { at: 0.19, ref: 'front', offset: [sign * 0.016, 0.150, 0.03 + sign * 0.016], arc: 0.03 },
+      { at: 0.31, ref: 'front', offset: [sign * 0.016, 0.150, 0.03 - sign * 0.036] },
+      { at: 0.52, ref: 'front', offset: [sign * 0.150, 0.170, 0.06], arc: 0.015 },
+      { at: 0.70, ref: 'front', offset: [sign * 0.150, 0.170, 0.06] },
+      { at: 0.85, ref: 'front', offset: [sign * 0.140, 0.140, 0.05] },
+      { at: 1, rest: true, arc: 0.03 },
+    ]) },
+    noMoreBets: { dur: 1600, continuous: true, anchor: 'palm', gesture: noMoreBetsPose, posture: signalPosture, hands: { R: [
+      { at: 0.26, ref: 'front', offset: [0.13, 0.170, 0.03], arc: 0.04 },
+      { at: 0.64, ref: 'front', offset: [-0.27, 0.150, 0.06], arc: 0.012 },
+      { at: 0.74, ref: 'front', offset: [-0.30, 0.165, 0.04] },
+      { at: 1, rest: true, arc: 0.04 },
+    ] } },
     baccaratDeal: cardDeal(2000),
     baccaratRest: { dur: 650, continuous: true, anchor: 'palm', hands: {
       L: [{ at: 1, rest: true }], R: [{ at: 1, rest: true }],
@@ -669,5 +728,6 @@
 
   const tableReach = path => path.wager || path.feltLean === bankLean || path.feltLean === sweepLean || path.discard;
   C.handPaths = { PATHS, REFS, EVENTS, validatePath, deal, cardPose, discard, discardPose, packetPose, drawDrop, flick, tableReach,
+    clearHandsPose, noMoreBetsPose,
     wheelArc, wheelPose, launchAngle, bandRadius };
 })();

@@ -17,7 +17,7 @@ ctx.self = ctx;
 const load = file => vm.runInContext(read(file).toString(), ctx, { filename: file });
 load('vendor/three-0.149.0.min.js');
 load('vendor/three-addons-0.149.js');
-for (const path of ['engine/tween', 'engine/assets', 'engine/rig', 'engine/character', 'engine/cards',
+for (const path of ['engine/tween', 'engine/assets', 'engine/rig', 'engine/face', 'engine/character', 'logic/humanize', 'engine/cards',
   'logic/layouts', 'logic/ik', 'logic/hand-paths', 'engine/table-motion']) load('src/' + path + '.js');
 const { THREE: T, CASINO: C } = ctx;
 before(async () => {

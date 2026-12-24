@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<link rel="icon" href="data:,">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Casino — Motion Lab</title>
+  <style>
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html { background: #101619; color-scheme: dark; }
+    body {
+      margin: 0; height: 100vh; height: 100dvh; display: grid;
+      grid-template-rows: auto minmax(0, 1fr) auto;
+      color: #eee8da; font: 14px/1.4 system-ui, sans-serif;
+    }
+    header, footer, nav, .controls { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    header, footer {
+      justify-content: space-between; background: #15201f;
+      padding: 10px clamp(10px, 2.5vw, 32px); gap: 10px;
+    }
+    header { border-bottom: 1px solid #354944; }
+    footer { border-top: 1px solid #354944; padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+    h1 { margin: 0; font: 25px Georgia, serif; }
+    h1 small { color: #afc2ba; font: 13px system-ui, sans-serif; margin-left: 10px; }
+    main { position: relative; min-height: 0; }
+    canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+    canvas:active { cursor: grabbing; }
+    .caption {
+      position: absolute; top: 0; left: 0; right: 0; padding: 12px clamp(10px, 2.5vw, 32px) 24px;
+      pointer-events: none; background: linear-gradient(#101619c9, transparent);
+    }
+    p { margin: 0; }
+    #status { color: #e3cd9f; }
+    #readout { color: #afc2ba; font: 12px/1.5 ui-monospace, Menlo, monospace; white-space: pre; margin-top: 4px; }
+    #error { color: #ffb4a5; }
+    button, select, a.switch {
+      color: #e8ebdf; background: #263330; border: 1px solid #52635b; border-radius: 7px;
+      padding: 8px 12px; font: inherit; cursor: pointer; min-height: 40px; text-decoration: none;
+      display: inline-flex; align-items: center;
+    }
+    button:hover:enabled, select:hover:enabled, a.switch:hover { border-color: #dcc18d; }
+    .views button, a.switch { background: transparent; border-color: transparent; }
+    button[aria-pressed="true"], a.switch[aria-current="page"] { color: #f1d6a2; background: #2a3b35; border-color: #687a69; }
+    button:disabled, select:disabled { cursor: default; opacity: .55; }
+    :focus-visible { outline: 3px solid #fbe3b2; outline-offset: 2px; }
+    @media (max-width: 700px) {
+      h1 { font-size: 19px; }
+      h1 small { display: none; }
+      button, select, a.switch { padding: 6px 8px; min-height: 36px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Motion lab <small>One member of staff, no table</small></h1>
+    <nav aria-label="Rig">
+      <a class="switch" id="rig-character" href="?">Character</a>
+      <a class="switch" id="rig-fallback" href="?fallback">Fallback rig</a>
+    </nav>
+  </header>
+  <main>
+    <canvas id="stage" aria-label="3D character preview"></canvas>
+    <div class="caption">
+      <p id="status" role="status">Loading…</p>
+      <p id="readout" aria-hidden="true"></p>
+      <p id="error" role="alert"></p>
+    </div>
+  </main>
+  <footer>
+    <nav class="views" aria-label="Camera">
+      <button id="face">Face</button>
+      <button id="bust">Bust</button>
+      <button id="body">Body</button>
+      <button id="side">Side</button>
+      <button id="hands">Hands</button>
+    </nav>
+    <div class="controls" role="group" aria-label="Actions">
+      <select id="line" aria-label="Line to say">
+        <option>Welcome to Grand Casino!</option>
+        <option>May I see your member card?</option>
+        <option>No more bets, please.</option>
+        <option>黃牌到 Cut card — 洗牌 shuffle</option>
+        <option>新靴開始 New shoe — good luck</option>
+        <option>Members only — please sign in.</option>
+      </select>
+      <button id="say">Say</button>
+      <button id="nod">Nod</button>
+      <button id="shake">Shake</button>
+      <button id="wave">Wave</button>
+      <button id="clear">Clear hands</button>
+      <button id="nomore">No more bets</button>
+      <button id="walk">Walk</button>
+      <button id="look">Look aside</button>
+    </div>
+  </footer>
+  <script src="../vendor/three-0.149.0.min.js"></script><script src="../vendor/three-addons-0.149.js"></script>
+  <script src="../src/engine/render-budget.js"></script>
+  <script src="../src/engine/tween.js"></script><script src="../src/engine/assets.js"></script>
+  <script src="../src/engine/rig.js"></script><script src="../src/engine/face.js"></script><script src="../src/engine/character.js"></script>
+  <script src="../src/logic/layouts.js"></script><script src="../src/logic/gestures.js"></script><script src="../src/logic/ik.js"></script><script src="../src/logic/humanize.js"></script><script src="../src/logic/hand-paths.js"></script>
+  <script src="./motion-lab.js"></script>
+</body>
+</html>

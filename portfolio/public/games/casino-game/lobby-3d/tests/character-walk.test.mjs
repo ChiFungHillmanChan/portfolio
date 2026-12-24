@@ -53,7 +53,9 @@ before(async () => {
   load('src/engine/tween.js');
   load('src/engine/assets.js');
   load('src/engine/rig.js');
+  load('src/engine/face.js');
   load('src/engine/character.js');
+  load('src/logic/humanize.js');
   load('src/logic/ik.js');
   load('src/logic/hand-paths.js');
 

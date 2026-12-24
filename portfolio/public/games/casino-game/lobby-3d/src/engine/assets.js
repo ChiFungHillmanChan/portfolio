@@ -468,6 +468,8 @@
       play: (a, name, o) => impl.play(a, name, o),
       stop: (t) => impl.stop(t),
       say: (a, text, o) => impl.say(a, text, o),
+      // Moves the lips to a line that is heard rather than shown in a bubble.
+      speak: (a, text, o) => impl.speak?.(a, text, o) ?? Promise.resolve(),
       lookAt: (a, tgt) => impl.lookAt(a, tgt),
       setIdle: (a) => {
         idleWanted = true;
@@ -498,6 +500,10 @@
       // callers gate on C.character.ready === 'ready' before using it, same
       // as every other GLB-only capability in this facade.
       handBone: (side) => impl.bones?.['hand' + side] ?? impl.joints?.['wrist' + side] ?? null,
+      // Read-only view of the life layer (breathing, gaze, blink, speech)
+      // and the face controls, for tools/motion-lab and tests.
+      get life() { return impl.life ?? null; },
+      get face() { return impl.face ?? null; },
     };
     if (app && !app.REDUCED) {
       C.character?.attach(app, root, opts, (charImpl) => {

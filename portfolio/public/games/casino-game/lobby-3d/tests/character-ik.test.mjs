@@ -89,7 +89,9 @@ before(async () => {
   loadScript(sandbox, 'src/engine/tween.js');
   loadScript(sandbox, 'src/engine/assets.js');
   loadScript(sandbox, 'src/engine/rig.js');
+  loadScript(sandbox, 'src/engine/face.js');
   loadScript(sandbox, 'src/engine/character.js');
+  loadScript(sandbox, 'src/logic/humanize.js');
   loadScript(sandbox, 'src/logic/ik.js');
   loadScript(sandbox, 'src/logic/hand-paths.js');
   loadScript(sandbox, 'src/logic/layouts.js');
