@@ -45,7 +45,8 @@ for (const left of [208, 17]) {
     const names = [];
     let pass = 0;
     const app = { roomGen: 3 };
-    table.userData.dealerRig = { async play(app, name, { onProgress, refs }) {
+    let carried = 0;
+    table.userData.dealerRig = { async play(app, name, { onProgress, refs, stacks, hold }) {
       const mesh = table.getObjectByName('shuffle-packet');
       names.push(name);
       assert.equal(mesh.count, 208);
@@ -58,9 +59,11 @@ for (const left of [208, 17]) {
       }
       onProgress(0);
       const start = positions(mesh);
-      if (name === 'unloadShoe') {
+      // The used cards come out of the tray first, then the stock.
+      if (name === 'carryPack') {
         assert.equal(start.filter(p => p.x > 0.45).length, left);
-        assert.equal(start.filter(p => p.x < -0.45).length, 208 - left);
+        assert.equal(start.filter(p => p.x < -0.45).length, carried ? 0 : 208 - left);
+        carried++;
       }
       for (let i = 1; i <= 40; i++) {
         onProgress(i / 40);
@@ -68,6 +71,11 @@ for (const left of [208, 17]) {
           assert.ok(Number.isFinite(p.x + p.y + p.z));
           assert.ok(p.y > L.feltY, 'no card below the felt in ' + name);
         }
+        // Both palms follow the cards, on opposite sides and above the felt.
+        const palms = ['L', 'R'].map(side => hold(side, i / 40));
+        if (palms[0] && palms[1]) assert.ok(palms[0].at[0] > palms[1].at[0], 'hands crossed in ' + name);
+        for (const palm of palms) assert.ok(!palm || palm.at[1] > L.feltY + 0.02);
+        for (const { at, half } of stacks(i / 40)) assert.ok([...at, ...half].every(Number.isFinite));
       }
       const end = positions(mesh);
       if (name === 'washShoe') {
@@ -79,11 +87,11 @@ for (const left of [208, 17]) {
         assert.equal(moved.length, 52);
         assert.deepEqual(moved.sort((a, b) => end[a].y - end[b].y), Array.from(packets[pass++]));
       }
-      if (name === 'cutShoe') {
+      if (name === 'squarePack') {
         assert.equal(pass, 4);
         assert.deepEqual(end.map((p, i) => i).sort((a, b) => end[b].y - end[a].y), Array.from(draw));
       }
-      if (name === 'reloadShoe') {
+      if (name === 'loadPack') {
         const pose = new THREE.Object3D();
         draw.forEach((id, i) => {
           C.cards.inShoe(pose, i);
@@ -92,7 +100,7 @@ for (const left of [208, 17]) {
       }
     } };
     await C.tableMotion.shuffle(app, table, L);
-    assert.deepEqual(names, ['unloadShoe', 'washShoe', ...Array(4).fill('rifflePacket'), 'cutShoe', 'reloadShoe']);
+    assert.deepEqual(names, [...Array(left < 208 ? 2 : 1).fill('carryPack'), 'washShoe', ...Array(4).fill('rifflePacket'), 'squarePack', 'loadPack']);
     assert.equal(shoe.userData.remaining, 208);
     assert.equal(shoe.getObjectByName('shoe-stock').visible, true);
     assert.equal(discard.userData.count, 0);
@@ -115,7 +123,8 @@ test('blackjack washes two stocks, riffles six packets and inserts a separate ye
     const start = positions(mesh);
     onProgress(0.5);
     if (name === 'insertCutCard') {
-      assert.equal(positions(mesh).filter(p => p.x > 0.1).length, 312 - cutRemaining);
+      // The pack stays whole. The yellow card comes in from the side.
+      assert.ok(positions(mesh).every(p => Math.abs(p.x) < 1e-6));
       assert.ok(marker.position.x < -0.15 && marker.position.y > L.feltY + 0.1);
     }
     if (name === 'rifflePacket' && moved.size) {
@@ -145,11 +154,11 @@ test('blackjack washes two stocks, riffles six packets and inserts a separate ye
       assert.equal(marker.position.x, 0);
       assert.ok(marker.position.z < end[0].z - 0.01, 'yellow tab stands clear of the paper edges');
     }
-    if (name === 'reloadShoe') loaded = marker.getWorldPosition(new THREE.Vector3());
+    if (name === 'loadPack') loaded = marker.getWorldPosition(new THREE.Vector3());
   } };
   await C.tableMotion.shuffle({ roomGen: 1 }, table, L, { cutRemaining });
-  assert.deepEqual(names, ['unloadShoe', 'washShoe', ...Array(6).fill('rifflePacket'),
-    'cutShoe', 'insertCutCard', 'reloadShoe']);
+  assert.deepEqual(names, ['carryPack', 'carryPack', 'washShoe', ...Array(6).fill('rifflePacket'),
+    'squarePack', 'insertCutCard', 'loadPack']);
   assert.equal(table.getObjectByName('cut-card-aside'), undefined);
   const marker = shoe.getObjectByName('shoe-cut-card');
   assert.ok(marker.visible);

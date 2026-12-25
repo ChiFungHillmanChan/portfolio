@@ -4,12 +4,12 @@ import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 
-function setup({ phone = false } = {}) {
+function setup({ phone = false, stride = false, reduced = false } = {}) {
   const dom = new JSDOM('<!doctype html><canvas id="stage"></canvas><button id="nav">Cashier</button><a href="#bar">Bar</a><input><textarea></textarea><select><option>Drink</option></select><div contenteditable="true" tabindex="0"><span>Editable</span></div>',
     { url: 'https://casino.test/lobby-3d/', runScripts: 'outside-only' });
   const { window } = dom, context = dom.getInternalVMContext();
   let now = 0, nextFrame;
-  window.matchMedia = query => ({ matches: phone && query === '(pointer: coarse)' });
+  window.matchMedia = query => ({ matches: (phone && query === '(pointer: coarse)') || (reduced && /reduced-motion/.test(query)) });
   if (phone) {
     Object.defineProperty(window.screen, 'width', { value: 844 });
     Object.defineProperty(window.screen, 'height', { value: 390 });
@@ -20,7 +20,7 @@ function setup({ phone = false } = {}) {
   const load = file => vm.runInContext(readFileSync(new URL('../' + file, import.meta.url), 'utf8'), context, { filename: file });
   load('vendor/three-0.149.0.min.js');
   window.THREE.WebGLRenderer = class {
-    constructor() { this.shadowMap = {}; }
+    constructor() { this.shadowMap = {}; this.capabilities = { isWebGL2: true }; }
     setDrawingBufferSize(w, h, ratio) { this.size = [w, h, ratio]; }
     render(scene, camera) { this.count = (this.count || 0) + 1; scene.updateMatrixWorld(); camera.updateMatrixWorld(); }
   };
@@ -29,6 +29,8 @@ function setup({ phone = false } = {}) {
     world: { gateOpen: true, obstacles: [], anchors: [] },
   };
   load('src/engine/render-budget.js');
+  load('src/engine/batch.js');
+  if (stride) load('src/logic/humanize.js');
   load('src/engine/app.js');
   const app = window.CASINO.app, T = window.THREE;
   app.init();
@@ -186,5 +188,64 @@ test('covered phone and hidden tab stop submitting frames and wake on rotation o
     state = 'visible';
     notify(); h.frame(2000);
     assert.equal(app.renderer.count, count + 2);
+  } finally { h.dom.window.close(); }
+});
+
+test('walking dips the view on each footfall, sounds the step as the foot lands, and settles level', () => {
+  const h = setup({ stride: true });
+  try {
+    const { app } = h, EYE = 1.65;
+    const steps = [], lows = [];
+    let clock = 0, low = Infinity, high = -Infinity, side = 0, falling = false, previous = EYE;
+    h.window.CASINO.sound = { play: name => { if (name === 'step') steps.push(clock); } };
+    h.start(0);
+    assert.ok(Math.abs(app.camera.position.y - EYE) < 1e-9, 'standing still, the view is level');
+    h.key('KeyW');
+    for (let i = 0; i < 180; i++) {
+      h.frame(1000 / 60); clock += 1 / 60;
+      const y = app.camera.position.y;
+      low = Math.min(low, y); high = Math.max(high, y);
+      // At yaw 0 the camera's right is -X, and the player walks along +Z.
+      side = Math.max(side, Math.abs(app.camera.position.x - app.player.x));
+      if (falling && y > previous) lows.push(clock - 1 / 60);   // the frame before was the bottom of a dip
+      falling = y < previous; previous = y;
+      assert.ok(Math.abs(app.camera.position.z - app.player.z) < 1e-9, 'the bob never pushes the view ahead of the feet');
+    }
+    assert.ok(high - low > 0.012 && high - low < 0.03, 'a stride moves the eye about 2 cm: ' + (high - low));
+    assert.ok(side > 0.005 && side < 0.02, 'with a little sway from foot to foot: ' + side);
+    assert.ok(steps.length >= 6 && steps.length <= 9, 'two to three footfalls a second: ' + steps.length);
+    for (const at of steps.slice(1)) {
+      assert.ok(lows.some(t => Math.abs(t - at) < 0.05), 'each step sounds at the bottom of a dip, at ' + at.toFixed(2));
+    }
+    assert.ok(Math.abs(Math.hypot(app.player.x, app.player.z) - 3.2 * 3) < 0.05, 'the bob changes nothing about how far the player gets');
+
+    h.key('KeyW', { type: 'keyup' });
+    const heard = steps.length;
+    for (let i = 0; i < 90; i++) h.frame(1000 / 60);
+    assert.ok(Math.abs(app.camera.position.y - EYE) < 1e-3, 'stopping eases the view back to standing height');
+    assert.ok(Math.abs(app.camera.position.x - app.player.x) < 1e-3);
+    assert.equal(steps.length, heard, 'and no step sounds once the player has stopped');
+
+    // A table shot raises or lowers the camera: that is not a walk.
+    app.player.eyeY = 2.4;
+    h.frame(); h.frame();
+    assert.ok(Math.abs(app.camera.position.y - 2.4) < 1e-9);
+  } finally { h.dom.window.close(); }
+});
+
+test('reduced motion keeps the walking view level and the footsteps on their old beat', () => {
+  const h = setup({ stride: true, reduced: true });
+  try {
+    const { app } = h;
+    let steps = 0;
+    h.window.CASINO.sound = { play: name => { if (name === 'step') steps++; } };
+    h.start(0);
+    h.key('KeyW');
+    for (let i = 0; i < 60; i++) {
+      h.frame(50);
+      assert.equal(app.camera.position.y, 1.65);
+      assert.equal(app.camera.position.x, app.player.x);
+    }
+    assert.ok(steps >= 5 && steps <= 7, 'a step about every 0.45 s: ' + steps);
   } finally { h.dom.window.close(); }
 });

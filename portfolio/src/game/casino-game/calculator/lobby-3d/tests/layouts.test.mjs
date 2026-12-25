@@ -173,3 +173,30 @@ test('rouletteSpotPos maps every overlay spot id onto the felt box', () => {
   // rows within one column share x
   assert.equal(L.rouletteSpotPos('n1')[0], L.rouletteSpotPos('n3')[0]);
 });
+
+test('the jacket is pushed out at a table edge little by little and has room above it', () => {
+  const outline = L.blackjack.dealerEdge, y = L.blackjack.feltY;
+  const edge = L.edgeAt(outline, 0, y - 0.02);
+  assert.ok(Number.isFinite(edge));
+  assert.equal(L.edgeAt(outline, 0, 3), Infinity, 'nothing to meet above the rim');
+  // Continuous on the way in: no step for the body to jump at.
+  let last = L.pastEdge(outline, 0, y - 0.02, edge - 0.05);
+  for (let z = edge - 0.049; z < edge + 0.03; z += 0.001) {
+    const past = L.pastEdge(outline, 0, y - 0.02, z);
+    assert.ok(past >= last && past - last < 0.0011);
+    last = past;
+  }
+  assert.ok(L.above(outline, 0, y + 0.3, edge + 0.2) > L.above(outline, 0, y + 0.1, edge + 0.2));
+  assert.ok(L.above(outline, 0, y, edge - 0.1) > 0.3);
+});
+
+test('a sleeve is measured against the felt, boxes on it and round bowls alike', () => {
+  const items = [{ pos: [0, 0, 0], x: [-0.1, 0.1], z: [-0.1, 0.1], top: 1 }, { pos: [1, 0, 0], round: 0.3, top: 1 }];
+  const edge = [{ top: 0.8, line: [[-2, -1], [2, -1]] }];
+  const sunk = (p, radius = 0.03) => L.sunk(edge, items, 0.8, p, radius);
+  assert.ok(sunk([0, 0.9, 0]) > 0.1, 'in the box');
+  assert.ok(sunk([0, 1.1, 0]) <= 0 && sunk([0.3, 0.9, 0]) <= 0);
+  assert.ok(sunk([1.2, 0.9, 0]) > 0.1, 'in the bowl');
+  assert.ok(sunk([1.34, 0.9, 0]) <= 0 && sunk([1.25, 0.9, 0.25]) <= 0, 'its corners are round');
+  assert.ok(sunk([0.5, 0.79, 0.2]) > 0.03, 'in the felt');
+});

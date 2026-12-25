@@ -9,8 +9,8 @@ function fixture() {
   const app = { roomGen: 1, REDUCED: false, onFrame: fn => hooks.add(fn), offFrame: fn => hooks.delete(fn) };
   const context = vm.createContext({ console: { warn() {} }, performance: { now: () => time }, AbortController, setTimeout, clearTimeout,
     fetch: async () => ({ ok: false, status: 503 }) });
-  for (const file of ['vendor/three-0.149.0.min.js', 'src/logic/gestures.js', 'src/logic/ik.js', 'src/logic/hand-paths.js',
-    'src/engine/tween.js', 'src/engine/assets.js', 'src/engine/rig.js', 'src/engine/character.js']) {
+  for (const file of ['vendor/three-0.149.0.min.js', 'src/logic/layouts.js', 'src/logic/gestures.js', 'src/logic/ik.js', 'src/logic/hand-paths.js',
+    'src/engine/tween.js', 'src/engine/assets.js', 'src/engine/rig.js', 'src/engine/face.js', 'src/engine/character.js', 'src/logic/humanize.js']) {
     vm.runInContext(readFileSync(new URL('../' + file, import.meta.url), 'utf8'), context);
   }
   context.CASINO.app = app;
@@ -180,5 +180,110 @@ test('fallback roulette walks keep both hands clear of the rail through turns an
     }
     await walk;
     assert.equal(hooks.size, 0);
+  }
+});
+
+// The stand-in body runs on the same life maths as the GLB character
+// (logic/humanize.js), on simpler parts.
+function lifeFixture(seed) {
+  const f = fixture();
+  const T = f.context.THREE;
+  f.app.camera = { position: new T.Vector3(0.5, 1.6, 1.5) };
+  const dealer = f.context.CASINO.assets.makeDealer({ seed });
+  const scene = new T.Group();
+  scene.add(dealer);
+  scene.updateMatrixWorld(true);
+  dealer.userData.idle(f.app);
+  let now = 0;
+  const part = name => { let found; dealer.traverse(o => { if (!found && o.name === name) found = o; }); return found; };
+  return { ...f, T, dealer, rig: dealer.userData.rig, part,
+    run(seconds, each) {
+      for (let i = 0, n = Math.round(seconds * 60); i < n; i++) { now += 1000 / 60; f.tick(now); each?.(); }
+    } };
+}
+
+test('the fallback dealer blinks, breathes and turns its eyes to the player', () => {
+  const { rig, part, run } = lifeFixture('life-fallback');
+  assert.ok(rig.life, 'the life state is shared through the same facade as the GLB character');
+  const iris = part('Iris'), eye = iris.parent, home = iris.position.x;
+  let blinks = 0, shut = false, closed = 0, frames = 0, turned = 0, seen = 0;
+  run(24, () => {
+    const now = eye.scale.y < 0.3;
+    if (now && !shut) blinks++;
+    if (now) closed++;
+    shut = now; frames++;
+    turned = Math.max(turned, Math.abs(iris.position.x - home));
+    if (rig.life.gazeMode === 'subject') seen++;
+    assert.ok(Math.abs(iris.position.x - home) < 0.0115, 'the iris stays on the white of the eye');
+  });
+  assert.ok(blinks >= 3 && blinks <= 16, 'a blink every few seconds: ' + blinks);
+  assert.ok(closed / frames < 0.08, 'eyes open nearly all the time');
+  assert.ok(turned > 0.002, 'the eyes move in the head: ' + turned);
+  assert.ok(seen / frames > 0.2 && seen / frames < 0.95, 'the player is looked at, not stared at: ' + seen / frames);
+});
+
+test('the fallback dealer shapes its mouth to a spoken line and shuts it after', async () => {
+  const { app, rig, part, run } = lifeFixture('speak-fallback');
+  const mouth = part('Mouth');
+  const rest = mouth.scale.clone();
+  assert.ok(rest.y < 0.01 && rest.x < 0.03, 'the mouth is a few millimetres of lip');
+  run(0.3);
+  assert.ok(mouth.scale.equals(rest));
+  let done = false, widest = 1, narrowest = 1;
+  rig.speak(app, 'No more bets').then(() => { done = true; });
+  run(1.0, () => {
+    widest = Math.max(widest, mouth.scale.y / rest.y); narrowest = Math.min(narrowest, mouth.scale.x / rest.x);
+    assert.ok(mouth.scale.y < 0.02 && mouth.scale.x <= rest.x + 1e-9, 'an open mouth is still the size of a mouth');
+  });
+  assert.ok(widest > 1.9, 'the mouth opens on the vowels: ' + widest);
+  assert.ok(narrowest < 0.95, 'and narrows on the rounded ones: ' + narrowest);
+  run(2.5);
+  await Promise.resolve();
+  assert.ok(done, 'the line ends by itself');
+  assert.ok(mouth.scale.equals(rest), 'and the mouth closes to the size it was');
+  assert.equal(rig.life.speech, null);
+});
+
+test('the fallback dealer makes the same hand signals from the same path data', async () => {
+  const { app, rig, dealer, run } = lifeFixture('signal-fallback');
+  run(0.3);
+  const at = side => dealer.worldToLocal(rig.handContactWorld(side).clone());
+  const rest = { L: at('L'), R: at('R') };
+  let closest = Infinity, widest = 0;
+  const cleared = rig.play(app, 'clearHands');
+  run(2.4, () => { const d = at('L').distanceTo(at('R')); closest = Math.min(closest, d); widest = Math.max(widest, d); });
+  await cleared;
+  assert.ok(closest < 0.13, 'hands meet in front: ' + closest);
+  assert.ok(widest > 0.24, 'then part, palms shown: ' + widest);
+  run(0.5);
+  for (const side of ['L', 'R']) assert.ok(at(side).distanceTo(rest[side]) < 0.03, side + ' hand back at rest');
+
+  let min = Infinity, max = -Infinity, other = 0;
+  const waved = rig.play(app, 'noMoreBets');
+  run(1.7, () => { const x = at('R').x; min = Math.min(min, x); max = Math.max(max, x); other = Math.max(other, at('L').distanceTo(rest.L)); });
+  await waved;
+  assert.ok(max - min > 0.35, 'one hand crosses the layout: ' + (max - min));
+  assert.ok(other < 0.03, 'the other stays down: ' + other);
+});
+
+test('a fallback dealer reaching for a lost wager steps up to the table, not into it', async () => {
+  for (const [name, z, spot] of [['uth', -0.97, [0.30, 0.83, 0.12]], ['blackjack', -0.18, [0.62, 0.83, 0.62]]]) {
+    const { app, context, tick } = fixture();
+    const C = context.CASINO, station = C.layouts[name];
+    const dealer = C.assets.makeDealer({ seed: 'wager', station });
+    const table = new context.THREE.Group();
+    dealer.position.z = z;
+    table.add(dealer);
+    table.updateMatrixWorld(true);
+    const body = dealer.children[0], at = new context.THREE.Vector3();
+    const gone = dealer.userData.rig.play(app, 'collectWager', { refs: { shoe: spot, target: [-0.5, 0.83, z + 0.4] } });
+    let nearest = -Infinity;
+    for (let ms = 0; ms <= 1700; ms += 25) {
+      tick(ms);
+      body.getWorldPosition(at);
+      nearest = Math.max(nearest, at.z - C.layouts.edgeAt(station.dealerEdge, at.x, 0.8));
+    }
+    await gone;
+    assert.ok(nearest < -0.10, `${name}: the body came within ${(-nearest * 1000).toFixed(0)} mm of the table edge`);
   }
 });

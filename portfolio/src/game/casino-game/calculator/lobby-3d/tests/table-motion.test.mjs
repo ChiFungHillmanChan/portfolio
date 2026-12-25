@@ -20,7 +20,8 @@ test('the blackjack draw and pitch are at least 1.5 times faster with the same r
   }
   const [play, review] = samples;
   assert.ok(play.gestureMs <= 1450 / 1.5);
-  const oldSlide = 180 + 255 * Math.sqrt(1 - play.rigTarget[2] - handPaths.deal.inset);
+  const { edge, inset } = handPaths.deal;
+  const oldSlide = 180 + 255 * Math.sqrt(Math.hypot(0 - play.rigTarget[0] + edge, 1 - play.rigTarget[2] - inset));
   assert.ok(play.ms <= oldSlide / 1.5);
   assert.ok(Math.abs(play.ms / oldSlide - play.gestureMs / 1450) < 1e-8);
   assert.equal(review.ms, play.ms * 2.5);
@@ -50,33 +51,8 @@ test('riffle separates two packets, pivots on outside edges and interleaves bott
   assert.deepEqual(order.map(o => o.i), Array.from({ length: 12 }, (_, i) => [i, i + 12]).flat());
 });
 
-test('a short reach uses direct hand contact and a cancelled reach never moves the stack', async () => {
-  const app = { roomGen: 2 };
-  const table = { userData: {}, localToWorld: v => v };
-  const from = [-0.1, 0.825, -0.1], to = [-0.1, 0.825, -0.23];
-  const moves = [];
-  globalThis.THREE = { Vector3: class {
-    constructor(...values) { this.toArray = () => values; }
-  } };
-  table.userData.dealerRig = { async play(a, action, { refs, onProgress }) {
-    assert.equal(action, 'gatherPalm');
-    assert.ok(refs.target[1] - from[1] < 0.015);
-    onProgress(0.33);
-    assert.equal(moves.length, 0, 'no movement before contact');
-    onProgress(0.57);
-    a.roomGen++;
-    onProgress(1);
-  } };
-  await tableMotion.gather(app, table, from, to, t => moves.push(t));
-  assert.equal(moves.length, 1);
-  assert.ok(Math.abs(moves[0] - 0.5) < 1e-6);
-  app.REDUCED = true;
-  await tableMotion.gather(app, table, from, to, t => moves.push(t));
-  assert.equal(moves.at(-1), 1);
-});
-
 test('card and stack actions have valid paths for the two dealer rigs', () => {
-  for (const name of ['squareRows', 'gatherPalm', 'drawRake', 'stackTransfer', 'loadPacket', 'blackjackDeal',
+  for (const name of ['stackTransfer', 'loadPacket', 'blackjackDeal',
     'collectHand', 'splitPair', 'payStack', 'receiveStack']) {
     assert.deepEqual(handPaths.validatePath(handPaths.PATHS[name]), [], name);
   }

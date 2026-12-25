@@ -152,17 +152,20 @@ export function openRouletteLive({ table }) {
     clearNotice();
     spinning = true;
     status.textContent = 'No more bets — spinning…';
-    C.sound?.sayNoMoreBets();
     wrap.classList.add('rl-hidden');
     await frame(poses.launch, 930);
     if (closed) return;
-    await rig.userData.spinTo(result, { onLaunch: () => {
-      if (!closed && !C.app.REDUCED) frame(poses.wheel, 1050);
-    } });
+    await rig.userData.spinTo(result, {
+      onLaunch: () => { if (!closed && !C.app.REDUCED) frame(poses.wheel, 1050); },
+      // The dealer makes the call, and the hand signal with it, once the
+      // ball is running.
+      onClose: () => { if (!closed) C.sound?.sayNoMoreBets(); },
+    });
     if (closed) return;
     pushSpin(result);
     C.app.banner(String(result), bannerSub(result), 2000);   // zero is neither even nor odd
     C.sound?.say(resultSpeech(result));
+    rig.userData.dealerRig?.speak?.(C.app, resultSpeech(result));
 
     // dealer marks the number, sweeps losers, pays winners — camera on the felt
     await frame(poses.settle, 920);

@@ -77,3 +77,76 @@ test('table reach clamp handles targets below arm reach without NaNs or locked v
   assert.ok(dist([0, 1.4, 0], p) <= 0.50 + 1e-8);
   assert.ok(p[2] > 0.15, 'leaves forward room for a bent working arm');
 });
+
+const { flow, sleeveDepth, clearElbow, fitDigit, gripWeight, boxFace, openFace, insideFace, boxSurface } = globalThis.CASINO.ik;
+
+test('a hand glides through points in the air, rests where it touches and never dips below its lowest point', () => {
+  const point = (at, y, stop) => ({ at, pos: { x: 0, y, z: 0 }, stop });
+  const points = [point(0, 0.3), point(0.4, 0.1), point(0.7, 0, true), point(1, 0.2)];
+  const y = t => flow(points, t, 'y'), speed = t => (y(t + 1e-4) - y(t - 1e-4)) / 2e-4;
+  for (const { at, pos } of points) assert.ok(Math.abs(y(at) - pos.y) < 1e-9);
+  assert.ok(speed(0.4) < -0.2, 'no pause in the air');
+  assert.ok(Math.abs(speed(0.7)) < 1e-2, 'a rest on the cloth');
+  for (let t = 0; t <= 1; t += 0.01) assert.ok(y(t) >= -1e-9);
+  // The speed carried in from the previous action is kept.
+  assert.ok(Math.abs((flow(points, 1e-4, 'y', undefined, 2) - 0.3) / 1e-4 - 2) < 0.01);
+});
+
+test('the sleeve swings clear of an obstacle without moving the wrist or stretching the arm', () => {
+  const pose = { shoulder: [0, 1.3, 0], elbow: [0.05, 1.05, 0.12], hand: [0, 1.0, 0.4] };
+  // Something tall stands on the arm's outer side.
+  const wall = ([x], radius) => x + radius - 0.06;
+  const before = sleeveDepth(pose.elbow, pose.hand, wall);
+  const elbow = clearElbow(pose, wall);
+  assert.ok(before > 0.02 && sleeveDepth(elbow, pose.hand, wall) < before / 4);
+  near([dist(pose.shoulder, elbow), dist(elbow, pose.hand)], [dist(pose.shoulder, pose.elbow), dist(pose.elbow, pose.hand)]);
+  assert.equal(clearElbow(pose, () => -1), pose.elbow, 'an arm in the clear is left alone');
+  // It is not tucked in front of the chest to get there.
+  const kept = clearElbow(pose, wall, [1, 0, 0]);
+  assert.ok(kept[0] > -0.02);
+});
+
+test('a finger opens as far as the cloth and lies along the top of a pack', () => {
+  const digit = { points: [[0, 0.03, 0], [0, 0.015, 0.04], [0, 0, 0.065], [0, -0.012, 0.085]],
+    axes: Array(3).fill([1, 0, 0]), room: Array(3).fill([-1, 1]) };
+  const cloth = { at: [0, 0, 0], normal: [0, 1, 0], covers: () => true };
+  const bend = (p, from, k) => {
+    const angle = k, y = p[1] - from[1], z = p[2] - from[2];
+    return [p[0], from[1] + y * Math.cos(angle) - z * Math.sin(angle), from[2] + y * Math.sin(angle) + z * Math.cos(angle)];
+  };
+  const lowest = turn => {
+    const p = digit.points.map(v => [...v]);
+    turn.forEach((angle, j) => { for (let i = j + 1; i < 4; i++) p[i] = bend(p[i], p[j], angle); });
+    return Math.min(...p.map(v => v[1]));
+  };
+  assert.ok(lowest(fitDigit(digit, [cloth], 0.006)) > 0.0050);
+  near(fitDigit(digit, [{ ...cloth, at: [0, -0.1, 0] }], 0.006), [0, 0, 0]);
+  const stiff = fitDigit({ ...digit, room: Array(3).fill([0, 0]) }, [cloth], 0.006);
+  near(stiff, [0, 0, 0]);
+});
+
+test('a hand leaves a pack by its top or the side it holds, and never through the underside', () => {
+  const box = { at: [0, 0.05, 0], axes: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], half: [0.07, 0.05, 0.098] };
+  assert.deepEqual(boxFace(box, [0.09, 0.05, 0]), { k: 0, sign: 1 });
+  assert.deepEqual(boxFace(box, [0, 0.12, 0.02]), { k: 1, sign: 1 });
+  assert.equal(openFace(box, { k: 1, sign: -1 }), false);
+  // From below, or from the other hand's side, it still belongs outside.
+  assert.deepEqual(boxFace(box, [0.04, 0.01, 0], [1, 0, 0]), { k: 0, sign: 1 });
+  assert.notDeepEqual(boxFace(box, [-0.09, 0.05, 0], [1, 0, 0]), { k: 0, sign: -1 });
+  // A palm laid on top has nothing beside it to hold.
+  assert.deepEqual(boxFace(box, [0.09, 0.05, 0], [0, 0, 0]), { k: 1, sign: 1 });
+  const side = { k: 0, sign: 1 }, surface = boxSurface(box, side, 0.006);
+  assert.ok(Math.abs(insideFace(box, side, [0.06, 0.05, 0]) - 0.01) < 1e-9);
+  assert.equal(insideFace(box, side, [0.06, 0.2, 0]), 0);
+  near(surface.at, [0.07, 0.05, 0]);
+  assert.ok(surface.covers([0.05, 0.05, 0]) && !surface.covers([0.05, 0.2, 0]));
+});
+
+test('a long reach shapes the fingers earlier, and both ends of the grip stay exact', () => {
+  const at = ready => t => gripWeight([{ at: 0.5, event: 'grab', ready }, { at: 0.8, event: 'release' }, { at: 1 }], t, 1000, 'chip');
+  assert.equal(at()(0.5), 1);
+  assert.equal(at(400)(0.5), 1);
+  assert.equal(at()(0.3), 0);
+  assert.ok(at(400)(0.3) > 0.3);
+  assert.equal(at(400)(0.99), 0);
+});

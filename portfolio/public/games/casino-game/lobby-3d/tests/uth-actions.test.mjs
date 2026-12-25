@@ -80,8 +80,8 @@ test('single-deck rehearsal restores 52 cards, splits 26/26 and cuts after the r
     if (left === 26 && right === 26) split.add(name);
   };
   await run({ type: 'shuffle' });
-  assert.ok(split.has('shuffleRiffle') && split.has('cutShoe'));
-  assert.ok(motions.indexOf('cutShoe') > motions.indexOf('shuffleRiffle'));
+  assert.ok(split.has('squarePack') && split.has('cutShoe'));
+  assert.ok(motions.indexOf('cutShoe') > motions.indexOf('squarePack'));
   assert.equal(deck.count, 52);
   assert.equal(discard.userData.count, 0);
   assert.equal(table.children.length, 2);
@@ -107,7 +107,7 @@ for (const reduced of [true, false]) test('all nine cards stay face down until t
   assert.ok(cards.slice(1).every(({ mesh }) => Math.cos(mesh.rotation.y) < -0.999));
   for (const { mesh, zone, index } of cards.slice(1)) {
     rig.check = (name, t) => {
-      if (name === 'uthTurn') assert.ok(mesh.position.y - Math.abs(Math.sin(mesh.rotation.y)) * 0.07 > L.feltY);
+      if (name.startsWith('uthTurn')) assert.ok(mesh.position.y - Math.abs(Math.sin(mesh.rotation.y)) * 0.07 > L.feltY);
     };
     await run(reveal(zone, index));
     assert.ok(Math.cos(mesh.rotation.y) > 0.999);
@@ -123,18 +123,32 @@ for (const reduced of [true, false]) test('all nine cards stay face down until t
   assert.equal(hooks.size, 0);
 });
 
-test('folded hole cards stay face down even as the board goes into the muck', async () => {
-  const { table, run, rig } = setup();
+test('folded hole cards stay hidden even as the board goes into the muck', async () => {
+  const { C, table, run, rig } = setup();
   await run(deal('player', 0));
   await run(deal('dealer', 0));
   await run(deal('board', 0));
   await run(reveal('board', 0));
   const player = table.getObjectByName('uth-player-0');
   const dealer = table.getObjectByName('uth-dealer-0');
-  rig.check = () => {
-    assert.ok(Math.cos(player.rotation.y) < -0.999 && Math.cos(dealer.rotation.y) < -0.999);
+  const open = table.getObjectByName('uth-board-0');
+  const Vector3 = player.position.constructor;
+  const up = mesh => new Vector3(0, 0, 1).transformDirection(mesh.matrixWorld).y;
+  const height = mesh => mesh.getWorldPosition(new Vector3()).y;
+  let covered = 0;
+  rig.check = (name, t) => {
+    table.updateMatrixWorld(true);
+    const packet = table.getObjectByName('discard-packet');
+    if (!packet) {
+      for (const mesh of [player, dealer]) assert.ok(up(mesh) < -0.999, 'nobody sees a folded card during ' + name);
+    } else if (t < C.handPaths.discard.grab) {
+      // The packet travels with the board card on top of both folded ones.
+      for (const mesh of [player, dealer]) assert.ok(height(mesh) < height(open), 'the open card hides the folded ones');
+      covered++;
+    }
   };
   await run({ type: 'collect' });
+  assert.ok(covered > 3);
 });
 
 test('the dealer banks losses, returns pushes and pays a fractional profit alongside the stake', async () => {
@@ -198,7 +212,9 @@ test('animated dealer reaches each community card and recovers between decisions
   });
   load('vendor/three-addons-0.149.js');
   load('src/engine/rig.js');
+  load('src/engine/face.js');
   load('src/engine/character.js');
+  load('src/logic/humanize.js');
   C.app = app;
   await C.character.preload('./assets/');
   assert.equal(C.character.ready, 'ready');
@@ -213,14 +229,17 @@ test('animated dealer reaches each community card and recovers between decisions
   const play = rig.play;
   let checks = 0;
   rig.play = (a, name, opts) => {
-    if (name !== 'uthTurn') return play(a, name, opts);
+    if (!name.startsWith('uthTurn')) return play(a, name, opts);
     const { refs, onProgress } = opts;
     const side = table.worldToLocal(new T.Vector3(...refs.target)).x > 0.05 ? 'L' : 'R';
     return play(a, name, { ...opts, onProgress(t) {
       onProgress(t);
       if (t >= 0.28 && t < 0.28 + 20 / opts.ms) {
         checks++;
-        const miss = rig.handContactWorld(side).distanceTo(new T.Vector3(...refs.shoe));
+        // The rear corner on the dealer's side of the card, just lifted.
+        const card = table.worldToLocal(new T.Vector3(...refs.shoe));
+        card.add(new T.Vector3(side === 'R' ? 0.054 : -0.054, 0.016, -0.089));
+        const miss = table.worldToLocal(rig.handContactWorld(side)).distanceTo(card);
         assert.ok(miss < 0.025, 'dealer finger should touch the corner, error ' + miss);
       }
     } });

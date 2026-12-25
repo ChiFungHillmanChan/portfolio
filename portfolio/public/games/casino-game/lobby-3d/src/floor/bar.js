@@ -237,6 +237,8 @@
     const vermouth = makeBottle(SPIRITS[6], true); vermouth.name = 'service-dry-vermouth';
     const vermouthHome = [-0.44, 0.977, -0.11]; vermouth.position.set(...vermouthHome); root.add(vermouth);
 
+    for (const tool of [shaker, spoon, soda, bottle, bitters, vermouth]) tool.userData.live = true;
+
     const tender = A.makeDealer({ suit: '#182529', shirt: '#efeadf', seed: 'bartender-professional-v3' });
     tender.name = 'professional-bartender'; tender.position.set(0, 0, -0.40); root.add(tender);
     tender.userData.idle?.(app);
@@ -255,7 +257,7 @@
     }
 
     const pourMaterial = new THREE.MeshStandardMaterial({ color: '#d3b063', transparent: true, opacity: 0.77, roughness: 0.18, depthWrite: false });
-    const stream = tube('pour-stream', 0.0024, 1, [0, 0, 0], pourMaterial); stream.visible = false;
+    const stream = tube('pour-stream', 0.0024, 1, [0, 0, 0], pourMaterial); stream.visible = false; stream.userData.live = true;
     let activeGlass = null, garnish = null, motion = null, disposed = false, generation = 0;
     const yAxis = new THREE.Vector3(0, 1, 0);
     function drawStream(source, mouth, target) {

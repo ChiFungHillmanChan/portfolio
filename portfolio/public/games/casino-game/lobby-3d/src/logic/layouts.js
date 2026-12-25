@@ -74,7 +74,7 @@
     feltRx: 1.692, feltRz: 0.799,
     rackPos: [0, 0.82, -0.52],
     decks: 4, shoePos: [0.666, 0.82, -0.447], shoeYaw: -Math.PI / 2 + 0.32,
-    discardPos: [-0.78, 0.82, -0.49],
+    discardPos: [-0.78, 0.82, -0.475],
     chipSource: [1.05, 0.84, 0.35],
     dealerChipPos: [0, 0.84, -0.32],
     // two upright slots + the third card laid SIDEWAYS outboard of them
@@ -145,6 +145,93 @@
     poseDeal: { pos: [0, 1.3, 0.95], look: [0, 0.85, -0.2] },
   };
 
+  // Where the dealer's side of each table begins, in the table's own frame:
+  // outlines of the body of the table and of the tray on top of it, each up
+  // to the height `top`. A dealer who bends over the layout hinges at the
+  // hips to keep the jacket behind these lines.
+  const tray = (z, top) => ({ top, line: [[-0.36, 9], [-0.35, z], [0.35, z], [0.36, 9]] });
+  blackjack.dealerEdge = [{ top: 0.866, line: [[0, -0.062]] }, tray(0.026, 0.91)];
+  // The dealer works from a notch in the baccarat table.
+  baccarat.dealerEdge = [{ top: 0.846, line: [[-1.3, -0.60], [-0.9, -0.752], [-0.5, -0.832], [-0.42, -0.832], [-0.40, -0.604],
+    [0.40, -0.604], [0.42, -0.832], [0.5, -0.832], [0.9, -0.752], [1.3, -0.60]] }, tray(-0.586, 0.90)];
+  uth.dealerEdge = [{ top: 0.872, line: [[-1.3, -0.53], [-0.9, -0.742], [-0.7, -0.812], [0.7, -0.812], [0.9, -0.742], [1.3, -0.53]] },
+    tray(-0.692, 0.91)];
+  // The padded rail, the sloping hood of the chip sorter and the bowl.
+  const rouletteStation = { feltY: 0.86, dealerEdge: [{ top: 0.972, line: [[0, -0.862]] }], props: [
+    { pos: [0, 0, 0], x: [-1.32, 1.6], z: [-0.86, -0.74], top: 0.90 },
+    { pos: [-1.65, 0, 0], x: [-0.20, 0.20], z: [-0.79, -0.62], top: 0.95 },
+    { pos: [-2.35, 0, 0], round: 0.75, top: 1.025 },
+  ] };
+  function alongEdge(line, x) {
+    // Halve the outline until two neighbouring points are left.
+    let from = 0, to = line.length - 1;
+    if (x <= line[0][0]) return line[0][1];
+    if (x >= line[to][0]) return line[to][1];
+    while (to - from > 1) {
+      const middle = (from + to) >> 1;
+      if (line[middle][0] < x) from = middle; else to = middle;
+    }
+    const a = line[from], b = line[to];
+    return a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]);
+  }
+  function edgeAt(outline, x, y) {
+    let nearest = Infinity;
+    for (const { top, line } of outline) if (y < top) nearest = Math.min(nearest, alongEdge(line, x));
+    return nearest;
+  }
+  // How far a point of the jacket is through the edge. The padding is round
+  // on top, so a point sinking past the rim is pushed out little by little.
+  function pastEdge(outline, x, y, z) {
+    let past = -1;
+    for (const { top, line } of outline) {
+      const under = 7 * (top - y);
+      if (under > past) past = Math.max(past, Math.min(z - alongEdge(line, x), under));
+    }
+    return past;
+  }
+
+  // How far a point of the jacket out over the table is above it. The room
+  // opens up quickly, but not at once, on this side of the edge.
+  function above(outline, x, y, z) {
+    let room = Infinity;
+    for (const { top, line } of outline) {
+      const over = Math.max(0, y - top);
+      if (over < room) room = Math.min(room, over + 4 * Math.max(0, alongEdge(line, x) - z));
+    }
+    return room;
+  }
+
+  // What stands on each table, as boxes in the props' own frames. The hood
+  // of the shoe slopes away toward its mouth.
+  const turned = yaw => ({ yaw, cos: Math.cos(yaw), sin: Math.sin(yaw) });
+  const props = ({ feltY, rackPos, discardPos, shoePos, shoeYaw }, rack) => [
+    { pos: rackPos, x: [-rack.x - 0.016, rack.x + 0.016], z: [-rack.z, rack.z + 0.016], top: feltY + 0.086 },
+    { pos: discardPos, x: [-0.105, 0.105], z: [-0.135, 0.135], top: feltY + 0.08 },
+    ...(shoePos ? [
+      { pos: shoePos, ...turned(shoeYaw), x: [-0.087, 0.087], z: [-0.23, 0.15], top: feltY + 0.18 },
+      { pos: shoePos, ...turned(shoeYaw), x: [-0.087, 0.087], z: [0.15, 0.249], top: feltY + 0.075 },
+    ] : []),
+  ];
+  blackjack.props = props(blackjack, { x: 0.325, z: 0.095 });
+  baccarat.props = props(baccarat, { x: 0.37, z: 0.08 });
+  uth.props = props(uth, { x: 0.37, z: 0.08 });
+  // How far a ball of the given radius reaches into the table or anything
+  // on it, by the shortest way out. Negative or zero is clear.
+  function sunk(edge, items, surface, [x, y, z], radius) {
+    let worst = Math.min(surface + radius - y, z + radius - edgeAt(edge, x, Math.min(y, surface - 0.02)));
+    for (const { pos, cos: c = 1, sin: s = 0, round, x: across, z: along, top } of items) {
+      if (y >= top + radius) continue;
+      const dx = x - pos[0], dz = z - pos[2];
+      if (round) {
+        worst = Math.max(worst, Math.min(top + radius - y, round + radius - Math.hypot(dx, dz)));
+        continue;
+      }
+      const u = dx * c - dz * s, v = dx * s + dz * c;
+      worst = Math.max(worst, Math.min(top + radius - y, u - across[0] + radius, across[1] + radius - u, v - along[0] + radius, along[1] + radius - v));
+    }
+    return worst;
+  }
+
   // ---------- roulette: map a 2D overlay spot id to a world (x, z) on the
   // painted felt. Mirrors makeFeltLayoutTexture's geometry EXACTLY
   // (src/rooms/roulette.js): 1024x512 canvas on a 3.28 x 1.48 box top.
@@ -184,5 +271,5 @@
     return [(px / R_TEX.W - 0.5) * R_FELT.w, Z_SIGN * (py / R_TEX.H - 0.5) * R_FELT.d];
   }
 
-  C.layouts = { CARD_W, CARD_H, chipBreakdown, shoe, blackjack, baccarat, uth, rouletteSpotPos };
+  C.layouts = { CARD_W, CARD_H, chipBreakdown, shoe, blackjack, baccarat, uth, rouletteSpotPos, rouletteStation, edgeAt, pastEdge, above, sunk };
 })();

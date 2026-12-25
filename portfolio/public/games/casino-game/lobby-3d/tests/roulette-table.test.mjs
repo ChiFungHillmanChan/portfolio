@@ -160,6 +160,55 @@ test('repeated launches reverse both strokes and the ball trail even for identic
   }
 });
 
+test('the dealer calls no more bets once the ball is away, passing one hand over the layout', async () => {
+  const { table, hooks, tick } = setup(true);
+  const rig = table.userData.dealerRig;
+  const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+  const hand = side => rig.group.worldToLocal(rig.handContactWorld(side).clone());
+  const resting = hooks.size;
+  const events = [];
+  let now = 0, done = false, min = Infinity, max = -Infinity, other = 0, rest;
+  const spin = table.userData.spinTo(23, {
+    onLaunch: () => events.push(['launch', now]),
+    onClose: () => { events.push(['close', now]); rest = hand('L'); },
+  }).then(() => { done = true; });
+  while (!done && now < 40000) {
+    now += 20; tick(now); await flush();
+    if (events.length === 2 && now - events[1][1] < 1700) {
+      const x = hand('R').x;
+      min = Math.min(min, x); max = Math.max(max, x);
+      other = Math.max(other, hand('L').distanceTo(rest));
+      assert.ok(!done, 'the ball is still running through the call');
+    }
+  }
+  await spin;
+  assert.deepEqual(events.map(e => e[0]), ['launch', 'close'], 'spin first, then one call');
+  assert.ok(events[1][1] - events[0][1] > 200, 'the hands leave the wheel before the call');
+  assert.ok(max - min > 0.3, 'the right hand crosses the layout: ' + (max - min));
+  assert.ok(other < 0.04, 'the left hand stays down: ' + other);
+  const coasting = hooks.size;
+  now += 32000; tick(now);   // the rotor coasts on after the result, as in the launch test
+  assert.equal(hooks.size, resting, 'the signal leaves nothing running: ' + coasting + ' hooks at the result');
+});
+
+test('with no dealer hands to show it the call comes at the launch, and never for a cancelled spin', async () => {
+  const { table } = setup();
+  const events = [];
+  await table.userData.spinTo(5, { onLaunch: () => events.push('launch'), onClose: () => events.push('close') });
+  assert.deepEqual(events, ['launch', 'close']);
+
+  const live = setup(true);
+  const flush = async () => { for (let i = 0; i < 6; i++) await Promise.resolve(); };
+  let calls = 0;
+  const cancelled = live.table.userData.spinTo(14, { onClose: () => calls++ });
+  await flush();
+  live.tick(300);
+  live.table.userData.cancelSpin();
+  await cancelled;
+  live.tick(5000);
+  assert.equal(calls, 0);
+});
+
 test('reduced motion seats the requested result directly and leaves no animation or sound', async () => {
   const { C, table, hooks } = setup();
   let sounds = 0;
@@ -352,7 +401,7 @@ test('dealer places the marker above a wager, rakes a column, pays on release an
     let done = false;
     promise.then(() => { done = true; });
     const start = elapsed;
-    while (!done && elapsed - start < 13000) {
+    while (!done && elapsed - start < 18000) {
       elapsed += 40; tick(elapsed); inspect();
       await Promise.resolve();
     }
@@ -418,7 +467,7 @@ test('on a rotated table the dealer feeds all losses, waits, returns each chip t
     },
   });
   sequence.then(() => { done = true; });
-  while (!done && time < 16000) {
+  while (!done && time < 21000) {
     tick(time += 10);
     if (rake.visible) {
       const grip = shaft.worldToLocal(rig.handContactWorld('R'));
@@ -528,7 +577,7 @@ test('clear around 17 first, protect the split and corner, then sweep once along
     done = true;
   };
   const sequence = show();
-  for (let ms = 20; !done && ms <= 32000; ms += 20) {
+  for (let ms = 20; !done && ms <= 40000; ms += 20) {
     tick(ms);
     if (rake.visible) {
       assert.ok(dolly.visible);
@@ -590,7 +639,7 @@ test('scattered bets leave the layout in one continuous sweep, even with every r
     },
   }).then(() => { done = true; });
   let ms = 0;
-  while (!fed && ms < 9600) {
+  while (!fed && ms < 12500) {
     const before = stacks.map(stack => stack.position.clone());
     tick(ms += 20);
     if (rake.visible && !engaged) passes++;
@@ -642,7 +691,7 @@ test('ending a session interrupts the separator without retaining a chip or fram
   const losses = [{ x: -0.9, z: 0.18, amount: 135 }];
   table.userData.setBets(losses);
   const sequence = table.userData.settleBets({ losingSpots: losses });
-  for (let t = 20; !contents.children.some(cut => cut.visible) && t < 8000; t += 20) {
+  for (let t = 20; !contents.children.some(cut => cut.visible) && t < 12000; t += 20) {
     tick(t);
     await Promise.resolve();
   }
@@ -650,7 +699,7 @@ test('ending a session interrupts the separator without retaining a chip or fram
   assert.ok(hooks.size > rest);
   table.userData.cancelSpin();
   await sequence;
-  tick(9000);
+  tick(14000);
   assert.equal(contents.children.length, 0);
   assert.equal(table.getObjectByName('roulette-bank-receipts').children.length, 0);
   assert.equal(hooks.size, rest);

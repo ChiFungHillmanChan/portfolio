@@ -180,7 +180,7 @@ test('cashier pickups and placements meet the actual dressed character palms wit
   ctx.self = ctx;
   const run = (file) => vm.runInContext(readFileSync(new URL('../' + file, import.meta.url), 'utf8'), ctx);
   for (const file of ['vendor/three-0.149.0.min.js', 'vendor/three-addons-0.149.js',
-    'src/engine/tween.js', 'src/engine/assets.js', 'src/engine/rig.js', 'src/engine/character.js',
+    'src/engine/tween.js', 'src/engine/assets.js', 'src/engine/rig.js', 'src/engine/face.js', 'src/engine/character.js', 'src/logic/humanize.js',
     'src/logic/ik.js', 'src/logic/layouts.js', 'src/logic/hand-paths.js', 'src/engine/chips3d.js',
     'src/engine/service-motion.js', 'src/floor/cashier.js']) run(file);
   ctx.fetch = async (url) => {

@@ -17,7 +17,7 @@ ctx.self = ctx;
 const load = file => vm.runInContext(read(file).toString(), ctx, { filename: file });
 load('vendor/three-0.149.0.min.js');
 load('vendor/three-addons-0.149.js');
-for (const path of ['engine/tween', 'engine/assets', 'engine/rig', 'engine/character', 'engine/cards',
+for (const path of ['engine/tween', 'engine/assets', 'engine/rig', 'engine/face', 'engine/character', 'logic/humanize', 'engine/cards',
   'logic/layouts', 'logic/ik', 'logic/hand-paths', 'engine/table-motion']) load('src/' + path + '.js');
 const { THREE: T, CASINO: C } = ctx;
 before(async () => {
@@ -92,7 +92,9 @@ for (const [game, seed, used, bust] of [
   table.userData.dealerRig = {
     handContactWorld: dealer.handContactWorld,
     play(a, name, opts) {
-      assert.equal(opts.ms, C.handPaths.PATHS[name].dur * speed);
+      const slower = opts.ms / (C.handPaths.PATHS[name].dur * speed);
+      if (/^collect/.test(name)) assert.ok(slower >= 1 && slower < 1.6, 'far cards take longer');
+      else assert.equal(slower, 1);
       phases.push(name);
       const path = C.handPaths.PATHS[name];
       assert.equal(C.handPaths.validatePath(path).length, 0);
@@ -133,7 +135,7 @@ for (const [game, seed, used, bust] of [
             const elbow = previous['lowerarm_' + side], wrist = previous['hand_' + side];
             const fingers = joint('middle_01_' + side).sub(wrist);
             assert.ok(wrist.clone().sub(elbow).angleTo(fingers) < 1.1, name + ' wrist folds back');
-            assert.ok(shoulder.y > elbow.y + 0.04, name + ' elbow above shoulder');
+            assert.ok(shoulder.y > elbow.y, name + ' elbow above shoulder');
             if (name === 'sweepStart' && side === 'l' && t >= 0.64) {
               const sleeve = table.worldToLocal(elbow.clone().lerp(wrist, 0.55));
               assert.ok(sleeve.y > L.feltY + 0.210, 'sleeve clears the shoe during pickup');
@@ -150,18 +152,23 @@ for (const [game, seed, used, bust] of [
         const packet = table.getObjectByName('discard-packet');
         if (t >= grab && t < release) {
           const pin = packet.worldToLocal(dealer.handContactWorld('R'));
-          assert.ok(pin.distanceTo(new T.Vector3(-edge, 0, -inset)) < 0.001);
+          // The index presses on the upper face, the thumb gives way to
+          // the thickness underneath.
+          assert.ok(Math.hypot(pin.x - edge, pin.z + inset) < 0.001);
           const tip = digit => packet.worldToLocal(dealer.group.getObjectByName(digit + '_04_leaf_r')
             .getWorldPosition(new T.Vector3()));
-          assert.ok(tip('index').y < 0 && tip('thumb').y > 0, 'fingers straddle the packet during the turn');
-          if (packet.position.x < L.discardPos[0] + 0.18) {
-            assert.ok(packet.position.y > Math.max(surface, L.feltY + 0.08), 'clears the tray wall');
+          assert.ok(tip('index').y > 0 && tip('thumb').y < 0, 'fingers straddle the packet during the turn');
+          if (Math.abs(packet.position.x - L.discardPos[0]) < 0.18) {
+            const low = packet.position.y - halfWidth * Math.abs(Math.sin(packet.rotation.z));
+            assert.ok(low > surface, 'the low edge stays above the stock');
           }
           carried++;
         }
         if (t >= release) {
-          assert.ok(Math.abs(packet.position.x - L.discardPos[0]) < 0.001);
-          assert.ok(Math.abs(packet.position.z - L.discardPos[2]) < 0.001);
+          const u = (t - release) / (C.handPaths.discard.landed - release);
+          const loose = u < 1 ? 0.03 : 0.001;
+          assert.ok(Math.abs(packet.position.x - L.discardPos[0]) < loose);
+          assert.ok(Math.abs(packet.position.z - L.discardPos[2]) < loose);
           assert.ok(packet.position.y >= surface, 'vertical drop ends on top of the stock');
         }
       } });

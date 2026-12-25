@@ -60,6 +60,45 @@
     return { elbow, hand, clamped };
   }
 
+  // The wrist belongs to the work, so only the elbow is free: it can swing
+  // round the line from shoulder to wrist. Of all those places take the one
+  // nearest to where it already wants to be that keeps the sleeve clear.
+  // `depth(point, radius)` says how far a point of the sleeve is inside a
+  // table, a prop or the jacket. An elbow is never thrown above the shoulder,
+  // nor tucked in front of the chest: `out` points to the arm's own side.
+  const SLEEVE = [[0, 0.046], [0.25, 0.043], [0.5, 0.039], [0.75, 0.035], [0.92, 0.031]];
+  function sleeveDepth(at, hand, depth) {
+    let sum = 0;
+    for (const [t, radius] of SLEEVE) {
+      const d = depth([at[0] + (hand[0] - at[0]) * t, at[1] + (hand[1] - at[1]) * t, at[2] + (hand[2] - at[2]) * t], radius);
+      if (d > 0) sum += d;
+    }
+    return sum;
+  }
+  function clearElbow({ shoulder, elbow, hand }, depth, out) {
+    const buried = at => sleeveDepth(at, hand, depth);
+    if (!buried(elbow)) return elbow;
+    const axis = norm(sub(hand, shoulder)), arm = sub(elbow, shoulder), along = dot(arm, axis);
+    const u = sub(arm, mul(axis, along)), w = cross(axis, u), centre = add(shoulder, mul(axis, along));
+    const swing = angle => add(centre, add(mul(u, Math.cos(angle)), mul(w, Math.sin(angle))));
+    const cost = angle => {
+      const at = swing(angle);
+      const tucked = out ? Math.max(0, -dot(sub(at, shoulder), out)) : 0;
+      return 26 * buried(at) + 0.42 * angle * angle + 5 * Math.max(0, at[1] - shoulder[1] + 0.05) + 10 * tucked;
+    };
+    let best = 0, least = cost(0), step = 0.35;
+    for (let k = 1; k <= 7; k++) for (const angle of [k * step, -k * step]) {
+      const c = cost(angle);
+      if (c < least) { least = c; best = angle; }
+    }
+    // Close in on the exact angle, so the elbow glides as the arm travels.
+    while ((step /= 2) > 0.008) for (const angle of [best - step, best + step]) {
+      const c = cost(angle);
+      if (c < least) { least = c; best = angle; }
+    }
+    return swing(best);
+  }
+
   function smooth(t) {
     const x = Math.min(1, Math.max(0, t));
     return x * x * (3 - 2 * x);
@@ -72,6 +111,35 @@
     const x = end / ramp;
     const d = (end < ramp ? ramp * x ** 3 * (1 - x / 2) : end - ramp / 2) / (1 - ramp);
     return t <= 0.5 ? d : 1 - d;
+  }
+
+  // Travel along a chain of points, each { at, pos: { x, y, z }, stop }.
+  // A hand passes through a point in the air without pausing on it. It
+  // comes to rest where it touches something (`stop`), and an axis turns
+  // round only at a point. The cubic is monotone between points, so it can
+  // never dip below the cloth on the way to a card lying on it.
+  // `value` reads one axis, and `speed` (per unit of t) is the velocity
+  // carried in from whatever came before.
+  function flow(points, t, axis, value = (p, k) => p.pos[k], speed = 0) {
+    const last = points.length - 1;
+    if (last < 1 || t <= points[0].at) return value(points[0], axis);
+    if (t >= points[last].at) return value(points[last], axis);
+    let i = 0;
+    while (points[i + 1].at < t) i++;
+    const secant = j => (value(points[j + 1], axis) - value(points[j], axis)) / (points[j + 1].at - points[j].at);
+    const slope = j => {
+      if (j === 0) return speed;
+      if (points[j].velocity) return points[j].velocity[axis];
+      if (j === last || points[j].stop) return 0;
+      const before = secant(j - 1), after = secant(j);
+      if (before * after <= 0) return 0;
+      const h0 = points[j].at - points[j - 1].at, h1 = points[j + 1].at - points[j].at;
+      const w0 = 2 * h1 + h0, w1 = h1 + 2 * h0;
+      return (w0 + w1) / (w0 / before + w1 / after);
+    };
+    const span = points[i + 1].at - points[i].at, u = (t - points[i].at) / span;
+    const a = value(points[i], axis), b = value(points[i + 1], axis), v = 1 - u;
+    return a * v * v * (1 + 2 * u) + b * u * u * (3 - 2 * u) + span * u * v * (slope(i) * v - slope(i + 1) * u);
   }
 
   // MCP / PIP / DIP joint flexion in radians. The imported thumb is
@@ -134,6 +202,7 @@
 
   // Ease into a pinch just before contact and open after releasing.
   // A hand without an event (e.g. steadying a packet) keeps its grip.
+  // A long reach may shape the fingers earlier (`ready`, in milliseconds).
   function gripWeight(points, t, duration, grip) {
     const close = points.find(p => p.event === 'grab' || p.event === 'contact');
     const release = points.find(p => p.event === 'release');
@@ -143,9 +212,93 @@
       : smooth(1 + (release.at - t) * duration / 130);
     const start = close ? close.at : Math.min(0.2, 110 / duration);
     const finish = release ? release.at : points[points.length - 1].rest ? 0.84 : 1;
-    return smooth(1 + (t - start) * duration / 140) * smooth(1 + (finish - t) * duration / 130);
+    return smooth(1 + (t - start) * duration / (close?.ready || 140)) * smooth(1 + (finish - t) * duration / 130);
   }
 
-  C.ik = { solveTwoBone, clampTableReach, smooth, strideProgress, grips, gripWeight,
+  // Fingers stop at what they touch. `points` are the knuckle, the two
+  // joints beyond it and the tip, `axes` the hinges of the first three, and
+  // `room` how far each hinge may still open (negative) and close. Every
+  // surface is a plane through `at` with a `normal`, solid either below it
+  // or, for a card (`sheet`), on whichever side the knuckle is not. `covers`
+  // tells whether the surface extends to a point. Returns the extra turn of
+  // each hinge that lays the finger on the surface instead of through it.
+  const HINGE = [1, 0.75, 0.35];
+  function fitDigit({ points, axes, room }, surfaces, radius) {
+    const p = points.map(v => [...v]), a = axes.map(v => [...v]), turn = [0, 0, 0];
+    const rotate = (v, k, angle) => {
+      const c = Math.cos(angle), s = Math.sin(angle);
+      return add(add(mul(v, c), mul(cross(k, v), s)), mul(k, dot(k, v) * (1 - c)));
+    };
+    for (let pass = 0; pass < 7; pass++) {
+      let depth = 0.0004, worst = -1, normal = null;
+      for (const surface of surfaces) {
+        const { at, normal: n, sheet } = surface, covers = v => surface.covers(v);
+        const height = p.map(v => dot(sub(v, at), n));
+        const side = sheet && height[0] < 0 ? -1 : 1;
+        let through = !sheet;
+        for (let i = 1; i < 4; i++) {
+          const h = side * height[i], before = side * height[i - 1];
+          if (sheet && !through && h < 0 && before >= 0) {
+            through = covers(add(p[i - 1], mul(sub(p[i], p[i - 1]), before / (before - h))));
+          }
+          if (radius - h > depth && (sheet ? through || (h >= 0 && covers(p[i])) : covers(p[i]))) {
+            depth = radius - h; worst = i; normal = mul(n, side);
+          }
+        }
+      }
+      if (worst < 0) break;
+      // Share the correction by how much each hinge moves that point.
+      const lift = [0, 1, 2].map(j => (j < worst ? dot(cross(a[j], sub(p[worst], p[j])), normal) : 0));
+      const total = lift.reduce((sum, g, j) => sum + HINGE[j] * g * g, 0);
+      if (total < 1e-7) break;
+      let moved = 0;
+      for (let j = 0; j < worst; j++) {
+        const wanted = turn[j] + Math.max(-0.4, Math.min(0.4, depth * HINGE[j] * lift[j] / total));
+        const next = Math.max(room[j][0], Math.min(room[j][1], wanted)), step = next - turn[j];
+        turn[j] = next;
+        if (!step) continue;
+        moved += Math.abs(step);
+        for (let i = j + 1; i < 4; i++) p[i] = add(p[j], rotate(sub(p[i], p[j]), a[j], step));
+        for (let i = j + 1; i < 3; i++) a[i] = rotate(a[i], a[j], step);
+      }
+      if (moved < 1e-4) break;
+    }
+    return turn;
+  }
+
+  // A pack of cards is a box, { at, axes, half }. A hand lies against the
+  // face its palm or knuckle is on, and comes out of the box by that face.
+  const boxPoint = ({ at, axes }, p) => axes.map(axis => dot(sub(p, at), axis));
+  // Never the underside, where there is no room for a hand. Two hands with
+  // a pack between them have only its top and the side they hold, `aside`.
+  function openFace({ axes }, { k, sign }, aside) {
+    const up = sign * axes[k][1];
+    return up > -0.6 && (!aside || up > 0.6 || sign * dot(axes[k], aside) > 0.5);
+  }
+  function boxFace(box, p, aside) {
+    const q = boxPoint(box, p);
+    let best = null, most = -Infinity;
+    for (let k = 0; k < 3; k++) {
+      const face = { k, sign: q[k] < 0 ? -1 : 1 };
+      if (aside && !openFace(box, face, aside)) face.sign *= -1;
+      const beyond = face.sign * q[k] - box.half[k];
+      if (beyond > most && openFace(box, face, aside)) { best = face; most = beyond; }
+    }
+    return best;
+  }
+  function insideFace(box, { k, sign }, p) {
+    const q = boxPoint(box, p);
+    for (let j = 0; j < 3; j++) if (Math.abs(q[j]) >= box.half[j]) return 0;
+    return box.half[k] - sign * q[k];
+  }
+  function boxSurface(box, { k, sign }, margin) {
+    const normal = mul(box.axes[k], sign);
+    return { at: add(box.at, mul(normal, box.half[k])), normal, covers(p) {
+      const q = boxPoint(box, p);
+      return q.every((v, j) => (j === k ? sign * v > -box.half[k] : Math.abs(v) < box.half[j] + margin * 0.5));
+    } };
+  }
+
+  C.ik = { boxFace, openFace, insideFace, boxSurface, fitDigit, solveTwoBone, clearElbow, sleeveDepth, clampTableReach, smooth, strideProgress, flow, grips, gripWeight,
     fingerYaw, bankGrips, fingerPressure, chipCut };
 })();

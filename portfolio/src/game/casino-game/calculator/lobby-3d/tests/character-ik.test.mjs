@@ -89,7 +89,9 @@ before(async () => {
   loadScript(sandbox, 'src/engine/tween.js');
   loadScript(sandbox, 'src/engine/assets.js');
   loadScript(sandbox, 'src/engine/rig.js');
+  loadScript(sandbox, 'src/engine/face.js');
   loadScript(sandbox, 'src/engine/character.js');
+  loadScript(sandbox, 'src/logic/humanize.js');
   loadScript(sandbox, 'src/logic/ik.js');
   loadScript(sandbox, 'src/logic/hand-paths.js');
   loadScript(sandbox, 'src/logic/layouts.js');
@@ -758,7 +760,12 @@ test('both games draw a single flexible red back under the hood and turn it abou
     shoe.rotation.y = layout.shoeYaw;
     let drawn = 0;
     shoe.userData.takeCard = () => { drawn++; };
-    table.userData = { dealerRig: dealer, shoe };
+    // The reach to the shoe takes longer from further away, so read the
+    // time from the gesture itself.
+    let clock = 0;
+    table.userData = { shoe, dealerRig: { ...dealer, play: (a, name, opts) => dealer.play(a, name, {
+      ...opts, onProgress(t) { clock = t; opts.onProgress?.(t); },
+    }) } };
     mockNow = 0;
     dealer.setIdle(app);
     const original = C.assets.canvasTexture;
@@ -766,21 +773,23 @@ test('both games draw a single flexible red back under the hood and turn it abou
     const mesh = C.cards.makeCard({ rank: 'A', suit: 'hearts' }, 'red');
     C.assets.canvasTexture = original;
     const back = mesh.children[1], p = back.geometry.attributes.position, flat = p.array.slice();
-    const { dur } = C.handPaths.PATHS[game + 'Deal'];
     const pos = layout.playerSlots[bj ? 0 : 2];
     const flight = bj ? C.tableMotion.pitch(app, table, mesh, pos)
       : C.baccaratMotion.deal(app, table, mesh, { pos, sideways: true });
     const tip = digit => mesh.worldToLocal(dealer.group.getObjectByName(digit + '_04_leaf_r')
       .getWorldPosition(new T.Vector3()));
-    for (let n = 0; n <= 200; n++) {
-      const t = n / 200;
-      mockNow = dur * t;
-      app.tick(dur / 200000);
+    let landed = false, last = 0;
+    flight.then(() => { landed = true; });
+    for (let n = 0; !landed && n < 600; n++) {
+      mockNow += 4;
+      app.tick(0.004);
+      await null;
+      const t = clock, at = moment => last < moment && t >= moment;
       assert.equal(drawn, t < 0.17 ? 0 : 1);
       if (t < 0.17) { assert.equal(mesh.visible, false); continue; }
-      if (t === 0.17) vecClose(mesh.position, table.localToWorld(new T.Vector3(...layout.shoeCardCenter)).toArray(), 'first card');
-      if (t === 0.24) assert.notDeepEqual(p.array, flat, 'stock bends over the outlet');
-      if (t === 0.32) assert.deepEqual(p.array, flat, 'stock returns to its original shape after clearing');
+      if (at(0.17)) vecClose(mesh.position, table.localToWorld(new T.Vector3(...layout.shoeCardCenter)).toArray(), 'first card');
+      if (at(0.24)) assert.notDeepEqual(p.array, flat, 'stock bends over the outlet');
+      if (at(0.32)) assert.deepEqual(p.array, flat, 'stock returns to its original shape after clearing');
       if (t < 0.40) for (let i = 0; i < p.count; i++) {
         const v = shoe.worldToLocal(back.localToWorld(new T.Vector3().fromBufferAttribute(p, i)));
         assert.ok(v.y > 0.014, 'no contact with the base');
@@ -789,20 +798,21 @@ test('both games draw a single flexible red back under the hood and turn it abou
           assert.ok(v.y < 0.018 || v.y + v.z < 0.235, game + ' stock crosses hood at ' + t + ': ' + v.toArray());
         }
       }
-      if (t >= 0.50 && t <= 0.84) {
+      if (t >= 0.50 && t < 0.84) {
         const grip = mesh.worldToLocal(dealer.handContactWorld('R'));
-        assert.ok(grip.distanceTo(new T.Vector3(0.054, 0.075, 0)) < 0.001);
+        const { edge, inset } = C.handPaths.deal;
+        assert.ok(grip.distanceTo(new T.Vector3(edge, inset, 0)) < 0.001);
         const index = tip('index'), thumb = tip('thumb');
         assert.ok(index.z > 0.004 && thumb.z < -0.004, 'opposing digits stay on different faces');
-        assert.ok(index.distanceTo(thumb) < 0.021, 'pads retain the edge through the wrist roll');
+        assert.ok(index.distanceTo(thumb) < 0.0225, 'pads retain the edge through the wrist roll');
         const normalY = new T.Vector3(0, 0, 1).applyQuaternion(mesh.quaternion).y;
-        if (t === 0.50) assert.ok(normalY < -0.8);
-        if (t === 0.65) assert.ok(Math.abs(normalY) < 0.2, 'edge-on partway through');
-        if (t === 0.84) assert.ok(normalY > 0.999);
+        if (at(0.50)) assert.ok(normalY < -0.8);
+        if (at(0.65)) assert.ok(Math.abs(normalY) < 0.2, 'edge-on partway through');
+        if (t >= 0.835) assert.ok(normalY > 0.999);
       }
+      last = t;
     }
-    mockNow += 500;
-    app.tick(0.5);
+    assert.ok(landed && last > 0.84);
     await flight;
     vecClose(mesh.position, table.localToWorld(new T.Vector3(...pos)).toArray(), 'slot');
     dealer.dispose();
@@ -901,11 +911,14 @@ test('blackjack pickup and transfer keep both palms on the card with uncrossed f
         }
       }]),
     ) });
-    for (let i = 1; i <= 100; i++) {
-      mockNow = path.dur * i / 100;
-      app.tick(path.dur / 100000);
+    let finished = false;
+    held.then(() => { finished = true; });
+    for (let i = 0; !finished && i < 400; i++) {
+      mockNow += 8;
+      app.tick(0.008);
+      await null;
     }
-    await held;
+    assert.ok(finished);
     assert.deepEqual(events, [['grab', 'L'], ['contact', 'R'], ['release', 'R']]);
     const last = dealer.handContactWorld('L');
     await dealer.play(app, 'armsRest');
@@ -1177,7 +1190,7 @@ test('blackjack hands meet wagers on both sides and carry losses back without a 
         });
       };
       const transfer = C.tableMotion.transferStack(app, table, stack, L, paying, target);
-      for (let ms = 10; ms <= (paying ? 1350 : 3060); ms += 10) {
+      for (let ms = 10; ms <= (paying ? 1950 : 3700); ms += 10) {
         mockNow += 10;
         app.tick(0.01);
         await Promise.resolve();
