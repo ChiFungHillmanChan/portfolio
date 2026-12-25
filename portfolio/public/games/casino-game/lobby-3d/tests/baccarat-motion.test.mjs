@@ -91,8 +91,9 @@ test('baccarat collection carries one packet to the rotated table discard and de
     if (name !== 'discardPacket') return;
     const packet = h.table.getObjectByName('discard-packet');
     assert.equal(packet.children.length, 6);
-    opts.onProgress(0.76);
-    assert.ok(packet.position.y > C.layouts.baccarat.feltY + 0.08);
+    opts.onProgress(C.handPaths.discard.release);
+    assert.ok(packet.position.y - C.layouts.CARD_W / 2 * Math.sin(packet.rotation.z) > C.layouts.baccarat.feltY,
+      'the low edge of the tilted packet is still above the tray floor');
     opts.onProgress(1);
   };
   await C.baccaratMotion.collect(h.app, h.table, dealt);
@@ -162,15 +163,19 @@ test('blackjack collects the right split first, skips empty seats and adds the d
   const rig = table.userData.dealerRig;
   rig.play = async (a, name, { onProgress }) => {
     assert.equal(name, 'splitPair');
-    onProgress(0.25);
+    const { first, lift, second } = C.handPaths.parted;
+    onProgress(first - 0.01);
     assert.ok(pair[1].position.distanceTo(world(at(3, 0, 1))) < 1e-7);
-    onProgress(0.48);
-    assert.ok(pair[1].position.distanceTo(world(plans[1].pos)) < 1e-7);
+    onProgress((lift + second) / 2);
+    const [x, , z] = world(plans[1].pos).toArray();
+    assert.ok(Math.hypot(pair[1].position.x - x, pair[1].position.z - z) < 1e-7);
+    assert.ok(pair[1].position.y > pair[0].position.y + 1e-4, 'the upper card stays on top while they overlap');
     assert.ok(pair[0].position.distanceTo(world(at(3, 0))) < 1e-7);
     onProgress(1);
   };
   await C.tableMotion.split(app, table, plans);
   assert.ok(pair[0].position.distanceTo(world(plans[0].pos)) < 1e-7);
+  assert.ok(pair[1].position.distanceTo(world(plans[1].pos)) < 1e-7);
   const hands = [
     [pair[0], card(3, at(3, L.seat.splitDx, 1))],
     [pair[1], card(3, at(3, -L.seat.splitDx, 1))],

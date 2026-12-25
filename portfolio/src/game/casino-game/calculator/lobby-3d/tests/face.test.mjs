@@ -354,3 +354,29 @@ test('"no more bets" is one hand passed across the layout while the other stays 
   assert.ok(C.handPaths.REFS.includes('front'));
   assert.ok(C.handPaths.PATHS.noMoreBets.hands.R.every((w) => w.rest || w.ref === 'front'));
 });
+
+test('a beard goes with the jaw and leaves the moustache on the lip', () => {
+  const bearded = ['receptionist', 'roulette:high'].map((seed) => buildDealer(seed).face);
+  for (const face of bearded) {
+    assert.equal(face.beard.length > 0, true, 'this dealer has a beard');
+    face.mouth(1, 0, 0.5);
+    for (const mesh of face.beard) {
+      assert.deepEqual([...mesh.morphTargetInfluences], [1, 0.5, 0], 'it opens and smiles with the mouth');
+    }
+    face.mouth(0);
+  }
+  const { face } = buildDealer('receptionist');
+  const mesh = face.beard[0], pos = mesh.geometry.attributes.position, p = new THREE.Vector3();
+  face.eyeRoot.updateWorldMatrix(true, false);
+  const eye = face.eyeCentre.L.clone().applyMatrix4(face.eyeRoot.matrixWorld);
+  let chin = 0, lip = 0;
+  for (let i = 0; i < pos.count; i++) {
+    p.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+    const below = eye.y - p.y;
+    if (Math.abs(p.x) > 0.02 || p.z < eye.z) continue;
+    if (below > 0.088) chin = Math.max(chin, moved(delta(mesh, 'jaw', i)));
+    if (below < 0.071) lip = Math.max(lip, moved(delta(mesh, 'jaw', i)));
+  }
+  assert.ok(chin > 0.008, `the beard on the chin drops with it (${(chin * 1000).toFixed(1)} mm)`);
+  assert.ok(lip < 0.0006, `the moustache holds still (${(lip * 1000).toFixed(2)} mm)`);
+});

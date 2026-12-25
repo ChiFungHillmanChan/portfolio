@@ -1,6 +1,7 @@
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 await import('../src/logic/layouts.js');
+await import('../src/logic/ik.js');
 globalThis.CASINO.assets = {};
 await import('../src/engine/cards.js');
 const C = globalThis.CASINO;
@@ -14,7 +15,8 @@ test('a released card slides monotonically, stays near the felt and stops withou
     const distance = Math.hypot(p[0] - to[0], p[2] - to[2]);
     assert.ok(distance <= lastDistance + 1e-9, 'no overshoot or backward correction');
     assert.ok(p[1] >= to[1] && p[1] <= from[1] + 0.006, 'no airborne arc');
-    if (i >= 35) assert.ok(p[1] - to[1] < 0.001, 'slide contacts felt early');
+    // It rides over the cards already down, then settles beside them.
+    if (i >= 35) assert.ok(p[1] - to[1] < 0.002, 'slide contacts felt early');
     lastDistance = distance;
   }
   assert.deepEqual(C.cards.sampleCardSlide(from, to, 1), to);

@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Frame review</title>
+  <style>
+    body { margin: 0; background: #0b0f12; color: #e8dcc0; font: 13px/1.4 system-ui, sans-serif; }
+    canvas { display: block; width: 100vw; height: auto; }
+    #log { padding: 6px 10px; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <canvas id="sheet"></canvas><div id="log">Loading</div>
+  <script src="../vendor/three-0.149.0.min.js"></script><script src="../vendor/three-addons-0.149.js"></script>
+  <!-- Sources follow the order of build.mjs; app and boot are not needed. -->
+  <script type="module" src="./frame-review.js"></script>
+</body>
+</html>

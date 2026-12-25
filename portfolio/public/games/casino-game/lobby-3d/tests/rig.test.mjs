@@ -9,7 +9,7 @@ function fixture() {
   const app = { roomGen: 1, REDUCED: false, onFrame: fn => hooks.add(fn), offFrame: fn => hooks.delete(fn) };
   const context = vm.createContext({ console: { warn() {} }, performance: { now: () => time }, AbortController, setTimeout, clearTimeout,
     fetch: async () => ({ ok: false, status: 503 }) });
-  for (const file of ['vendor/three-0.149.0.min.js', 'src/logic/gestures.js', 'src/logic/ik.js', 'src/logic/hand-paths.js',
+  for (const file of ['vendor/three-0.149.0.min.js', 'src/logic/layouts.js', 'src/logic/gestures.js', 'src/logic/ik.js', 'src/logic/hand-paths.js',
     'src/engine/tween.js', 'src/engine/assets.js', 'src/engine/rig.js', 'src/engine/face.js', 'src/engine/character.js', 'src/logic/humanize.js']) {
     vm.runInContext(readFileSync(new URL('../' + file, import.meta.url), 'utf8'), context);
   }
@@ -264,4 +264,26 @@ test('the fallback dealer makes the same hand signals from the same path data', 
   await waved;
   assert.ok(max - min > 0.35, 'one hand crosses the layout: ' + (max - min));
   assert.ok(other < 0.03, 'the other stays down: ' + other);
+});
+
+test('a fallback dealer reaching for a lost wager steps up to the table, not into it', async () => {
+  for (const [name, z, spot] of [['uth', -0.97, [0.30, 0.83, 0.12]], ['blackjack', -0.18, [0.62, 0.83, 0.62]]]) {
+    const { app, context, tick } = fixture();
+    const C = context.CASINO, station = C.layouts[name];
+    const dealer = C.assets.makeDealer({ seed: 'wager', station });
+    const table = new context.THREE.Group();
+    dealer.position.z = z;
+    table.add(dealer);
+    table.updateMatrixWorld(true);
+    const body = dealer.children[0], at = new context.THREE.Vector3();
+    const gone = dealer.userData.rig.play(app, 'collectWager', { refs: { shoe: spot, target: [-0.5, 0.83, z + 0.4] } });
+    let nearest = -Infinity;
+    for (let ms = 0; ms <= 1700; ms += 25) {
+      tick(ms);
+      body.getWorldPosition(at);
+      nearest = Math.max(nearest, at.z - C.layouts.edgeAt(station.dealerEdge, at.x, 0.8));
+    }
+    await gone;
+    assert.ok(nearest < -0.10, `${name}: the body came within ${(-nearest * 1000).toFixed(0)} mm of the table edge`);
+  }
 });

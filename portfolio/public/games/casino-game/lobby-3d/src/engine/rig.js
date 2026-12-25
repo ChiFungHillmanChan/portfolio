@@ -42,14 +42,14 @@
         // Keep the elbows bent and swing the forearms opposite the feet.
         const swing = -sign * Math.cos(phase * Math.PI * 2);
         const tucked = this.railElbow(sign);
-        wrist.x += (sign * (tucked ? 0.19 : 0.14) - wrist.x) * weight;
+        wrist.x += (sign * (tucked ? 0.22 : 0.15) - wrist.x) * weight;
         wrist.y += (0.046 + 0.011 * swing) * weight;
-        const forward = tucked ? 0.16 + 0.025 * swing : 0.185 + 0.045 * swing;
+        const forward = tucked ? 0.196 + 0.025 * swing : 0.215 + 0.045 * swing;
         wrist.z += (forward - wrist.z) * weight;
         // The free arm follows the chest, not the feet. Otherwise the
         // forward arm crosses the hand holding the rake on the way out.
         if (tucked) {
-          wrist.applyAxisAngle(new THREE.Vector3(0, 1, 0), -yaw * 0.62 * weight);
+          wrist.applyAxisAngle(new THREE.Vector3(0, 1, 0), -yaw * 0.9 * weight);
         }
       },
     };
@@ -58,11 +58,14 @@
   // A blackjack dealer steps along the straight edge and back in the
   // same stroke as the pickup. The outside foot leads, then the other
   // follows. Save just these temporary changes over each animation frame.
-  function wagerStance(group, pickup, side, joints) {
+  function wagerStance(group, pickup, side, joints, edge) {
     const skinned = !!joints.hips;
     const spot = group.worldToLocal(new THREE.Vector3(...pickup)).multiply(group.scale);
     const dx = Math.sign(spot.x) * Math.max(0, Math.abs(spot.x) - 0.27) * 0.84;
-    const dz = 0.155;
+    // Step up to the table, or back round the corner of the notch.
+    const post = group.parent, foot = post && group.position.x + dx + post.position.x;
+    const dz = edge ? Math.max(-0.30, Math.min(0.02,
+      C.layouts.edgeAt(edge, foot, 0.8) - 0.125 - group.position.z - post.position.z)) : 0.155;
     const legs = ['L', 'R'].map(key => ({
       leads: key === side,
       joint: skinned ? group.getObjectByName('thigh_' + key.toLowerCase()) : joints['hip' + key],
@@ -212,7 +215,7 @@
     return hand;
   }
 
-  function makeHumanRig({ suit = '#1a1a1a', shirt = '#f2f0e8', seed = '', railHeight, blackjack } = {}) {
+  function makeHumanRig({ suit = '#1a1a1a', shirt = '#f2f0e8', seed = '', railHeight, blackjack, station } = {}) {
     const h = hashSeed(seed || Math.floor(performance.now()));
     // >>> keeps the shifted index unsigned — a signed >> on a hash above 2^31
     // went negative, so HAIRS[-4]/VESTS[-4] were undefined and THREE fell
@@ -621,7 +624,7 @@
         }),
       }));
       const free = tracks.length === 1 ? (tracks[0].side === 'R' ? 'L' : 'R') : null;
-      const stance = path.wager && wagerStance(group, refs.shoe, tracks[0].side, joints);
+      const stance = path.wager && wagerStance(group, refs.shoe, tracks[0].side, joints, station?.dealerEdge);
       const freeStart = free && handContactWorld(free);
       const hold = !path.cycle && Object.values(hands).some(wps => !wps[wps.length - 1].rest);
       let ended = false;
@@ -693,7 +696,7 @@
           for (const track of tracks) {
             const pressure = C.ik.gripWeight(track.waypoints, t, duration, track.grip);
             const offset = gripOffset[track.side].set(0, 0, 0);
-            const deal = path.packet
+            const deal = path.pose ? path.pose(track.side, t, pressure) : path.packet
               ? C.handPaths.packetPose(track.side, t, pressure, path === C.handPaths.PATHS.rifflePacket)
               : path.discard ? C.handPaths.discardPose(track.side, t)
               : path.deal ? C.handPaths.cardPose(track.side, t, path.blackjack)

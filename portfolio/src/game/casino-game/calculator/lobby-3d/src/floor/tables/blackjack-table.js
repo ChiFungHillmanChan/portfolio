@@ -225,7 +225,7 @@
     if (opts.withDealer) {
       // west pit-lane entry, short enough to stay clear of the neighbouring
       // table's dealer (row spacing 3.9m — the old 3.2m walked through him)
-      const dealer = A.makeDealer({ seed: opts.dealerSeed, blackjack: true, walkIn: [-2.4, 0] });
+      const dealer = A.makeDealer({ seed: opts.dealerSeed, blackjack: true, walkIn: [-2.4, 0], station: C.layouts.blackjack });
       dealer.position.set(0, 0, -0.18);
       g.add(dealer);
       dealer.userData.idle(C.app);

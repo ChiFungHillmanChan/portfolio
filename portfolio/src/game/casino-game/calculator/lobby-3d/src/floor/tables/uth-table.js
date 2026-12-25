@@ -212,7 +212,7 @@
     })), [0, 0, 0]);
 
     if (opts.withDealer) {
-      const dealer = add('uth-dealer', A.makeDealer({ seed: opts.dealerSeed, walkIn: opts.closed ? false : [-2.6, 0] }),
+      const dealer = add('uth-dealer', A.makeDealer({ seed: opts.dealerSeed, walkIn: opts.closed ? false : [-2.6, 0], station: L }),
         [0, 0, -0.97]);
       dealer.userData.idle(C.app);
       g.userData.dealerRig = dealer.userData.rig;

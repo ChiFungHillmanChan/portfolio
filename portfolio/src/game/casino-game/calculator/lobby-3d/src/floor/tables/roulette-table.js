@@ -1071,7 +1071,7 @@
       // (world +Z = south): the table sits perpendicular to the aisle, so a
       // pit-lane (±X) entry would cross the neighbouring table, and the old
       // local -x path spawned him at the wheel end INSIDE the tote board.
-      dealer = A.makeDealer({ seed: opts.dealerSeed, walkIn: [0, 2.2], railHeight: 0.905 });
+      dealer = A.makeDealer({ seed: opts.dealerSeed, walkIn: [0, 2.2], railHeight: 0.905, station: C.layouts.rouletteStation });
       dealer.position.set(...DEALER_HOME);
       g.add(dealer);
       dealer.userData.idle(C.app);
@@ -1136,7 +1136,7 @@
       const foot = dealerFoot();
       const distance = Math.hypot(destination[0] - foot.x, destination[2] - foot.z);
       if (distance < 0.025) return Promise.resolve();
-      return dealerRig.walkTo(C.app, toW(destination), { ms: ms || Math.max(340, distance / 1.22 * 1000), carry, grip });
+      return dealerRig.walkTo(C.app, toW(destination), { ms: ms || 400 + distance / 1.4 * 1000, carry, grip });
     };
 
     // dolly: gold cylinder marker, parked (hidden) at the rack
@@ -1186,10 +1186,12 @@
         dolly.position.set(...to);
       };
       if (dealerRig && !C.app.REDUCED) {
+        // Bending down to the far row and coming up again takes longer.
+        const unhurried = 840 + 960 * C.handPaths.PATHS.rouletteSetMarker.markerReach(cell[2] - stance[2]);
         await walkDealer(placing ? BANK : stance);
         if (!active()) return;
         await rigPlay('rouletteMarker', { rack: knob(from) }, {
-          ms: placing ? 560 : 840,
+          ms: placing ? 760 : unhurried,
           on: { grab: () => { held = true; } }, onProgress: carry,
         });
         if (!active()) return;
@@ -1198,7 +1200,7 @@
         try { await walk; } finally { C.app.offFrame(carry); }
         if (!active()) return;
         await rigPlay('rouletteSetMarker', { target: knob(to) }, {
-          ms: placing ? 840 : 560, on: { release }, onProgress: carry,
+          ms: placing ? unhurried : 760, on: { release }, onProgress: carry,
         });
       }
       if (!active()) return;
@@ -1271,6 +1273,7 @@
     async function pay(stack, destination, active, ms, onPush) {
       if (!dealerRig || C.app.REDUCED) return moveStack(stack, destination, ms);
       const extra = stack.children.length > 12 ? splitCut(stack) : null;
+      const gliding = [];
       for (const cut of extra ? [stack, extra] : [stack]) {
         if (!active()) return;
         await transfer(cut, RACK_LOCAL, active, ms);
@@ -1285,11 +1288,13 @@
         const keys = C.handPaths.PATHS.roulettePush.hands.L;
         const contactAt = keys.find(key => key.event === 'contact').at;
         const releaseAt = keys.find(key => key.event === 'release').at;
-        const pushMs = Math.max(410, ms * 0.62);
+        const pushMs = C.handPaths.PATHS.roulettePush.dur * Math.max(0.85, ms / 850);
         const strokeMs = (releaseAt - contactAt) * pushMs;
         const distance = direction.length();
-        const slideMs = Math.max(280, 610 * Math.sqrt(distance));
-        const step = distance * strokeMs / (strokeMs + slideMs);
+        // An arm's push, not a lunge. The chips glide the rest of the way.
+        // Far spots get a longer push, and never more than a moment's wait.
+        const step = Math.max(1e-3, Math.min(0.17 + 0.05 * C.ik.smooth(distance - 1), 0.42 * distance));
+        const slideMs = Math.min(1400, (distance - step) * strokeMs / step);
         direction.normalize();
         const contact = offset => toW(from.clone().addScaledVector(direction, offset)
           .add(new THREE.Vector3(0, gripHeight(cut), 0)).toArray());
@@ -1300,7 +1305,7 @@
           C.sound?.play?.('chip');
           slide = moveStack(cut, to.toArray(), slideMs);
         };
-        await rigPlay('roulettePush', { rack: contact(0), target: contact(step), rim: contact(step * 1.35) }, {
+        await rigPlay('roulettePush', { rack: contact(0), target: contact(step), rim: contact(step * 1.2) }, {
           ms: pushMs, on: { release },
           onProgress: t => {
             if (t < contactAt || slide || !active()) return;
@@ -1311,8 +1316,10 @@
           },
         });
         release();
-        await slide;
+        gliding.push(slide);
       }
+      // The hand goes back for the second cut while the first still glides.
+      await Promise.all(gliding);
       if (extra && active()) {
         for (const chip of extra.children.slice()) {
           chip.position.x = PITCH;
@@ -1376,7 +1383,10 @@
     function takeRake(side, active) {
       const sign = side === 'L' ? 1 : -1;
       const handle = handleAt(side === 'L' ? -1.27 : -1.45);
-      const station = [handle.x - sign * 0.25, 0, -1.18];
+      // Far enough along for the elbow to stay by the body. The left hand
+      // takes the handle from below, as far as a forearm will turn.
+      const beside = side === 'L' ? 0.44 : 0.25;
+      const station = [handle.x - sign * beside, 0, -1.18];
       const smooth = C.ik.smooth;
       let draw, finish;
       const stop = () => {
@@ -1455,24 +1465,24 @@
       let rest;
       const dock = returning => {
         if (!returning) rest = palm(side);
-        const duration = side === 'L' ? 1300 : 1080;
+        const duration = side === 'L' ? 1650 : 1300;
         return animate(returning ? duration - 95 : duration, progress => {
           const t = returning ? 1 - progress : progress;
-          const reach = smooth(t / 0.29), pressure = smooth((t - 0.25) / 0.11);
-          const pull = smooth((t - 0.36) / 0.10), lift = smooth((t - 0.40) / 0.26);
+          const reach = smooth(t / 0.33), pressure = smooth((t - 0.29) / 0.09);
+          const pull = smooth((t - 0.38) / 0.10), lift = smooth((t - 0.42) / 0.24);
           const turn = C.ik.strideProgress(Math.max(0, (t - 0.62) / 0.38), 0.24);
           const grip = rest.clone().lerp(handle, reach);
           // Clear the lip on the aisle side, then lift and rotate inward.
           grip.z -= 0.078 * (pull - turn) + 0.072 * Math.sin(Math.PI * reach);
           grip.y += (1.095 - handle.y) * lift;
           grip.z += (station[2] + 0.32 - handle.z) * turn + 0.048 * Math.sin(Math.PI * turn);
-          grip.x += sign * (0.11 * turn + 0.125 * Math.sin(Math.PI * turn));
+          grip.x += sign * ((0.36 - beside) * turn + 0.125 * Math.sin(Math.PI * turn));
           const angle = Math.PI / 2 + (carryAngle - Math.PI / 2) * turn;
           const pitch = -0.048 * (1 - lift) + 0.039 * lift;
           const blade = grip.clone().addScaledVector(new THREE.Vector3(
             Math.sin(angle), pitch, Math.cos(angle)), handleLength / Math.sqrt(1 + pitch * pitch));
           blade.y -= jointHeight;
-          const liftedRoll = side === 'L' ? -1.85 - 0.71 * lift : 0.42 * (1 - lift);
+          const liftedRoll = side === 'L' ? -1.75 - 0.45 * lift : 0.42 * (1 - lift);
           pose(grip, blade, angle * turn, liftedRoll + (carryRoll - liftedRoll) * turn,
             1 - turn, pressure, reach * (1 - lift));
         });
@@ -1883,7 +1893,7 @@
         const bundle = chipBundle(amount * factor);
         const destination = payoutPosition(x, z, bundle);
         bundle.position.set(...(paced ? CUT_LOCAL : RACK_LOCAL)); betLayer.add(bundle);
-        await pay(bundle, destination, active, Math.max(460, 850 - 60 * (winningSpots.length - 1)), onPush);
+        await pay(bundle, destination, active, Math.max(720, 900 - 60 * (winningSpots.length - 1)), onPush);
         onPush = null;
       }
     };

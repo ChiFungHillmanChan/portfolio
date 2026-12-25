@@ -314,10 +314,18 @@
   // Cards, chip bundles, and the review scene all use this release path.
   // An instanced mesh owns its instance buffer even when its geometry is
   // shared. Sets prevent double disposal of a two-sided card or cloned prop.
+  // Every single card in play, so that hands can feel where they are.
+  const loose = new Set();
+  function track(card) {
+    card.addEventListener('added', () => loose.add(card));
+    card.addEventListener('removed', () => loose.delete(card));
+    return card;
+  }
   function disposeProp(group) {
     group.removeFromParent();
     const resources = new Set();
     group.traverse(part => {
+      loose.delete(part);
       part.userData.cancelCardDeal?.();
       part.userData.cancelCardSlide?.();
       part.userData.chipSlide?.cancel();
@@ -360,7 +368,7 @@
     group.userData.card = card;
     group.userData.flip = (ms = 400, onDone) =>
       C.tween.to(group.rotation, { y: group.rotation.y + Math.PI }, ms, 'inOutCubic', onDone);
-    return group;
+    return track(group);
   }
 
   // Yellow cut card: solid colour both sides, playing-card footprint. Same
@@ -372,12 +380,15 @@
     });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.castShadow = true; mesh.receiveShadow = true;
+    // Turned like the back of a playing card, so it bends the same way
+    // over the lip of the shoe.
+    mesh.rotation.y = Math.PI;
     const group = new THREE.Group();
     group.add(mesh);
     group.userData.card = null;
     group.userData.flip = (ms = 400, onDone) =>
       C.tween.to(group.rotation, { y: group.rotation.y + Math.PI }, ms, 'inOutCubic', onDone);
-    return group;
+    return track(group);
   }
 
   // The packet uses XZ boxes, while the yellow card is a two-sided XY
@@ -431,6 +442,33 @@
     pose.rotation.set(spec.pitch, 0, 0);
     pose.updateMatrix();
     return pose.matrix;
+  }
+
+  // The front of what is still in the shoe, as a box for the fingers.
+  function shoeFront(shoe) {
+    const { remaining } = shoe.userData, count = Math.min(remaining, 30);
+    if (!count) return [];
+    const { center, step, rise, pitch } = C.layouts.shoe, { x, y, z } = shoe.position, yaw = shoe.rotation.y;
+    const middle = (count - 1) / 2, along = center[2] - middle * step;
+    return [{
+      at: [x + Math.sin(yaw) * along, y + center[1] + middle * rise, z + Math.cos(yaw) * along], rotation: [pitch, yaw, 0],
+      half: [C.layouts.CARD_W / 2, count * 0.00056 / 2, C.layouts.CARD_H / 2],
+    }];
+  }
+
+  // The panels the hand in front of the shoe rests its fingers on while it
+  // takes hold of the stock, in the same form.
+  // They are thin, so each is given some depth: the hood inwards, the walls
+  // outwards. A finger then lies along them and not across.
+  function frontPanels(shoe) {
+    const { x, y, z } = shoe.position, yaw = shoe.rotation.y, { pitch } = C.layouts.shoe, DEEP = 0.03;
+    const at = (px, py, pz) => [x + Math.cos(yaw) * px + Math.sin(yaw) * pz, y + py, z - Math.sin(yaw) * px + Math.cos(yaw) * pz];
+    // Where the middle of the hood lies, up its slope and in from its face.
+    const up = 0.1085, into = 0.0074 - DEEP / 2, sin = Math.sin(pitch), cos = Math.cos(pitch);
+    return [
+      { at: at(0, 0.02 + up * cos + into * sin, 0.217 - up * sin + into * cos), rotation: [-pitch, yaw, 0], half: [0.0864, 0.1099, DEEP / 2], under: 'R' },
+      ...[-1, 1].map(side => ({ at: at(side * (0.0776 + DEEP / 2), 0.0885, -0.0805), rotation: [0, yaw, 0], half: [DEEP / 2, 0.0885, 0.1495], under: 'R' })),
+    ];
   }
 
   function makeShoe(decks = 4) {
@@ -579,12 +617,10 @@
     const mat = new THREE.MeshStandardMaterial({ color: '#1a1714', roughness: 0.42, metalness: 0.2 });
     const base = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.018, 0.27), mat);
     base.position.y = 0.009; base.receiveShadow = true; g.add(base);
-    for (const side of [-1, 1]) {
-      const wall = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.07, 0.27), mat);
-      wall.position.set(side * 0.10, 0.045, 0); g.add(wall);
-    }
-    const back = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.07, 0.01), mat);
-    back.position.set(0, 0.045, -0.13); g.add(back);
+    // A low lip towards the players only, as the dealer has to get both
+    // hands round the pile.
+    const far = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.034, 0.01), mat);
+    far.position.set(0, 0.035, 0.13); g.add(far);
     const capacity = decks * 52, pose = new THREE.Object3D();
     const pack = makePack(capacity, true);
     pack.name = 'discard-stock';
@@ -613,9 +649,11 @@
     const travel = 1 - (1 - t) ** 2;
     const touch = Math.min(1, t / 0.3);
     const height = (1 - touch) ** 2;
+    // Ride over cards already down, then settle beside them.
+    const ride = 0.0016 * (1 - C.ik.smooth((t - 0.8) / 0.2));
     return [
       from[0] + (to[0] - from[0]) * travel,
-      to[1] + (from[1] - to[1]) * height + Math.sin(touch * Math.PI) * 0.003,
+      to[1] + (from[1] - to[1]) * height + Math.sin(touch * Math.PI) * 0.003 + ride * touch,
       from[2] + (to[2] - from[2]) * travel,
     ];
   }
@@ -704,7 +742,7 @@
       bend.position.needsUpdate = true;
       bend.geometry.computeVertexNormals();
       mesh.children[0].visible = true;
-      bend = null;
+      bend = mesh.userData.bend = null;
     }
     function draw(t) {
       const { grab, clear, outlet } = C.handPaths.deal;
@@ -721,7 +759,7 @@
       const geometry = (mesh.children[1] || mesh.children[0])?.geometry;
       if (!geometry) return;
       const position = geometry.attributes.position;
-      if (!bend) bend = { geometry, position, original: position.array.slice() };
+      if (!bend) bend = mesh.userData.bend = { geometry, position, original: position.array.slice() };
       if (mesh.children[1]) mesh.children[0].visible = false;
       for (let i = 0; i < position.count; i++) {
         const s = distance + bend.original[i * 3 + 1];
@@ -801,6 +839,7 @@
       velocity.y = 0;
       refs.pitchVelocity = velocity.multiplyScalar(2 * opts.gestureMs / opts.ms).clampLength(0, 5.5);
     }
+    const shoe = opts.deal?.table.userData.shoe;
     const play = rig.play(app, opts.action || 'dealCard', {
       ms: opts.gestureMs,
       onProgress: t => {
@@ -811,7 +850,7 @@
         }
         opts.onProgress?.(t);
       },
-      refs,
+      refs, stacks: shoe && (() => shoeFront(shoe)),
       on: {
         grab: (world, meta = {}) => {
           if (cancelled || released || held || app.roomGen !== gen) return;
@@ -897,6 +936,6 @@
     return mesh;
   }
 
-  C.cards = { disposeProp, makeCard, makeCutCard, placeCutCard, makeShoe, makePack, inShoe, makeDiscardTray, sampleCardSlide, dealCardTo, dealCardWithDealer, flipFlatCard, makeCardBoxDecal };
+  C.cards = { frontPanels, loose, disposeProp, makeCard, makeCutCard, placeCutCard, makeShoe, makePack, inShoe, makeDiscardTray, sampleCardSlide, dealCardTo, dealCardWithDealer, flipFlatCard, makeCardBoxDecal };
   C.assets.makeCard = makeCard;
 })();

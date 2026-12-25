@@ -367,31 +367,30 @@ test('the two seeds yield different vest colors (per-dealer variation actually v
   assert.ok(different, `expected dealer-A vest ${JSON.stringify(colorA)} != dealer-B vest ${JSON.stringify(colorB)}`);
 });
 
-test('shirt placket: a central-front vertex between belt and V-bottom tints WHITE (texture shows the shirt)', () => {
+test('the jacket is buttoned: white shirt in the V, suit from the button down to the belt', () => {
   const L = capturedTemplate.userData.dealerLandmarks;
   for (const [impl, seed] of [[implA, SEED_A], [implB, SEED_B]]) {
-    const mesh = findBodyMesh(impl.group);
-    const pos = mesh.geometry.attributes.position;
-    const col = mesh.geometry.attributes.color.array;
-    let found = -1;
+    const { position: pos, color } = findBodyMesh(impl.group).geometry.attributes;
+    const seen = { shirt: 0, jacket: 0 };
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-      if (Math.abs(x) >= L.placketHalf || z <= L.frontZMin) continue;
-      if (y <= L.beltTop || y >= L.vBottomY) continue;
-      if (Math.abs(col[i * 3] - 1) < COLOR_EPS && Math.abs(col[i * 3 + 1] - 1) < COLOR_EPS
-        && Math.abs(col[i * 3 + 2] - 1) < COLOR_EPS) { found = i; break; }
+      if (Math.abs(x) >= L.placketHalf || z <= L.frontZMin || y <= L.beltTop + 0.02 || y >= L.vTopY - 0.02) continue;
+      if (y > L.vBottomY - 0.01 && y < L.vBottomY + 0.08) continue;
+      const part = y < L.vBottomY ? 'jacket' : 'shirt';
+      assert.equal(color.getX(i) > 1 - COLOR_EPS, part === 'shirt', `${part} at ${y.toFixed(3)} m for ${seed}`);
+      seen[part]++;
     }
-    assert.notEqual(found, -1, `expected at least one WHITE-tinted placket vertex for ${seed}`);
+    assert.ok(seen.shirt && seen.jacket, `both parts were looked at for ${seed}`);
   }
 });
 
-test('bow tie: 3 gold children parented to each clone\'s neck_01 bone, absent from the shared template', () => {
+test('bow tie: 3 gold children parented to each clone\'s chest bone, absent from the shared template', () => {
   const goldExpected = expectedColor('#c9a227');
   for (const [impl, seed] of [[implA, SEED_A], [implB, SEED_B]]) {
-    const neckBone = impl.group.getObjectByName('neck_01');
-    assert.ok(neckBone, `neck_01 bone found on ${seed} clone`);
-    const bow = neckBone.children.find((c) => c.name === 'BowTie');
-    assert.ok(bow, `BowTie group found under neck_01 for ${seed}`);
+    const chest = impl.group.getObjectByName('spine_03');
+    assert.ok(chest, `spine_03 bone found on ${seed} clone`);
+    const bow = chest.children.find((c) => c.name === 'BowTie');
+    assert.ok(bow, `BowTie group found under spine_03 for ${seed}`);
     assert.equal(bow.children.length, 3, `BowTie should have 3 children (2 cones + knot) for ${seed}`);
     for (const child of bow.children) {
       assert.equal(child.castShadow, true, `bow tie child casts shadow for ${seed}`);
@@ -400,10 +399,7 @@ test('bow tie: 3 gold children parented to each clone\'s neck_01 bone, absent fr
     }
   }
 
-  const templateNeck = capturedTemplate.getObjectByName('neck_01');
-  assert.ok(templateNeck, 'template has a neck_01 bone');
-  const templateBow = templateNeck.children.find((c) => c.name === 'BowTie');
-  assert.equal(templateBow, undefined, 'the shared template must never get its own BowTie attached');
+  assert.equal(capturedTemplate.getObjectByName('BowTie'), undefined, 'the shared template must never get its own BowTie attached');
 });
 
 // ---------------------------------------------------------------------
@@ -493,12 +489,81 @@ test('dealer clothing has sculpted jacket geometry and real lapels, collar point
     if (Math.abs(p.getX(i) - source.getX(i)) + Math.abs(p.getZ(i) - source.getZ(i)) > 0.005) changed++;
   }
   assert.ok(changed > 250, 'jacket must change the superhero silhouette, not just repaint it');
-  for (const name of ['LapelL', 'LapelR', 'CollarL', 'CollarR', 'ShirtCuffL', 'ShirtCuffR']) {
+  for (const name of ['JacketTrim', 'ShirtTrim']) {
+    const trim = implA.group.getObjectByName(name);
+    assert.ok(trim?.isSkinnedMesh, `${name} must be a real shaped clothing surface`);
+    assert.equal(trim.skeleton, mesh.skeleton, `${name} must bend with the body it is worn on`);
+    assert.equal(trim.frustumCulled, false, `${name} must not vanish when the dealer leans out of the bind pose`);
+  }
+  for (const name of ['ShirtCuffL', 'ShirtCuffR']) {
     const detail = implA.group.getObjectByName(name);
     assert.ok(detail?.isMesh, `${name} must be a real shaped clothing surface`);
     let parent = detail.parent;
     while (parent && !parent.isBone) parent = parent.parent;
     assert.ok(parent?.isBone, `${name} must follow its animated body bone`);
   }
-  assert.equal(capturedTemplate.getObjectByName('LapelL'), undefined, 'template is never dressed in place');
+  assert.equal(capturedTemplate.getObjectByName('JacketTrim'), undefined, 'template is never dressed in place');
+});
+
+// The collar used to hang on the neck bone, three to seven centimetres in
+// front of the throat, and swung further out as the head bowed.
+test('lapels, collar and bow tie stay on the cloth when the dealer bows and turns', () => {
+  const T = sandbox.THREE, { group } = implB, body = findBodyMesh(group);
+  const pose = [['spine_02', 0.30, 0.15], ['neck_01', 0.35, -0.2], ['Head', 0.3, 0.3], ['clavicle_l', 0.1, 0.12]]
+    .map(([name, x, y]) => ({ bone: group.getObjectByName(name), x, y }));
+  const rest = pose.map(({ bone }) => bone.quaternion.clone());
+  try {
+    for (const { bone, x, y } of pose) { bone.rotateX(x); bone.rotateY(y); }
+    group.updateMatrixWorld(true);
+    const skinned = (mesh, i) => mesh.localToWorld(
+      mesh.boneTransform(i, new T.Vector3().fromBufferAttribute(mesh.geometry.attributes.position, i)));
+    const p = body.geometry.attributes.position, index = body.geometry.index.array, faces = [];
+    for (let f = 0; f < index.length; f += 3) {
+      const corners = [index[f], index[f + 1], index[f + 2]];
+      if (corners.some((i) => Math.abs(p.getX(i)) > 0.24 || p.getY(i) < 1.12 || p.getY(i) > 1.66 || (p.getZ(i) < -0.03 && p.getY(i) < 1.44))) continue;
+      faces.push(new T.Triangle(...corners.map((i) => skinned(body, i))));
+    }
+    const near = new T.Vector3();
+    const gap = (point) => Math.min(...faces.map((face) => face.closestPointToPoint(point, near).distanceTo(point)));
+    for (const name of ['JacketTrim', 'ShirtTrim']) {
+      const mesh = group.getObjectByName(name), count = mesh.geometry.attributes.position.count;
+      const gaps = Array.from({ length: count }, (_, i) => gap(skinned(mesh, i)));
+      assert.ok(Math.max(...gaps) < 0.009, `${name} lies on the jacket (${(Math.max(...gaps) * 1000).toFixed(1)} mm)`);
+      assert.ok(Math.min(...gaps) > 0.0005, `${name} is not sunk into it (${(Math.min(...gaps) * 1000).toFixed(1)} mm)`);
+    }
+    const knot = group.getObjectByName('BowTie').children[2].getWorldPosition(new T.Vector3());
+    assert.ok(gap(knot) < 0.03, `the knot sits at the collar (${(gap(knot) * 1000).toFixed(1)} mm)`);
+  } finally {
+    pose.forEach(({ bone }, i) => bone.quaternion.copy(rest[i]));
+    group.updateMatrixWorld(true);
+  }
+});
+
+// Skin and suit used to meet in a ragged line around the neck.
+test('a shirt collar closes round the neck, with the collar of the jacket below it', () => {
+  const heightsAt = (name, inside) => {
+    const p = implA.group.getObjectByName(name).geometry.attributes.position, tops = new Map();
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), z = p.getZ(i) + 0.02, turn = Math.round(Math.atan2(x, z) * 180 / Math.PI / 15) * 15;
+      if (inside(Math.abs(turn))) tops.set(turn, Math.max(tops.get(turn) ?? 0, p.getY(i)));
+    }
+    return tops;
+  };
+  const shirt = heightsAt('ShirtTrim', () => true), jacket = heightsAt('JacketTrim', (turn) => turn >= 60);
+  for (let turn = -165; turn <= 180; turn += 15) {
+    assert.ok(shirt.get(turn) > 1.54, `the shirt collar stands at ${turn} degrees`);
+    if (Math.abs(turn) < 60) continue;
+    const shows = shirt.get(turn) - jacket.get(turn);
+    assert.ok(shows > 0.008 && shows < 0.03, `it shows above the jacket at ${turn} degrees (${(shows * 1000).toFixed(1)} mm)`);
+  }
+  // Every bare vertex beside the neck is above the foot of that collar.
+  const mesh = findBodyMesh(implA.group), { position: p, color } = mesh.geometry.attributes;
+  const skin = [];
+  for (let i = 0; i < p.count; i++) if (p.getY(i) > 1.70) { skin.push(color.getX(i), color.getY(i)); break; }
+  for (let i = 0; i < p.count; i++) {
+    if (Math.abs(p.getX(i)) > 0.25 || p.getY(i) > 1.60 || p.getY(i) < 1.30) continue;
+    if (Math.abs(color.getX(i) - skin[0]) > 1e-6 || Math.abs(color.getY(i) - skin[1]) > 1e-6) continue;
+    const turn = Math.round(Math.atan2(p.getX(i), p.getZ(i) + 0.02) * 180 / Math.PI / 15) * 15;
+    assert.ok(p.getY(i) > shirt.get(turn === -180 ? 180 : turn) - 0.022, `bare skin under the collar at ${turn} degrees, ${p.getY(i).toFixed(3)} m`);
+  }
 });

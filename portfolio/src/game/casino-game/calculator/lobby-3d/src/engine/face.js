@@ -276,6 +276,45 @@
     return w * smooth((z + 0.005) / 0.04);
   }
 
+  // What opening the jaw, smiling and rounding the lips each do to a point
+  // of the face. The hinge is near the ear.
+  const hingeOf = mouth => ({ y: mouth.y + 0.030, z: mouth.z - 0.105 });
+  function moveFace(x, y, z, follow, fade, mouth, write) {
+    if (follow > 1e-4) {
+      const hinge = hingeOf(mouth), a = JAW_ANGLE * follow, ry = y - hinge.y, rz = z - hinge.z;
+      write('jaw', 0, ry * Math.cos(a) - rz * Math.sin(a) - ry, ry * Math.sin(a) + rz * Math.cos(a) - rz);
+    }
+    if (z < 0) return;
+    // Both lip shapes are centred on the corner of the mouth.
+    const sign = x < 0 ? -1 : 1;
+    const d = Math.hypot(Math.abs(x) - mouth.width, y - mouth.y, z - mouth.cornerZ);
+    const corner = Math.pow(smooth(1 - d / 0.034), 2) * fade;
+    if (corner > 1e-4) {
+      write('smile', sign * 0.0042 * corner, 0.0046 * corner, -0.0028 * corner);
+      write('round', -sign * 0.0048 * corner, 0, 0.0012 * corner);
+    }
+    const lip = smooth(1 - Math.abs(y - mouth.y) / 0.012) * Math.max(0, 1 - Math.pow(x / mouth.width, 2))
+      * smooth((z - mouth.z + 0.014) / 0.006) * fade;
+    if (lip > 1e-4) write('round', 0, 0, 0.0024 * lip);
+  }
+
+  // A beard is a mesh of its own on the head bone. It goes with the skin it
+  // grows from: the chin with the jaw, the moustache with the upper lip.
+  const BEARD_TARGETS = ['jaw', 'smile', 'round'];
+  function buildBeardTargets(mesh, mouth) {
+    const pos = mesh.geometry.attributes.position, p = new THREE.Vector3(), d = new THREE.Vector3();
+    const inverse = mesh.matrixWorld.clone().invert(), origin = new THREE.Vector3().applyMatrix4(inverse);
+    const arrays = Object.fromEntries(BEARD_TARGETS.map((name) => [name, new Float32Array(pos.count * 3)]));
+    for (let i = 0; i < pos.count; i++) {
+      const { x, y, z } = p.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+      moveFace(x, y, z, jawFollow(x, y, z, 0, mouth, false), 1, mouth, (name, dx, dy, dz) => {
+        d.set(dx, dy, dz).applyMatrix4(inverse).sub(origin);
+        for (let k = 0; k < 3; k++) arrays[name][i * 3 + k] += d.getComponent(k);
+      });
+    }
+    return arrays;
+  }
+
   function buildBodyTargets(mesh, eyes) {
     const geometry = mesh.geometry;
     const pos = geometry.attributes.position;
@@ -311,7 +350,6 @@
     const mouth = mouthLandmarks(geometry, topo, eyeLine);
     const shade = [];
     if (mouth) {
-      const hinge = { y: mouth.y + 0.030, z: mouth.z - 0.105 };
       for (let i = 0; i < pos.count; i++) {
         if (topo.root[i] < 0) continue;
         const dark = mouth.depth(i);
@@ -320,25 +358,10 @@
         const inside = mouth.inMouth(topo.root[i]);
         const fade = smooth((weights[i] - 0.25) / 0.4);
         const follow = jawFollow(x, y, z, topo.facing(i), mouth, inside) * fade;
-        if (follow > 1e-4) {
-          const a = JAW_ANGLE * follow, ry = y - hinge.y, rz = z - hinge.z;
-          write('jaw', i, 0, ry * Math.cos(a) - rz * Math.sin(a) - ry, ry * Math.sin(a) + rz * Math.cos(a) - rz);
-        }
-        if (z < 0) continue;
-        // Both lip shapes are centred on the corner of the mouth.
-        const sign = x < 0 ? -1 : 1;
-        const d = Math.hypot(Math.abs(x) - mouth.width, y - mouth.y, z - mouth.cornerZ);
-        const corner = Math.pow(smooth(1 - d / 0.034), 2) * fade;
-        if (corner > 1e-4) {
-          write('smile', i, sign * 0.0042 * corner, 0.0046 * corner, -0.0028 * corner);
-          write('round', i, -sign * 0.0048 * corner, 0, 0.0012 * corner);
-        }
-        const lip = smooth(1 - Math.abs(y - mouth.y) / 0.012) * Math.max(0, 1 - Math.pow(x / mouth.width, 2))
-          * smooth((z - mouth.z + 0.014) / 0.006) * fade;
-        if (lip > 1e-4) write('round', i, 0, 0, 0.0024 * lip);
+        moveFace(x, y, z, follow, fade, mouth, (name, dx, dy, dz) => write(name, i, dx, dy, dz));
       }
     }
-    return { arrays, blinks, lash, mouth: !!mouth, count: pos.count, binding: faceBinding(pos, weights, eyes, mouth),
+    return { arrays, blinks, lash, mouth, count: pos.count, binding: faceBinding(pos, weights, eyes, mouth),
       shade, teeth: mouth?.lipZ ? teethGeometry(mouth) : null };
   }
 
@@ -471,6 +494,8 @@
   // to work from.
   function install(group, bones) {
     let body = null, eyesMesh = null, brows = null;
+    const beard = [];
+    group.getObjectByName('Hair_Beard')?.traverse((o) => { if (o.isMesh) beard.push(o); });
     group.traverse((o) => {
       if (!o.isSkinnedMesh) return;
       const material = (o.material.name || '').toLowerCase();
@@ -537,10 +562,17 @@
       browSlot = brows.morphTargetDictionary;
     }
 
+    if (shared.body.mouth) {
+      beard.forEach((mesh) => {
+        if (mesh.geometry.morphAttributes.position) return mesh.updateMorphTargets();
+        setTargets(mesh, BEARD_TARGETS, asAttributes(BEARD_TARGETS, buildBeardTargets(mesh, shared.body.mouth)));
+      });
+    }
+
     return {
-      body, brows, eyeRoot, eyes,
+      body, brows, beard, eyeRoot, eyes,
       eyeCentre: { L: parts.L.centre.clone(), R: parts.R.centre.clone() },
-      canBlink: shared.body.blinks, canSpeak: shared.body.mouth,
+      canBlink: shared.body.blinks, canSpeak: !!shared.body.mouth,
       // yaw turns the eye toward the dealer's own left, pitch turns it down
       aim(side, yaw, pitch) { eyes[side].rotation.set(pitch, yaw, 0); },
       lids(closed) {
@@ -549,6 +581,7 @@
       },
       mouth(open, round = 0, smile = 0) {
         skin[slot.jaw] = open; skin[slot.round] = round; skin[slot.smile] = smile;
+        for (const { morphTargetInfluences: hair } of beard) if (hair) { hair[0] = open; hair[1] = smile; hair[2] = round; }
       },
       brow(raise, knit = 0) {
         if (!browSlot) return;

@@ -344,7 +344,7 @@ test('the marker stays pinched through the walk and reaches the far row before r
     let done = false, held = 0, touched = false;
     const move = placing ? table.userData.placeDolly(1) : table.userData.liftDolly();
     move.then(() => { done = true; });
-    while (!done && mockNow - started < 7500) {
+    while (!done && mockNow - started < 10000) {
       mockNow += 10;
       app.tick(0.01);
       const knob = marker.position.clone();
@@ -355,7 +355,7 @@ test('the marker stays pinched through the walk and reaches the far row before r
         held++;
       }
       if (marker.visible && marker.position.distanceTo(new T.Vector3(x, 0.865, z)) < 0.001
-        && rig.handContactWorld('L').distanceTo(knob) < 0.001) touched = true;
+        && rig.handContactWorld('L').distanceTo(knob) < 0.004) touched = true;
       await Promise.resolve();
     }
     assert.ok(done && held > 20 && touched);

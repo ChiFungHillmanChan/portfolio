@@ -592,7 +592,7 @@
       // Baccarat rounds begin while the player is still approaching. Keep
       // the dealer at the post so a proximity-triggered entrance cannot
       // relocate the body in the middle of a shoe pickup or card release.
-      const dealer = A.makeDealer({ seed: opts.dealerSeed });
+      const dealer = A.makeDealer({ seed: opts.dealerSeed, station: C.layouts.baccarat });
       dealer.position.set(0, 0, -0.74);
       g.add(dealer);
       dealer.userData.idle(C.app);
