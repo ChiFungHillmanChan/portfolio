@@ -75,7 +75,7 @@
     for (const x of [-1.06, 1.06]) {
       box('cashier-window-mullion', [0.035, 1.57, 0.042], [x, 1.74, 0.38], brass);
     }
-    const glass = new THREE.MeshPhysicalMaterial({
+    const glass = new THREE.MeshStandardMaterial({
       color: '#b5d2cb', roughness: 0.05, metalness: 0, transparent: true,
       opacity: 0.10, depthWrite: false, side: THREE.DoubleSide,
     });
@@ -147,6 +147,7 @@
     box('cashier-receipt-printer', [0.18, 0.13, 0.21], [0.79, 1.04, 0.31], standard('#e0dfd5'));
     box('cashier-receipt-slot', [0.13, 0.012, 0.012], [0.79, 1.085, 0.42], rubber);
     const receipt = box('cashier-receipt', [0.09, 0.002, 0.13], [0.79, 1.067, 0.46], paperEdge);
+    receipt.userData.live = true;
     receipt.rotation.x = 0.45; receipt.scale.z = 0.03;
     label('cashier-ledger-sign', 'TRANSACTIONS', 'CHIPS  ·  CASH', [0.62, 0.17], [-1.20, 1.11, 0.50]);
     label('cashier-audit-sign', 'SERVICE & SECURITY', 'PLEASE COUNT YOUR CHIPS AT THE WINDOW', [1.60, 0.26], [1.63, 2.18, -1.029]);
@@ -226,7 +227,7 @@
     for (let i = 0; i < 2; i++) {
       const roller = mesh('cashier-counter-roller-' + i, new THREE.CylinderGeometry(0.020, 0.020, 0.245, 20),
         rubber, [0, 0.097 + i * 0.041, -0.005], counter);
-      roller.rotation.z = Math.PI / 2; rollers.push(roller);
+      roller.rotation.z = Math.PI / 2; roller.userData.live = true; rollers.push(roller);
       for (const x of [-0.076, 0.076]) {
         const grip = mesh('cashier-roller-grip', new THREE.CylinderGeometry(0.023, 0.023, 0.026, 16),
           standard('#4c575b', 1), [x, roller.position.y, -0.005], counter);
@@ -251,7 +252,7 @@
       displayTexture.needsUpdate = true;
     };
 
-    const tray = new THREE.Group(); tray.name = 'cashier-service-tray'; root.add(tray);
+    const tray = new THREE.Group(); tray.name = 'cashier-service-tray'; tray.userData.live = true; root.add(tray);
     tray.position.set(0, 0.982, 0.06);
     box('cashier-tray-base', [0.38, 0.010, 0.22], [0, 0, 0], dark, tray);
     box('cashier-tray-insert', [0.35, 0.004, 0.19], [0, 0.007, 0], felt, tray);

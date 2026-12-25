@@ -509,12 +509,55 @@
     return bow;
   }
 
+  // The far staff take a new pose only a few times a second. Between two
+  // poses their bones need no multiplying and no upload.
+  function restful(skeleton) {
+    const { update, bones: [root] } = skeleton, stood = new THREE.Matrix4();
+    skeleton.posed = true;
+    skeleton.update = () => {
+      // Somebody who is carried elsewhere has not posed, but has moved.
+      if (!skeleton.posed && stood.equals(root.matrixWorld)) return;
+      skeleton.posed = false;
+      stood.copy(root.matrixWorld);
+      update.call(skeleton);
+    };
+    return skeleton;
+  }
+
+  // three works out the Euler angles of an object after every change of its
+  // quaternion. Seventy bones turn several times a frame, and hardly any
+  // is asked for its angles, so work them out when they are read.
+  class LazyAngles extends THREE.Euler {
+    constructor(quaternion) {
+      super();
+      this.stale = true;
+      this.quaternion = quaternion;
+      quaternion._onChange(() => { this.stale = true; });
+      this._onChange(() => { quaternion.setFromEuler(this, false); });
+    }
+    read() {
+      if (!this.stale) return;
+      this.stale = false;
+      this.setFromQuaternion(this.quaternion, this._order, false);
+    }
+    get x() { this.read(); return this._x; }
+    get y() { this.read(); return this._y; }
+    get z() { this.read(); return this._z; }
+    set x(value) { this.read(); this._x = value; this._onChangeCallback(); }
+    set y(value) { this.read(); this._y = value; this._onChangeCallback(); }
+    set z(value) { this.read(); this._z = value; this._onChangeCallback(); }
+    set(x, y, z, order) { this.stale = false; return super.set(x, y, z, order); }
+  }
+
   function buildCharacter(opts) {
     const seed = String(opts.seed ?? '');
     let h = 9;
     for (const ch of seed) h = Math.imul(h ^ ch.charCodeAt(0), 0x9e3779b1);
     h = Math.abs(h >>> 0);
     const group = THREE.SkeletonUtils.clone(state.template);
+    group.traverse((node) => { if (!node.isBone) return;
+      Object.defineProperty(node, 'rotation', { configurable: true, enumerable: true, value: new LazyAngles(node.quaternion) });
+    });
     const L = state.landmarks;
     const P = C.rigPalettes;
     // skin tint = target palette tone / the texture's own average skin tone
@@ -586,10 +629,13 @@
     // Eyes that turn, lids that close and a jaw that opens (face.js). Built
     // while the clone is still in its bind pose at the origin.
     const face = C.face.install(group, bones);
+    const body = clothedBody(group);
+    const garment = C.batch?.garments ? C.batch.dress(group, body, [hairPick, wantBeard, hairColor].join()) : null;
+    const skeletons = [body, garment].filter(Boolean).map(({ skeleton }) => restful(skeleton));
     // 0.96–1.04. The far row of a roulette layout is beyond the shortest,
     // so nobody under 0.99 works behind the rail.
     group.scale.setScalar(Math.max(opts.railHeight ? 0.99 : 0, 0.96 + ((h >>> 9) % 9) * 0.01));
-    return { group, bones, mixer: new THREE.AnimationMixer(group), hash: h, bowTie, face,
+    return { group, bones, mixer: new THREE.AnimationMixer(group), hash: h, bowTie, face, skeletons,
       observer: opts.observer, railHeight: opts.railHeight, blackjack: opts.blackjack,
       station: opts.station, front: opts.station && jacketFront(group) };
   }
@@ -830,15 +876,19 @@
         digits.forEach((joints, digit) => {
           let turn = [0, 0, 0];
           if (surfaces.length || boxes.length) {
-            joints[0].bone.updateWorldMatrix(true, true);
-            const place = o => o.getWorldPosition(new THREE.Vector3()).toArray();
+            // The hand is up to date. One pass down the finger is enough.
+            joints[0].bone.updateWorldMatrix(joints[0].bone.parent !== ch.hand, true);
+            const place = o => { const e = o.matrixWorld.elements; return [e[12], e[13], e[14]]; };
             const limits = digit === 4 ? THUMB : HINGES;
             const points = [...joints.map(f => place(f.bone)), place(joints[2].bone.children[0])];
             const last = Math.hypot(...points[3].map((v, i) => v - points[2][i]));
             points[3] = points[3].map((v, i) => v + (v - points[2][i]) * NAIL[digit] / last);
             turn = C.ik.fitDigit({
               points,
-              axes: joints.map(f => f.axis.clone().applyQuaternion(f.bone.getWorldQuaternion(_q1)).toArray()),
+              axes: joints.map((f) => {
+                f.bone.matrixWorld.decompose(_v3, _q1, _v4);
+                return f.axis.clone().applyQuaternion(_q1).toArray();
+              }),
               room: joints.map((f, j) => {
                 const q = _q2.copy(f.bindInv).multiply(f.bone.quaternion);
                 const bent = 2 * Math.atan2(q.x * f.axis.x + q.y * f.axis.y + q.z * f.axis.z, q.w);
@@ -1594,11 +1644,15 @@
     // Nobody can lean through a table. As the waist comes up to the rail
     // the hips go back over the heels while the shoulders carry on over
     // the layout.
-    const carriers = built.front && [...new Set(built.front.flatMap(pulls => pulls.map(p => p.bone)))];
+    const carriers = built.front && [...new Set(built.front.flatMap(pulls => pulls.map(p => p.bone)))]
+      .map(bone => { let depth = 0; for (let up = bone; up !== group; up = up.parent) depth++; return { bone, depth }; })
+      .sort((a, b) => a.depth - b.depth)
+      // A bone that hangs on an earlier one need not climb to the hips again.
+      .map(({ bone }, i, all) => ({ bone, climb: !all.slice(0, i).some(other => other.bone === bone.parent) }));
     // Calls `see` with each point of the jacket front, in the table's frame.
     function measureFront(see) {
       if (!built.front || !group.parent?.parent) return false;
-      for (const bone of carriers) bone.updateWorldMatrix(true, false);
+      for (const { bone, climb } of carriers) bone.updateWorldMatrix(climb, false);
       // group.parent is the dealer's post, and stands in the table's frame.
       const toTable = _m1.copy(group.parent.parent.matrixWorld).invert();
       for (const pulls of built.front) {
@@ -2136,12 +2190,27 @@
       face.brow(life.raise, life.knit);
     }
 
+    // Eyes, teeth and brows are five draws. Leave them out while the whole
+    // head is only a dozen pixels high.
+    let faceShown = true;
+    function showFace(distance) {
+      const face = built.face;
+      if (!face || !app.sharpness || app.REDUCED) return;
+      const pixels = 0.24 * app.sharpness / Math.max(0.1, distance);
+      const shown = pixels > (faceShown ? 13 : 15);
+      if (shown === faceShown) return;
+      faceShown = face.eyeRoot.visible = shown;
+      if (face.brows) face.brows.visible = shown;
+    }
+
     function driveFrame(dt, force = false) {
       const idle = !force && !tempDriveRefs && !recovery && !raking;
       raking = false;
       lodAcc += dt;
       if (idle && !C.rig.isVisible(group)) return;
       const distance = app.camera ? group.getWorldPosition(_v1).distanceTo(app.camera.position) : 0;
+      // Before any early return: whoever comes near has eyes at once.
+      showFace(distance);
       const far = distance > 10;
       if (far !== wasFar) {
         wasFar = far;
@@ -2150,8 +2219,14 @@
       if (idle && distance > 4.5) {
         const rate = far ? (app.IS_MOBILE ? 8 : 10) : (app.IS_MOBILE ? 15 : 20);
         const slot = mixer.time * rate + idlePhase;
-        if (Math.floor(slot + lodAcc * rate) === Math.floor(slot)) return;
+        if (Math.floor(slot + lodAcc * rate) === Math.floor(slot)) {
+          // The pose stands, and with it every matrix below. A bubble bobs.
+          group.matrixWorldAutoUpdate = !!group.userData._bubble;
+          return;
+        }
       }
+      group.matrixWorldAutoUpdate = true;
+      for (const skeleton of built.skeletons) skeleton.posed = true;
       dt = lodAcc;
       lodAcc = 0;
       frameTime = dt;
@@ -2359,6 +2434,7 @@
     let tempDriveHook = null, tempDriveRefs = 0;
     function acquireDrive() {
       tempDriveRefs += 1;
+      group.matrixWorldAutoUpdate = true;   // a hand may be given something before the next pose
       if (!idleHook && !tempDriveHook) {
         const gen = app.roomGen;
         tempDriveHook = (dt) => {

@@ -184,6 +184,7 @@
     const beaconMat = new THREE.MeshBasicMaterial({ color: '#ffb020', fog: false });
     const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 10), beaconMat);
     beacon.position.y = BH * Math.cos(LEAN) + 0.07;
+    beacon.userData.live = true;
     sign.add(beacon);
     const beaconStem = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.06, 8), postMat);
     beaconStem.position.y = BH * Math.cos(LEAN) + 0.02;
@@ -229,6 +230,7 @@
     }
 
     s.add(g);
+    C.app.bakeStill?.(g);   // on its own: the lesson hides the whole enclosure
     return g;
   };
 })();

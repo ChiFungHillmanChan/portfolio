@@ -11,6 +11,7 @@ export const SRC_ORDER = [
   'src/engine/sound.js',
   'src/engine/music.js',
   'src/engine/render-budget.js',
+  'src/engine/batch.js',
   'src/engine/app.js',
   'src/engine/assets.js',
   'src/engine/cards.js',

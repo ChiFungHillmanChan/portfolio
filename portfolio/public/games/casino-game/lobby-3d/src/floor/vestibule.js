@@ -66,6 +66,7 @@
     g.add(decal);
 
     const stampG = new THREE.Group();
+    stampG.userData.live = true;
     const stampHead = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.05, 0.09),
       new THREE.MeshStandardMaterial({ color: '#22262e', roughness: 0.5, metalness: 0.2 }));
     stampHead.position.y = 0.025;
@@ -114,11 +115,13 @@
       lampMats.push(lampMat);
       const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 10), lampMat);
       lamp.position.set(gx, 1.2, side * 0.8);
+      lamp.userData.live = true;
       group.add(lamp);
 
       // glass wing hinged at the post, spanning toward the center
       const pivot = new THREE.Group();
       pivot.position.set(gx, 0.66, side * 0.8);
+      pivot.userData.live = true;
       const wing = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.95), A.glassMaterial(0.22));
       wing.rotation.y = Math.PI / 2;              // spans the z axis, normal +x
       wing.position.z = -side * 0.36;

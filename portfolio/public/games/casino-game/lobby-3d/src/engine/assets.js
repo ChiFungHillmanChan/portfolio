@@ -72,6 +72,7 @@
     group.add(sprite);
     const bubble = { sprite, dispose: () => { mat.map.dispose(); mat.dispose(); } };
     group.userData._bubble = bubble;
+    group.matrixWorldAutoUpdate = true;   // even above somebody who is resting
 
     const key = group.uuid;
     const token = (mouthTokens.get(key) || 0) + 1;
@@ -276,7 +277,7 @@
     // Distance culling owns the group. Occupancy owns each roll's
     // visibility, including a slot that the dealer has just emptied.
     const stock = new THREE.Group();
-    stock.userData.closeDetail = true;
+    stock.userData.closeDetail = stock.userData.live = true;
     for (const roll of [...bank.children]) {
       if (!Object.hasOwn(roll.userData, 'value')) continue;
       delete roll.userData.closeDetail;

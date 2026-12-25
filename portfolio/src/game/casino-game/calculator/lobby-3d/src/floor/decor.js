@@ -13,6 +13,7 @@
     // Detach static lights from culled stations so waving the camera
     // across the edge of a station never recompiles every lit shader.
     for (const station of [bar, cashier]) {
+      if (station.userData.sign) station.userData.sign.userData.live = true;   // tapped by itself
       for (const child of [...station.children]) {
         if (!child.isLight) continue;
         if (child.target) scene.attach(child.target);

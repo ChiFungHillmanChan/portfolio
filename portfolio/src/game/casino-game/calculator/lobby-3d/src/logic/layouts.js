@@ -183,7 +183,10 @@
   // on top, so a point sinking past the rim is pushed out little by little.
   function pastEdge(outline, x, y, z) {
     let past = -1;
-    for (const { top, line } of outline) past = Math.max(past, Math.min(z - alongEdge(line, x), 7 * (top - y)));
+    for (const { top, line } of outline) {
+      const under = 7 * (top - y);
+      if (under > past) past = Math.max(past, Math.min(z - alongEdge(line, x), under));
+    }
     return past;
   }
 
@@ -192,7 +195,8 @@
   function above(outline, x, y, z) {
     let room = Infinity;
     for (const { top, line } of outline) {
-      room = Math.min(room, Math.max(0, y - top) + 4 * Math.max(0, alongEdge(line, x) - z));
+      const over = Math.max(0, y - top);
+      if (over < room) room = Math.min(room, over + 4 * Math.max(0, alongEdge(line, x) - z));
     }
     return room;
   }

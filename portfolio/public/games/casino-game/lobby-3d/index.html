@@ -7204,6 +7204,67 @@ THREE.SkeletonUtils = { clone };
     return Math.min(dpr, budget.ratio, Math.sqrt(budget.pixels / Math.max(1, w * h)));
   }
 
+  // Every light is worked out for every pixel, though most of them do not
+  // reach it. three has already found a colour of zero for those, so leave
+  // out the reflection: it would add nothing. The same goes for a surface
+  // that faces away from the light.
+  const lit = 'RE_Direct( directLight, geometry, material, reflectedLight );';
+  THREE.ShaderChunk.lights_fragment_begin = THREE.ShaderChunk.lights_fragment_begin.replaceAll(lit,
+    'if ( directLight.visible && dot( geometry.normal, directLight.direction ) > 0.0 ) { ' + lit + ' }');
+
+  // The budget suits the kind of device. This suits the device itself: when
+  // the picture keeps coming late, draw it with fewer pixels. Only as long
+  // as that helps, for a busy processor or a phone that saves its battery
+  // is not made faster by a softer picture.
+  const LOWEST = 0.6, STEP = 0.85, WINDOW = 45;
+  function governor() {
+    let scale = 1, late = 0, work = 0, count = 0;
+    let from = null;         // where the descent began, and how late it was there
+    let hopeless = false, raised = false, calm = 0, failures = 0;
+    const restart = () => { late = work = count = 0; };
+    const down = () => { scale = Math.max(LOWEST, scale * STEP); calm = 0; return true; };
+    function judge(lateness, busy, brisk) {
+      const slow = lateness > 1.3;
+      if (raised) {
+        raised = false;
+        if (slow) { failures++; return down(); }
+      }
+      if (!slow) {
+        from = null;
+        // Try a sharper picture now and then, but only while it moves at
+        // the full rate, and less and less often when it did not last.
+        if (!brisk || scale === 1 || failures > 2 || lateness > 1.08 || busy > 0.6) return false;
+        if (++calm < 14 * (failures + 1)) return false;
+        scale = Math.min(1, scale / STEP); raised = true; calm = 0;
+        return true;
+      }
+      if (hopeless) return false;
+      if (busy < 0.7) {
+        // A screen shows whole refreshes only, so one step may change
+        // nothing yet. Go on to the end before calling it useless.
+        if (!from || lateness < from.lateness * 0.92) from = { lateness, scale };
+        if (scale > LOWEST) return down();
+      }
+      if (!from || from.scale === scale) return false;
+      scale = from.scale; from = null; hopeless = true;
+      return true;
+    }
+    return {
+      get scale() { return scale; },
+      restart,
+      // Interval, period and processor time in ms; true for a new scale.
+      sample(interval, period, cpu) {
+        // A stall is loading, or a hidden tab. It says nothing about pixels.
+        if (interval > 250) { restart(); return false; }
+        late += Math.min(4, interval / period); work += Math.min(4, cpu / period);
+        if (++count < WINDOW) return false;
+        const lateness = late / count, busy = work / count;
+        restart();
+        return judge(lateness, busy, period < 20);
+      },
+    };
+  }
+
   // One submission per display refresh at most. Carry fractional time so
   // a 120 Hz display or a slightly early frame doesn't halve the cadence.
   function clock() {
@@ -7264,7 +7325,445 @@ THREE.SkeletonUtils = { clone };
     return { register, update };
   }
 
-  C.renderBudget = { profile, device, pixelRatio, clock, visibility };
+  C.renderBudget = { profile, device, pixelRatio, governor, clock, visibility };
+})();
+
+
+// ===== src/engine/batch.js =====
+(() => {
+  const C = (globalThis.CASINO ??= {});
+
+  // Every mesh costs the processor a submission, whatever its size. The
+  // room is built from a few thousand small parts, so whatever never moves
+  // is baked together here once it stands in its place: one mesh for each
+  // look. The builders stay as they are, and the tests see their parts.
+  //
+  // Anything that moves, hides or changes its colour later must carry
+  // `userData.live`, on itself or on a parent. A live group whose parts
+  // only move together says 'rigid', and is baked as a thing of its own.
+  // tests/batch.test.mjs plays every action at every station and fails on
+  // a part that forgot it.
+
+  // One material paints everything. The colour, roughness and metalness of
+  // each part travel with its vertices, so nothing is averaged, and so does
+  // the number of its print: 0 for none, or a layer of the sheet below.
+  const FINISH = {
+    vertex: ['attribute vec3 finish;\nvarying vec3 vFinish;\n', '\nvFinish = finish;\n'],
+    fragment: 'precision highp sampler2DArray;\nuniform sampler2DArray prints;\nvarying vec3 vFinish;\n',
+    map: `vec4 printed = texture( prints, vec3( vUv, max( floor( vFinish.z - 0.5 ), 0.0 ) ) );
+      if ( vFinish.z > 0.5 ) diffuseColor.rgb *= printed.rgb;`,
+  };
+
+  // Wood grain, plaques, the edges of chips: small prints on one sheet.
+  const SHEET = 256;
+  const sheet = { maps: [], uniform: { value: null }, drawn: 0 };
+  const fits = (map) => map.image?.getContext && map.image.width <= SHEET && map.image.height <= SHEET
+    && map.encoding === THREE.sRGBEncoding && map.flipY && map.center.x === 0 && map.center.y === 0;
+  function layerOf(map) {
+    let at = sheet.maps.findIndex(other => other.image === map.image);
+    if (at < 0) at = sheet.maps.push(map) - 1;
+    return at + 1;
+  }
+  // Prints are collected while the room is built and laid out once.
+  function printSheet() {
+    if (sheet.drawn === sheet.maps.length) return;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = SHEET;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    sheet.uniform.value?.dispose();
+    sheet.uniform.value = layered(SHEET, SHEET, sheet.maps.map(({ image }) => () => {
+      ctx.clearRect(0, 0, SHEET, SHEET);
+      ctx.drawImage(image, 0, 0, SHEET, SHEET);
+      return ctx.getImageData(0, 0, SHEET, SHEET).data;
+    }), sheet.maps[0]);
+    sheet.uniform.value.wrapS = sheet.uniform.value.wrapT = THREE.RepeatWrapping;
+    sheet.drawn = sheet.maps.length;
+  }
+
+  const paints = new Map();
+  function paint(side) {
+    if (paints.has(side)) return paints.get(side);
+    const material = new THREE.MeshStandardMaterial({ vertexColors: true, side });
+    material.name = 'paint';
+    // three only passes coordinates to a material that has a map.
+    material.defines = { ...material.defines, USE_UV: '' };
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.prints = sheet.uniform;
+      shader.vertexShader = FINISH.vertex[0] + shader.vertexShader
+        .replace('#include <begin_vertex>', '#include <begin_vertex>' + FINISH.vertex[1]);
+      shader.fragmentShader = FINISH.fragment + shader.fragmentShader
+        .replace('#include <map_fragment>', FINISH.map)
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vFinish.x;')
+        .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vFinish.y;');
+    };
+    material.customProgramCacheKey = () => 'paint';
+    paints.set(side, material);
+    return material;
+  }
+  const lights = new Map();   // unlit strips, by side and fog
+  function unlit(side, fog) {
+    const key = side + ':' + fog;
+    if (!lights.has(key)) lights.set(key, new THREE.MeshBasicMaterial({ vertexColors: true, side, fog }));
+    return lights.get(key);
+  }
+
+  const untouched = THREE.Material.prototype.onBeforeCompile;
+  const solid = (m) => !m.transparent && m.opacity === 1 && m.alphaTest === 0 && !m.wireframe && m.visible
+    && m.depthTest && m.depthWrite && m.colorWrite && !m.polygonOffset && m.blending === THREE.NormalBlending
+    && m.onBeforeCompile === untouched && !m.vertexColors && !m.flatShading && m.toneMapped
+    && (m.type === 'MeshStandardMaterial' || m.type === 'MeshBasicMaterial');
+  const textures = (m) => Object.values(m).filter(value => value?.isTexture);
+  const dark = (m) => !m.emissive || m.emissiveIntensity === 0 || m.emissive.getHex() === 0;
+
+  // Two materials with the same key draw the same picture.
+  function lookOf(m) {
+    if (!solid(m)) return null;
+    const maps = textures(m);
+    if (!maps.length && m.type === 'MeshBasicMaterial') return `unlit:${m.side}:${m.fog}`;
+    if (dark(m) && m.fog && m.type === 'MeshStandardMaterial' && (!maps.length || (maps.length === 1 && maps[0] === m.map && fits(m.map)))) return `paint:${m.side}`;
+    return [m.type, ...Object.keys(m).filter(key => !['uuid', 'id', 'name', 'userData', 'version'].includes(key)).map((key) => {
+      const value = m[key];
+      if (value?.isTexture) return key + value.uuid;
+      if (value?.isColor || value?.isVector2) return key + value.toArray();
+      return typeof value === 'object' && value !== null ? '' : key + value;
+    })].join();
+  }
+
+  // ---------- baking ----------
+  const normalMatrix = new THREE.Matrix3();
+  // Half a million corners pass through here while the player waits at the
+  // door, so read plain arrays.
+  function numbers(attribute) {
+    if (!attribute.isInterleavedBufferAttribute && !attribute.normalized) return attribute.array;
+    const list = new Float32Array(attribute.count * 3);
+    for (let i = 0; i < attribute.count; i++) list.set([attribute.getX(i), attribute.getY(i), attribute.getZ(i)], i * 3);
+    return list;
+  }
+
+  // parts: [{ geometry, matrix, material, start, count }]
+  function bake(parts, look) {
+    let vertices = 0, indices = 0;
+    for (const part of parts) { vertices += part.geometry.attributes.position.count; indices += part.count; }
+    const painted = look.startsWith('paint'), coloured = painted || look.startsWith('unlit');
+    const position = new Float32Array(vertices * 3), normal = new Float32Array(vertices * 3);
+    const uv = parts.some(({ material }) => material.map) ? new Float32Array(vertices * 2) : null;
+    const color = coloured ? new Float32Array(vertices * 3) : null, finish = painted ? new Float32Array(vertices * 3) : null;
+    const index = vertices > 65535 ? new Uint32Array(indices) : new Uint16Array(indices);
+    const low = [Infinity, Infinity, Infinity], high = [-Infinity, -Infinity, -Infinity];
+    let at = 0, to = 0;
+    for (const { geometry, matrix, material, start, count } of parts) {
+      const source = geometry.attributes, { map } = material;
+      const layer = painted && map ? layerOf(map) : 0;
+      if (layer) map.updateMatrix();
+      // The sheet repeats. A print that should end at its edge stops half
+      // a dot short of it.
+      const rim = 0.5 / SHEET, turn = layer ? map.matrix.elements : null;
+      const endS = layer && map.wrapS !== THREE.RepeatWrapping, endT = layer && map.wrapT !== THREE.RepeatWrapping;
+      const print = uv && source.uv && (layer || !painted) ? source.uv : null;
+      const m = matrix.elements, n = normalMatrix.getNormalMatrix(matrix).elements;
+      const corners = numbers(source.position), facing = numbers(source.normal);
+      const { r = 0, g = 0, b = 0 } = material.color ?? {}, { roughness, metalness } = material;
+      for (let i = 0; i < source.position.count; i++) {
+        const from = i * 3, into = (at + i) * 3;
+        let x = corners[from], y = corners[from + 1], z = corners[from + 2];
+        position[into] = m[0] * x + m[4] * y + m[8] * z + m[12];
+        position[into + 1] = m[1] * x + m[5] * y + m[9] * z + m[13];
+        position[into + 2] = m[2] * x + m[6] * y + m[10] * z + m[14];
+        for (let k = 0; k < 3; k++) {
+          const value = position[into + k];
+          if (value < low[k]) low[k] = value;
+          if (value > high[k]) high[k] = value;
+        }
+        x = facing[from]; y = facing[from + 1]; z = facing[from + 2];
+        const nx = n[0] * x + n[3] * y + n[6] * z, ny = n[1] * x + n[4] * y + n[7] * z, nz = n[2] * x + n[5] * y + n[8] * z;
+        const size = Math.sqrt(nx * nx + ny * ny + nz * nz) || 1;
+        normal[into] = nx / size; normal[into + 1] = ny / size; normal[into + 2] = nz / size;
+        if (print) {
+          let u = print.getX(i), w = print.getY(i);
+          if (turn) {
+            [u, w] = [turn[0] * u + turn[3] * w + turn[6], turn[1] * u + turn[4] * w + turn[7]];
+            if (endS) u = Math.min(1 - rim, Math.max(rim, u));
+            if (endT) w = Math.min(1 - rim, Math.max(rim, w));
+          }
+          uv[(at + i) * 2] = u; uv[(at + i) * 2 + 1] = w;
+        }
+        if (color) { color[into] = r; color[into + 1] = g; color[into + 2] = b; }
+        if (finish) { finish[into] = roughness; finish[into + 1] = metalness; finish[into + 2] = layer; }
+      }
+      // A mirrored part would come out with its faces turned inwards.
+      const flip = matrix.determinant() < 0, order = geometry.index?.array;
+      for (let i = 0; i < count; i += 3) {
+        for (let k = 0; k < 3; k++) {
+          const from = start + i + (flip ? 2 - k : k);
+          index[to++] = at + (order ? order[from] : from);
+        }
+      }
+      at += source.position.count;
+    }
+    const geometry = new THREE.BufferGeometry();
+    geometry.setAttribute('position', new THREE.BufferAttribute(position, 3));
+    geometry.setAttribute('normal', new THREE.BufferAttribute(normal, 3));
+    if (uv) geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    if (color) geometry.setAttribute('color', new THREE.BufferAttribute(color, 3));
+    if (finish) geometry.setAttribute('finish', new THREE.BufferAttribute(finish, 3));
+    geometry.setIndex(new THREE.BufferAttribute(index, 1));
+    const middle = new THREE.Vector3(...low.map((value, k) => (value + high[k]) / 2));
+    geometry.boundingSphere = new THREE.Sphere(middle, middle.distanceTo(new THREE.Vector3(...high)));
+    return geometry;
+  }
+  function materialFor(look, first) {
+    if (look.startsWith('paint')) return paint(first.side);
+    if (look.startsWith('unlit')) return unlit(first.side, first.fog);
+    return first;
+  }
+
+  // The pieces of a mesh with one material each, or null if any of them
+  // cannot be baked.
+  function pieces(mesh) {
+    const { geometry, material } = mesh;
+    const total = geometry.index?.count ?? geometry.attributes.position?.count;
+    if (!total || !geometry.attributes.normal || geometry.drawRange.count !== Infinity) return null;
+    if (Object.keys(geometry.morphAttributes).length) return null;
+    const list = Array.isArray(material)
+      ? geometry.groups.map(({ start, count, materialIndex }) => ({ start, count, material: material[materialIndex] }))
+      : [{ start: 0, count: total, material }];
+    for (const piece of list) {
+      if (!piece.material || !(piece.look = lookOf(piece.material))) return null;
+    }
+    return list.length ? list : null;
+  }
+
+  // Small rows (legs, studs, dividers) are cheaper baked than instanced.
+  const ROW = 9000;
+  const held = (node) => node.userData.live || node.userData.rig || node.userData.baked;
+
+  // Bakes what stands still under `root` and freezes the rest of it.
+  function still(root) {
+    if (root.userData.rig) return { taken: 0, baked: [] };
+    root.updateWorldMatrix(true, true);
+    const home = root.matrixWorld.clone().invert(), shadows = !C.app?.IS_MOBILE;
+    const buckets = new Map(), taken = [], quiet = [], rigid = [], place = new THREE.Matrix4();
+    (function visit(node, detail) {
+      if (node !== root && (held(node) || !node.visible || C.app?.isPickable?.(node))) {
+        if (node.userData.live === 'rigid') rigid.push(node);
+        return;
+      }
+      if (node.isLight || node.isCamera || node.isBone) return;
+      if (node !== root) quiet.push(node);
+      detail ||= node !== root && !!node.userData.closeDetail;
+      for (const child of node.children) visit(child, detail);
+      if (!node.isMesh || node.isSkinnedMesh || node === root || node.renderOrder !== 0) return;
+      const list = pieces(node);
+      if (!list) return;
+      const triangles = list.reduce((sum, piece) => sum + piece.count / 3, 0);
+      if (node.isInstancedMesh && (triangles * node.count > ROW || node.instanceColor)) return;
+      const local = home.clone().multiply(node.matrixWorld);
+      for (const piece of list) {
+        const key = [piece.look, detail, shadows && node.castShadow, shadows && node.receiveShadow].join('|');
+        if (!buckets.has(key)) buckets.set(key, { look: piece.look, detail, cast: node.castShadow, receive: node.receiveShadow, parts: [] });
+        const { parts } = buckets.get(key), { start, count, material } = piece;
+        for (let i = 0; i < (node.isInstancedMesh ? node.count : 1); i++) {
+          const matrix = local.clone();
+          if (node.isInstancedMesh) { node.getMatrixAt(i, place); matrix.multiply(place); }
+          parts.push({ geometry: node.geometry, matrix, material, start, count });
+        }
+      }
+      taken.push(node);
+    })(root, false);
+
+    rigid.forEach(still);
+    for (const node of taken) {
+      // A baked part may still carry one that is not.
+      if (node.children.length) {
+        const mount = new THREE.Group();
+        mount.name = node.name; mount.matrixAutoUpdate = false;
+        mount.matrix.copy(node.matrix); mount.matrix.decompose(mount.position, mount.quaternion, mount.scale);
+        node.parent.add(mount);
+        mount.add(...node.children.slice());
+      }
+      node.removeFromParent();
+    }
+    // Their matrices are final. Only what is live keeps composing its own.
+    for (const node of quiet) if (node.parent) { node.updateMatrix(); node.matrixAutoUpdate = false; }
+    const baked = [];
+    for (const { look, detail, cast, receive, parts } of buckets.values()) {
+      const mesh = new THREE.Mesh(bake(parts, look), materialFor(look, parts[0].material));
+      mesh.name = 'baked';
+      mesh.castShadow = cast; mesh.receiveShadow = receive;
+      mesh.userData.baked = true;
+      if (detail) mesh.userData.closeDetail = true;
+      mesh.matrixAutoUpdate = false;
+      root.add(mesh);
+      baked.push(mesh);
+    }
+    root.updateMatrixWorld(true);
+    return { taken: taken.length, baked };
+  }
+
+  // ---------- chips ----------
+  // A bank holds a pile of every denomination. The prints go into one
+  // layered texture, so that all of its piles are a single instanced mesh.
+  let prints = null;
+  function layers(maps) {
+    const { width, height } = maps[0].image;
+    return layered(width, height, maps.map(({ image }) => () => image.getContext('2d').getImageData(0, 0, width, height).data), maps[0]);
+  }
+  function layered(width, height, pictures, like) {
+    const maps = pictures, data = new Uint8Array(width * height * 4 * maps.length);
+    pictures.forEach((picture, i) => data.set(picture(), i * width * height * 4));
+    // A canvas is uploaded upside down; an array has to be turned by hand.
+    const row = new Uint8Array(width * 4);
+    for (let layer = 0; layer < maps.length; layer++) {
+      for (let y = 0; y < height >> 1; y++) {
+        const a = (layer * height + y) * width * 4, b = (layer * height + height - 1 - y) * width * 4;
+        row.set(data.subarray(a, a + width * 4)); data.copyWithin(a, b, b + width * 4); data.set(row, b);
+      }
+    }
+    const texture = new THREE.DataArrayTexture(data, width, height, maps.length);
+    texture.encoding = like.encoding; texture.anisotropy = like.anisotropy;
+    texture.minFilter = THREE.LinearMipmapLinearFilter; texture.magFilter = THREE.LinearFilter;
+    texture.generateMipmaps = true; texture.needsUpdate = true;
+    // The graphics card keeps its own copy. A phone has better uses for ours.
+    texture.onUpdate = () => { texture.image.data = null; texture.onUpdate = null; };
+    return texture;
+  }
+  function printed(source, texture) {
+    const material = new THREE.MeshStandardMaterial({ roughness: source.roughness, metalness: source.metalness });
+    // three only passes coordinates to a material that has a map.
+    material.defines = { ...material.defines, USE_UV: '' };
+    material.onBeforeCompile = (shader) => {
+      shader.uniforms.prints = { value: texture };
+      shader.uniforms.uvTransform = { value: new THREE.Matrix3() };
+      shader.vertexShader = 'attribute float print;\nvarying float vPrint;\n' + shader.vertexShader
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvPrint = print;\n');
+      shader.fragmentShader = 'precision highp sampler2DArray;\nuniform sampler2DArray prints;\nvarying float vPrint;\n' + shader.fragmentShader
+        .replace('#include <map_fragment>', 'diffuseColor *= texture( prints, vec3( vUv, floor( vPrint + 0.5 ) ) );');
+    };
+    material.customProgramCacheKey = () => 'prints';
+    return material;
+  }
+
+  function piles(root) {
+    const stocks = [];
+    root.traverse((node) => {
+      if (!node.isInstancedMesh || !Array.isArray(node.material) || node.material.length !== 2) return;
+      for (let up = node; up !== root; up = up.parent) if (up.userData.live || !up.visible) return;
+      if (node.material.every(m => C.chips.isShared(m))) stocks.push(node);
+    });
+    const { geometry } = stocks[0] ?? {};
+    const same = stocks.filter(stock => stock.geometry === geometry && !!stock.userData.closeDetail === !!stocks[0].userData.closeDetail);
+    if (same.length < 3) return null;
+    root.updateWorldMatrix(true, true);
+    if (!prints) {
+      const values = Object.keys(C.chips.CHIP_COLORS).map(Number), chips = values.map(value => C.chips.makeChip(value));
+      prints = { values, materials: [0, 1].map(i => printed(chips[0].material[i], layers(chips.map(chip => chip.material[i].map)))) };
+    }
+    const home = root.matrixWorld.clone().invert(), chips = [];
+    for (const stock of same) {
+      const local = home.clone().multiply(stock.matrixWorld), print = prints.values.indexOf(stock.userData.value);
+      for (let i = 0; i < stock.count; i++) {
+        const matrix = new THREE.Matrix4();
+        stock.getMatrixAt(i, matrix);
+        chips.push({ matrix: matrix.premultiply(local), print });
+      }
+    }
+    // Only the last chip of a pile shows its face.
+    const seat = ({ matrix: { elements: e } }, up = 0) => [e[12], e[13] + up, e[14]].map(value => Math.round(value * 2000)).join();
+    const covered = new Set(chips.map(chip => seat(chip, -C.chips.CHIP_H)));
+    const made = [chips, chips.filter(chip => !covered.has(seat(chip)))].map((list, slot) => {
+      const shape = geometry.clone(), { start, count } = geometry.groups[slot];
+      shape.clearGroups();
+      shape.setIndex(Array.from(geometry.index.array.slice(start, start + count)));
+      shape.setAttribute('print', new THREE.InstancedBufferAttribute(Float32Array.from(list, chip => chip.print), 1));
+      const all = new THREE.InstancedMesh(shape, prints.materials[slot], list.length);
+      list.forEach((chip, i) => all.setMatrixAt(i, chip.matrix));
+      all.name = slot ? 'baked-chip-faces' : 'baked-chip-edges';
+      all.castShadow = same[0].castShadow; all.receiveShadow = same[0].receiveShadow;
+      if (same[0].userData.closeDetail) all.userData.closeDetail = true;
+      all.userData.baked = true; all.matrixAutoUpdate = false;
+      root.add(all);
+      all.updateMatrixWorld(true);
+      return all;
+    });
+    same.forEach(stock => stock.removeFromParent());
+    return made;
+  }
+
+  // ---------- clothes ----------
+  // The hair, collars, cuffs, links, buttons and tie of a dealer hang on a
+  // dozen bones. Together they become one garment that bends with them.
+  // Called on a character that still stands in its bind pose.
+  const garments = new Map();
+  function dress(group, body, key) {
+    group.updateMatrixWorld(true);
+    const wear = [];
+    group.traverse((node) => {
+      if (!node.isMesh || node === body || !node.visible || !node.geometry.attributes.normal) return;
+      if (node.morphTargetInfluences?.length || Array.isArray(node.material)) return;
+      if (node.material.map || !lookOf(node.material)?.startsWith('paint')) return;   // the sheet is already printed
+      if (!node.isSkinnedMesh || node.skeleton === body.skeleton) wear.push(node);
+    });
+    if (wear.length < 2) return null;
+    const { skeleton } = body, bones = [], inverses = [];
+    const slotOf = (bone) => {
+      let slot = bones.indexOf(bone);
+      if (slot < 0) {
+        slot = bones.push(bone) - 1;
+        const own = skeleton.bones.indexOf(bone);
+        inverses.push(own < 0 ? bone.matrixWorld.clone().invert() : skeleton.boneInverses[own].clone());
+      }
+      return slot;
+    };
+    // Walked in the same order for every dealer, so that a cached garment
+    // finds its bones in the same slots.
+    const joints = wear.map((node) => {
+      if (!node.isSkinnedMesh) return slotOf(node.parent);
+      const { skinIndex, skinWeight } = node.geometry.attributes, slots = new Map();
+      for (let i = 0; i < skinIndex.array.length; i++) {
+        const own = skinIndex.array[i];
+        if (skinWeight.array[i] > 0 && !slots.has(own)) slots.set(own, slotOf(skeleton.bones[own]));
+      }
+      return slots;
+    });
+    if (!garments.has(key)) {
+      const parts = wear.map((node, i) => {
+        // A rigid part is laid where its bone will carry it from.
+        const matrix = node.isSkinnedMesh ? node.bindMatrix.clone()
+          : inverses[joints[i]].clone().invert().multiply(node.parent.matrixWorld.clone().invert()).multiply(node.matrixWorld);
+        return { geometry: node.geometry, matrix, material: node.material, start: 0,
+          count: node.geometry.index?.count ?? node.geometry.attributes.position.count };
+      });
+      const geometry = bake(parts, 'paint'), total = geometry.attributes.position.count;
+      const skinIndex = new Uint8Array(total * 4), skinWeight = new Float32Array(total * 4);
+      let at = 0;
+      wear.forEach((node, n) => {
+        const source = node.geometry.attributes;
+        for (let i = 0; i < source.position.count; i++, at++) {
+          if (!node.isSkinnedMesh) { skinIndex[at * 4] = joints[n]; skinWeight[at * 4] = 1; continue; }
+          for (let k = 0; k < 4; k++) {
+            const weight = source.skinWeight.array[i * 4 + k];
+            if (!(weight > 0)) continue;
+            skinIndex[at * 4 + k] = joints[n].get(source.skinIndex.array[i * 4 + k]);
+            skinWeight[at * 4 + k] = weight;
+          }
+        }
+      });
+      geometry.setAttribute('skinIndex', new THREE.BufferAttribute(skinIndex, 4));
+      geometry.setAttribute('skinWeight', new THREE.BufferAttribute(skinWeight, 4));
+      garments.set(key, geometry);
+    }
+    const garment = new THREE.SkinnedMesh(garments.get(key), paint(THREE.DoubleSide));
+    garment.name = 'Garment';
+    garment.castShadow = garment.receiveShadow = true;
+    garment.frustumCulled = false;   // three would test the bind pose
+    group.add(garment);
+    garment.updateMatrixWorld(true);
+    garment.bind(new THREE.Skeleton(bones, inverses), new THREE.Matrix4());
+    wear.forEach(node => node.removeFromParent());
+    return garment;
+  }
+
+  C.batch = { still, piles, dress, lookOf, printSheet };
 })();
 
 
@@ -7367,15 +7866,32 @@ THREE.SkeletonUtils = { clone };
       // world-matrix updates all the way through hidden branches.
       scene.matrixAutoUpdate = false;
       const visibility = C.renderBudget.visibility();
-      Object.assign(C.app, { renderer, scene, camera, registerStation: visibility.register });
+      // Bake whatever stands still, each station on its own so that it can
+      // still leave the picture as a whole. The rest of the room follows
+      // in settle(), once everything is in its place.
+      // The sheets of prints need WebGL 2. Without it the parts stay apart.
+      const together = C.batch.garments = renderer.capabilities.isWebGL2;
+      const bakeStill = (group) => {
+        if (!together || group.userData.rig) return;
+        C.batch.piles(group);
+        C.batch.still(group);
+        group.userData.baked = true;
+      };
+      Object.assign(C.app, { renderer, scene, camera, bakeStill,
+        registerStation(group, ...size) { bakeStill(group); visibility.register(group, ...size); },
+        settle() { if (together) { C.batch.still(scene); C.batch.printSheet(); } } });
 
-      let dirtySize = true, wakeUntil = 0;
+      let dirtySize = true, wakeUntil = 0, shownAt = 0;
+      const governor = C.renderBudget.governor();
       function resize() {
         const w = Math.max(1, canvas.clientWidth || innerWidth);
         const h = Math.max(1, canvas.clientHeight || innerHeight);
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
-        renderer.setDrawingBufferSize(w, h, C.renderBudget.pixelRatio(budget, w, h, devicePixelRatio));
+        const ratio = C.renderBudget.pixelRatio(budget, w, h, devicePixelRatio) * governor.scale;
+        renderer.setDrawingBufferSize(w, h, ratio);
+        // Pixels to a metre, one metre away.
+        C.app.sharpness = h * ratio / (2 * Math.tan(camera.fov * Math.PI / 360));
         dirtySize = false;
       }
       resize();
@@ -7475,6 +7991,7 @@ THREE.SkeletonUtils = { clone };
         dirtySize = true;
         wake();
       };
+      let lastPeriod = 0;
       const loop = (now) => {
         queued = false;
         if (covered()) return;
@@ -7485,6 +8002,7 @@ THREE.SkeletonUtils = { clone };
           || (locked && (C.app.tableBusy?.() ?? true)) || C.app.serviceBusy?.();
         const dt = tick(now, active, REDUCED);
         if (dt === null) return schedule();
+        const began = performance.now();
         if (dirtySize) resize();
         const fromX = P.x, fromZ = P.z;
         if (f || s) {
@@ -7564,6 +8082,10 @@ THREE.SkeletonUtils = { clone };
         visibility.update(camera);
         frameHooks.forEach((fn) => fn(dt, now / 1000));
         renderer.render(scene, camera);
+        const period = active ? 1000 / 60 : REDUCED ? 1000 / 12 : 1000 / 30;
+        if (period !== lastPeriod) { lastPeriod = period; governor.restart(); }
+        else if (governor.sample(now - shownAt, period, performance.now() - began)) dirtySize = true;
+        shownAt = now;
         schedule();
       };
       schedule();
@@ -7658,6 +8180,7 @@ THREE.SkeletonUtils = { clone };
     onFrame: (fn) => frameHooks.add(fn),
     offFrame: (fn) => frameHooks.delete(fn),
     addPickable: (mesh, onClick) => pickables.push({ mesh, onClick }),
+    isPickable: (mesh) => pickables.some(p => p.mesh === mesh),
 
     banner(title, sub = '', ms = 2600) {
       const el = document.getElementById('banner');
@@ -7760,6 +8283,7 @@ THREE.SkeletonUtils = { clone };
     group.add(sprite);
     const bubble = { sprite, dispose: () => { mat.map.dispose(); mat.dispose(); } };
     group.userData._bubble = bubble;
+    group.matrixWorldAutoUpdate = true;   // even above somebody who is resting
 
     const key = group.uuid;
     const token = (mouthTokens.get(key) || 0) + 1;
@@ -7964,7 +8488,7 @@ THREE.SkeletonUtils = { clone };
     // Distance culling owns the group. Occupancy owns each roll's
     // visibility, including a slot that the dealer has just emptied.
     const stock = new THREE.Group();
-    stock.userData.closeDetail = true;
+    stock.userData.closeDetail = stock.userData.live = true;
     for (const roll of [...bank.children]) {
       if (!Object.hasOwn(roll.userData, 'value')) continue;
       delete roll.userData.closeDetail;
@@ -8862,6 +9386,7 @@ THREE.SkeletonUtils = { clone };
       shared.add(geo).add(paper).add(back);
     }
     const pack = new THREE.InstancedMesh(packGeometry, packMaterials, count);
+    pack.userData.live = true;
     pack.castShadow = true;
     pack.receiveShadow = true;
     // Only the live exchange travels outside the stationary envelope.
@@ -8989,11 +9514,13 @@ THREE.SkeletonUtils = { clone };
       printed, 0, 0, 0);
     edges.rotation.x = -Math.PI / 2 + Math.atan2(shoe.rise, shoe.step);
     edges.castShadow = false;
+    edges.userData.live = true;
     // Weighted follower travels with the remaining cards. Lift it
     // out before exchanging the shoe so it never obstructs the reload.
     const follower = box('shoe-follower', [0.144, 0.021, 0.184], [0, 0, 0], edge);
     follower.rotation.x = shoe.pitch;
     const handle = box('shoe-follower-grip', [0.096, 0.014, 0.04], [0, 0, 0], black);
+    follower.userData.live = handle.userData.live = true;
     handle.rotation.x = shoe.pitch;
     let marker = null;
     const updateMarker = () => {
@@ -13060,12 +13587,55 @@ THREE.SkeletonUtils = { clone };
     return bow;
   }
 
+  // The far staff take a new pose only a few times a second. Between two
+  // poses their bones need no multiplying and no upload.
+  function restful(skeleton) {
+    const { update, bones: [root] } = skeleton, stood = new THREE.Matrix4();
+    skeleton.posed = true;
+    skeleton.update = () => {
+      // Somebody who is carried elsewhere has not posed, but has moved.
+      if (!skeleton.posed && stood.equals(root.matrixWorld)) return;
+      skeleton.posed = false;
+      stood.copy(root.matrixWorld);
+      update.call(skeleton);
+    };
+    return skeleton;
+  }
+
+  // three works out the Euler angles of an object after every change of its
+  // quaternion. Seventy bones turn several times a frame, and hardly any
+  // is asked for its angles, so work them out when they are read.
+  class LazyAngles extends THREE.Euler {
+    constructor(quaternion) {
+      super();
+      this.stale = true;
+      this.quaternion = quaternion;
+      quaternion._onChange(() => { this.stale = true; });
+      this._onChange(() => { quaternion.setFromEuler(this, false); });
+    }
+    read() {
+      if (!this.stale) return;
+      this.stale = false;
+      this.setFromQuaternion(this.quaternion, this._order, false);
+    }
+    get x() { this.read(); return this._x; }
+    get y() { this.read(); return this._y; }
+    get z() { this.read(); return this._z; }
+    set x(value) { this.read(); this._x = value; this._onChangeCallback(); }
+    set y(value) { this.read(); this._y = value; this._onChangeCallback(); }
+    set z(value) { this.read(); this._z = value; this._onChangeCallback(); }
+    set(x, y, z, order) { this.stale = false; return super.set(x, y, z, order); }
+  }
+
   function buildCharacter(opts) {
     const seed = String(opts.seed ?? '');
     let h = 9;
     for (const ch of seed) h = Math.imul(h ^ ch.charCodeAt(0), 0x9e3779b1);
     h = Math.abs(h >>> 0);
     const group = THREE.SkeletonUtils.clone(state.template);
+    group.traverse((node) => { if (!node.isBone) return;
+      Object.defineProperty(node, 'rotation', { configurable: true, enumerable: true, value: new LazyAngles(node.quaternion) });
+    });
     const L = state.landmarks;
     const P = C.rigPalettes;
     // skin tint = target palette tone / the texture's own average skin tone
@@ -13137,10 +13707,13 @@ THREE.SkeletonUtils = { clone };
     // Eyes that turn, lids that close and a jaw that opens (face.js). Built
     // while the clone is still in its bind pose at the origin.
     const face = C.face.install(group, bones);
+    const body = clothedBody(group);
+    const garment = C.batch?.garments ? C.batch.dress(group, body, [hairPick, wantBeard, hairColor].join()) : null;
+    const skeletons = [body, garment].filter(Boolean).map(({ skeleton }) => restful(skeleton));
     // 0.96–1.04. The far row of a roulette layout is beyond the shortest,
     // so nobody under 0.99 works behind the rail.
     group.scale.setScalar(Math.max(opts.railHeight ? 0.99 : 0, 0.96 + ((h >>> 9) % 9) * 0.01));
-    return { group, bones, mixer: new THREE.AnimationMixer(group), hash: h, bowTie, face,
+    return { group, bones, mixer: new THREE.AnimationMixer(group), hash: h, bowTie, face, skeletons,
       observer: opts.observer, railHeight: opts.railHeight, blackjack: opts.blackjack,
       station: opts.station, front: opts.station && jacketFront(group) };
   }
@@ -13381,15 +13954,19 @@ THREE.SkeletonUtils = { clone };
         digits.forEach((joints, digit) => {
           let turn = [0, 0, 0];
           if (surfaces.length || boxes.length) {
-            joints[0].bone.updateWorldMatrix(true, true);
-            const place = o => o.getWorldPosition(new THREE.Vector3()).toArray();
+            // The hand is up to date. One pass down the finger is enough.
+            joints[0].bone.updateWorldMatrix(joints[0].bone.parent !== ch.hand, true);
+            const place = o => { const e = o.matrixWorld.elements; return [e[12], e[13], e[14]]; };
             const limits = digit === 4 ? THUMB : HINGES;
             const points = [...joints.map(f => place(f.bone)), place(joints[2].bone.children[0])];
             const last = Math.hypot(...points[3].map((v, i) => v - points[2][i]));
             points[3] = points[3].map((v, i) => v + (v - points[2][i]) * NAIL[digit] / last);
             turn = C.ik.fitDigit({
               points,
-              axes: joints.map(f => f.axis.clone().applyQuaternion(f.bone.getWorldQuaternion(_q1)).toArray()),
+              axes: joints.map((f) => {
+                f.bone.matrixWorld.decompose(_v3, _q1, _v4);
+                return f.axis.clone().applyQuaternion(_q1).toArray();
+              }),
               room: joints.map((f, j) => {
                 const q = _q2.copy(f.bindInv).multiply(f.bone.quaternion);
                 const bent = 2 * Math.atan2(q.x * f.axis.x + q.y * f.axis.y + q.z * f.axis.z, q.w);
@@ -14145,11 +14722,15 @@ THREE.SkeletonUtils = { clone };
     // Nobody can lean through a table. As the waist comes up to the rail
     // the hips go back over the heels while the shoulders carry on over
     // the layout.
-    const carriers = built.front && [...new Set(built.front.flatMap(pulls => pulls.map(p => p.bone)))];
+    const carriers = built.front && [...new Set(built.front.flatMap(pulls => pulls.map(p => p.bone)))]
+      .map(bone => { let depth = 0; for (let up = bone; up !== group; up = up.parent) depth++; return { bone, depth }; })
+      .sort((a, b) => a.depth - b.depth)
+      // A bone that hangs on an earlier one need not climb to the hips again.
+      .map(({ bone }, i, all) => ({ bone, climb: !all.slice(0, i).some(other => other.bone === bone.parent) }));
     // Calls `see` with each point of the jacket front, in the table's frame.
     function measureFront(see) {
       if (!built.front || !group.parent?.parent) return false;
-      for (const bone of carriers) bone.updateWorldMatrix(true, false);
+      for (const { bone, climb } of carriers) bone.updateWorldMatrix(climb, false);
       // group.parent is the dealer's post, and stands in the table's frame.
       const toTable = _m1.copy(group.parent.parent.matrixWorld).invert();
       for (const pulls of built.front) {
@@ -14687,12 +15268,27 @@ THREE.SkeletonUtils = { clone };
       face.brow(life.raise, life.knit);
     }
 
+    // Eyes, teeth and brows are five draws. Leave them out while the whole
+    // head is only a dozen pixels high.
+    let faceShown = true;
+    function showFace(distance) {
+      const face = built.face;
+      if (!face || !app.sharpness || app.REDUCED) return;
+      const pixels = 0.24 * app.sharpness / Math.max(0.1, distance);
+      const shown = pixels > (faceShown ? 13 : 15);
+      if (shown === faceShown) return;
+      faceShown = face.eyeRoot.visible = shown;
+      if (face.brows) face.brows.visible = shown;
+    }
+
     function driveFrame(dt, force = false) {
       const idle = !force && !tempDriveRefs && !recovery && !raking;
       raking = false;
       lodAcc += dt;
       if (idle && !C.rig.isVisible(group)) return;
       const distance = app.camera ? group.getWorldPosition(_v1).distanceTo(app.camera.position) : 0;
+      // Before any early return: whoever comes near has eyes at once.
+      showFace(distance);
       const far = distance > 10;
       if (far !== wasFar) {
         wasFar = far;
@@ -14701,8 +15297,14 @@ THREE.SkeletonUtils = { clone };
       if (idle && distance > 4.5) {
         const rate = far ? (app.IS_MOBILE ? 8 : 10) : (app.IS_MOBILE ? 15 : 20);
         const slot = mixer.time * rate + idlePhase;
-        if (Math.floor(slot + lodAcc * rate) === Math.floor(slot)) return;
+        if (Math.floor(slot + lodAcc * rate) === Math.floor(slot)) {
+          // The pose stands, and with it every matrix below. A bubble bobs.
+          group.matrixWorldAutoUpdate = !!group.userData._bubble;
+          return;
+        }
       }
+      group.matrixWorldAutoUpdate = true;
+      for (const skeleton of built.skeletons) skeleton.posed = true;
       dt = lodAcc;
       lodAcc = 0;
       frameTime = dt;
@@ -14910,6 +15512,7 @@ THREE.SkeletonUtils = { clone };
     let tempDriveHook = null, tempDriveRefs = 0;
     function acquireDrive() {
       tempDriveRefs += 1;
+      group.matrixWorldAutoUpdate = true;   // a hand may be given something before the next pose
       if (!idleHook && !tempDriveHook) {
         const gen = app.roomGen;
         tempDriveHook = (dt) => {
@@ -15374,7 +15977,10 @@ THREE.SkeletonUtils = { clone };
   // on top, so a point sinking past the rim is pushed out little by little.
   function pastEdge(outline, x, y, z) {
     let past = -1;
-    for (const { top, line } of outline) past = Math.max(past, Math.min(z - alongEdge(line, x), 7 * (top - y)));
+    for (const { top, line } of outline) {
+      const under = 7 * (top - y);
+      if (under > past) past = Math.max(past, Math.min(z - alongEdge(line, x), under));
+    }
     return past;
   }
 
@@ -15383,7 +15989,8 @@ THREE.SkeletonUtils = { clone };
   function above(outline, x, y, z) {
     let room = Infinity;
     for (const { top, line } of outline) {
-      room = Math.min(room, Math.max(0, y - top) + 4 * Math.max(0, alongEdge(line, x) - z));
+      const over = Math.max(0, y - top);
+      if (over < room) room = Math.min(room, over + 4 * Math.max(0, alongEdge(line, x) - z));
     }
     return room;
   }
@@ -18347,6 +18954,7 @@ THREE.SkeletonUtils = { clone };
     const dark = new THREE.MeshStandardMaterial({ color: '#171a16', roughness: 0.48, metalness: 0.2 });
     const rotor = new THREE.Group();
     rotor.name = 'roulette-rotor';
+    rotor.userData.live = 'rigid';
     mount.add(rotor);
     const lathe = (points, material, parent) => {
       const mesh = new THREE.Mesh(new THREE.LatheGeometry(points.map(([r, y]) => new THREE.Vector2(r, y)), 96), material);
@@ -18446,6 +19054,7 @@ THREE.SkeletonUtils = { clone };
     const ball = new THREE.Mesh(new THREE.SphereGeometry(W.ballRadius, 20, 14),
       new THREE.MeshStandardMaterial({ color: '#fffbed', roughness: 0.21, metalness: 0.02 }));
     ball.name = 'roulette-ball'; ball.castShadow = true;
+    ball.userData.live = true;
     mount.add(ball);
     const TAU = 2 * Math.PI;
     const PICKUP = -1.31;
@@ -18476,6 +19085,7 @@ THREE.SkeletonUtils = { clone };
     const streak = new THREE.Mesh(streakArc,
       new THREE.MeshBasicMaterial({ map: streakTx, transparent: true, depthWrite: false }));
     streak.name = 'roulette-ball-streak';
+    streak.userData.live = true;
     streak.visible = false; mount.add(streak);
     const axis = new THREE.Vector3();
     let activeHook = null, sound = null;
@@ -18927,6 +19537,7 @@ THREE.SkeletonUtils = { clone };
     // replaces them, and every live bet lands/clears through this group.
     const betLayer = new THREE.Group();
     betLayer.name = 'roulette-bets';
+    betLayer.userData.live = true;
     let actionGeneration = 0;
     g.add(betLayer);
     // Hundreds of stationary chips share a lighter disc and the actual
@@ -19028,6 +19639,7 @@ THREE.SkeletonUtils = { clone };
 
     const receipts = new THREE.Group();
     receipts.name = 'roulette-bank-receipts';
+    receipts.userData.live = true;
     g.add(receipts);
 
     // Countersunk stainless hopper. Only the small impeller at the foot
@@ -19052,6 +19664,7 @@ THREE.SkeletonUtils = { clone };
     funnel.name = 'roulette-chip-drop';
     const feeder = part(new THREE.CylinderGeometry(0.049, 0.049, 0.004, 32), rubber, inletX, surface - 0.103, inletZ);
     feeder.name = 'roulette-feeder';
+    feeder.userData.live = true;
     ringParts(feeder, new THREE.BoxGeometry(0.081, 0.004, 0.006), enamel, 3, (pose, i) => {
       pose.rotation.y = i * Math.PI / 3;
       pose.position.y = 0.004;
@@ -19112,6 +19725,7 @@ THREE.SkeletonUtils = { clone };
     // setBets calls. A spin waits for the last pickup before starting.
     const contents = new THREE.Group();
     contents.name = 'roulette-separator-contents';
+    contents.userData.live = true;
     sorter.add(contents);
 
     const DEALER_HOME = [-2.06, 0, -0.88], BANK = [-1.53, 0, -1.00];
@@ -19193,6 +19807,7 @@ THREE.SkeletonUtils = { clone };
     const markerSlot = [-1.602, surface, -0.509];
     const dolly = new THREE.Group();
     dolly.name = 'roulette-dolly';
+    dolly.userData.live = true;
     const dBase = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.034, 0.05, 24), brass);
     dBase.position.y = 0.025;
     const dStem = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.05, 16), brass);
@@ -19383,6 +19998,7 @@ THREE.SkeletonUtils = { clone };
     // handle comes out of the clips, clears the padding, then turns flat.
     const rake = new THREE.Group();
     rake.name = 'roulette-rake';
+    rake.userData.live = true;   // and so its stowed copy
     const shaftLength = 1.62, jointHeight = 0.017;
     const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.009, shaftLength, 12), A.woodMaterial('#764524'));
     shaft.name = 'roulette-rake-shaft';
@@ -19425,6 +20041,7 @@ THREE.SkeletonUtils = { clone };
     const stored = rake.clone();
     stored.name = 'roulette-rake-stowed';
     stored.children[0].name = '';
+    stored.userData.live = 'rigid';
     g.add(stored);
     rake.visible = false;
 
@@ -22170,6 +22787,7 @@ THREE.SkeletonUtils = { clone };
     g.add(decal);
 
     const stampG = new THREE.Group();
+    stampG.userData.live = true;
     const stampHead = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.05, 0.09),
       new THREE.MeshStandardMaterial({ color: '#22262e', roughness: 0.5, metalness: 0.2 }));
     stampHead.position.y = 0.025;
@@ -22218,11 +22836,13 @@ THREE.SkeletonUtils = { clone };
       lampMats.push(lampMat);
       const lamp = new THREE.Mesh(new THREE.SphereGeometry(0.045, 12, 10), lampMat);
       lamp.position.set(gx, 1.2, side * 0.8);
+      lamp.userData.live = true;
       group.add(lamp);
 
       // glass wing hinged at the post, spanning toward the center
       const pivot = new THREE.Group();
       pivot.position.set(gx, 0.66, side * 0.8);
+      pivot.userData.live = true;
       const wing = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.95), A.glassMaterial(0.22));
       wing.rotation.y = Math.PI / 2;              // spans the z axis, normal +x
       wing.position.z = -side * 0.36;
@@ -22652,6 +23272,7 @@ THREE.SkeletonUtils = { clone };
     const beaconMat = new THREE.MeshBasicMaterial({ color: '#ffb020', fog: false });
     const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.055, 12, 10), beaconMat);
     beacon.position.y = BH * Math.cos(LEAN) + 0.07;
+    beacon.userData.live = true;
     sign.add(beacon);
     const beaconStem = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.015, 0.06, 8), postMat);
     beaconStem.position.y = BH * Math.cos(LEAN) + 0.02;
@@ -22697,6 +23318,7 @@ THREE.SkeletonUtils = { clone };
     }
 
     s.add(g);
+    C.app.bakeStill?.(g);   // on its own: the lesson hides the whole enclosure
     return g;
   };
 })();
@@ -23178,6 +23800,8 @@ THREE.SkeletonUtils = { clone };
     const vermouth = makeBottle(SPIRITS[6], true); vermouth.name = 'service-dry-vermouth';
     const vermouthHome = [-0.44, 0.977, -0.11]; vermouth.position.set(...vermouthHome); root.add(vermouth);
 
+    for (const tool of [shaker, spoon, soda, bottle, bitters, vermouth]) tool.userData.live = true;
+
     const tender = A.makeDealer({ suit: '#182529', shirt: '#efeadf', seed: 'bartender-professional-v3' });
     tender.name = 'professional-bartender'; tender.position.set(0, 0, -0.40); root.add(tender);
     tender.userData.idle?.(app);
@@ -23196,7 +23820,7 @@ THREE.SkeletonUtils = { clone };
     }
 
     const pourMaterial = new THREE.MeshStandardMaterial({ color: '#d3b063', transparent: true, opacity: 0.77, roughness: 0.18, depthWrite: false });
-    const stream = tube('pour-stream', 0.0024, 1, [0, 0, 0], pourMaterial); stream.visible = false;
+    const stream = tube('pour-stream', 0.0024, 1, [0, 0, 0], pourMaterial); stream.visible = false; stream.userData.live = true;
     let activeGlass = null, garnish = null, motion = null, disposed = false, generation = 0;
     const yAxis = new THREE.Vector3(0, 1, 0);
     function drawStream(source, mouth, target) {
@@ -23456,7 +24080,7 @@ THREE.SkeletonUtils = { clone };
     for (const x of [-1.06, 1.06]) {
       box('cashier-window-mullion', [0.035, 1.57, 0.042], [x, 1.74, 0.38], brass);
     }
-    const glass = new THREE.MeshPhysicalMaterial({
+    const glass = new THREE.MeshStandardMaterial({
       color: '#b5d2cb', roughness: 0.05, metalness: 0, transparent: true,
       opacity: 0.10, depthWrite: false, side: THREE.DoubleSide,
     });
@@ -23528,6 +24152,7 @@ THREE.SkeletonUtils = { clone };
     box('cashier-receipt-printer', [0.18, 0.13, 0.21], [0.79, 1.04, 0.31], standard('#e0dfd5'));
     box('cashier-receipt-slot', [0.13, 0.012, 0.012], [0.79, 1.085, 0.42], rubber);
     const receipt = box('cashier-receipt', [0.09, 0.002, 0.13], [0.79, 1.067, 0.46], paperEdge);
+    receipt.userData.live = true;
     receipt.rotation.x = 0.45; receipt.scale.z = 0.03;
     label('cashier-ledger-sign', 'TRANSACTIONS', 'CHIPS  ·  CASH', [0.62, 0.17], [-1.20, 1.11, 0.50]);
     label('cashier-audit-sign', 'SERVICE & SECURITY', 'PLEASE COUNT YOUR CHIPS AT THE WINDOW', [1.60, 0.26], [1.63, 2.18, -1.029]);
@@ -23607,7 +24232,7 @@ THREE.SkeletonUtils = { clone };
     for (let i = 0; i < 2; i++) {
       const roller = mesh('cashier-counter-roller-' + i, new THREE.CylinderGeometry(0.020, 0.020, 0.245, 20),
         rubber, [0, 0.097 + i * 0.041, -0.005], counter);
-      roller.rotation.z = Math.PI / 2; rollers.push(roller);
+      roller.rotation.z = Math.PI / 2; roller.userData.live = true; rollers.push(roller);
       for (const x of [-0.076, 0.076]) {
         const grip = mesh('cashier-roller-grip', new THREE.CylinderGeometry(0.023, 0.023, 0.026, 16),
           standard('#4c575b', 1), [x, roller.position.y, -0.005], counter);
@@ -23632,7 +24257,7 @@ THREE.SkeletonUtils = { clone };
       displayTexture.needsUpdate = true;
     };
 
-    const tray = new THREE.Group(); tray.name = 'cashier-service-tray'; root.add(tray);
+    const tray = new THREE.Group(); tray.name = 'cashier-service-tray'; tray.userData.live = true; root.add(tray);
     tray.position.set(0, 0.982, 0.06);
     box('cashier-tray-base', [0.38, 0.010, 0.22], [0, 0, 0], dark, tray);
     box('cashier-tray-insert', [0.35, 0.004, 0.19], [0, 0.007, 0], felt, tray);
@@ -23818,6 +24443,7 @@ THREE.SkeletonUtils = { clone };
     // Detach static lights from culled stations so waving the camera
     // across the edge of a station never recompiles every lit shader.
     for (const station of [bar, cashier]) {
+      if (station.userData.sign) station.userData.sign.userData.live = true;   // tapped by itself
       for (const child of [...station.children]) {
         if (!child.isLight) continue;
         if (child.target) scene.attach(child.target);
@@ -23919,6 +24545,7 @@ THREE.SkeletonUtils = { clone };
       if (!C.app.renderer) return null; // WebGL failed → app is redirecting to the 2D lobby
       if (!C.app.REDUCED) C.character.preload('./assets/');
       C.floor.buildAll(model);
+      C.app.settle();
       C.app.spawn();
       // Debug camera: ?cam=x,z,yaw[,pitch] — screenshot poses for visual QA.
       const cam = new URLSearchParams(location.search).get('cam');

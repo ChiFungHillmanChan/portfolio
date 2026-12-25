@@ -96,15 +96,32 @@
       // world-matrix updates all the way through hidden branches.
       scene.matrixAutoUpdate = false;
       const visibility = C.renderBudget.visibility();
-      Object.assign(C.app, { renderer, scene, camera, registerStation: visibility.register });
+      // Bake whatever stands still, each station on its own so that it can
+      // still leave the picture as a whole. The rest of the room follows
+      // in settle(), once everything is in its place.
+      // The sheets of prints need WebGL 2. Without it the parts stay apart.
+      const together = C.batch.garments = renderer.capabilities.isWebGL2;
+      const bakeStill = (group) => {
+        if (!together || group.userData.rig) return;
+        C.batch.piles(group);
+        C.batch.still(group);
+        group.userData.baked = true;
+      };
+      Object.assign(C.app, { renderer, scene, camera, bakeStill,
+        registerStation(group, ...size) { bakeStill(group); visibility.register(group, ...size); },
+        settle() { if (together) { C.batch.still(scene); C.batch.printSheet(); } } });
 
-      let dirtySize = true, wakeUntil = 0;
+      let dirtySize = true, wakeUntil = 0, shownAt = 0;
+      const governor = C.renderBudget.governor();
       function resize() {
         const w = Math.max(1, canvas.clientWidth || innerWidth);
         const h = Math.max(1, canvas.clientHeight || innerHeight);
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
-        renderer.setDrawingBufferSize(w, h, C.renderBudget.pixelRatio(budget, w, h, devicePixelRatio));
+        const ratio = C.renderBudget.pixelRatio(budget, w, h, devicePixelRatio) * governor.scale;
+        renderer.setDrawingBufferSize(w, h, ratio);
+        // Pixels to a metre, one metre away.
+        C.app.sharpness = h * ratio / (2 * Math.tan(camera.fov * Math.PI / 360));
         dirtySize = false;
       }
       resize();
@@ -204,6 +221,7 @@
         dirtySize = true;
         wake();
       };
+      let lastPeriod = 0;
       const loop = (now) => {
         queued = false;
         if (covered()) return;
@@ -214,6 +232,7 @@
           || (locked && (C.app.tableBusy?.() ?? true)) || C.app.serviceBusy?.();
         const dt = tick(now, active, REDUCED);
         if (dt === null) return schedule();
+        const began = performance.now();
         if (dirtySize) resize();
         const fromX = P.x, fromZ = P.z;
         if (f || s) {
@@ -293,6 +312,10 @@
         visibility.update(camera);
         frameHooks.forEach((fn) => fn(dt, now / 1000));
         renderer.render(scene, camera);
+        const period = active ? 1000 / 60 : REDUCED ? 1000 / 12 : 1000 / 30;
+        if (period !== lastPeriod) { lastPeriod = period; governor.restart(); }
+        else if (governor.sample(now - shownAt, period, performance.now() - began)) dirtySize = true;
+        shownAt = now;
         schedule();
       };
       schedule();
@@ -387,6 +410,7 @@
     onFrame: (fn) => frameHooks.add(fn),
     offFrame: (fn) => frameHooks.delete(fn),
     addPickable: (mesh, onClick) => pickables.push({ mesh, onClick }),
+    isPickable: (mesh) => pickables.some(p => p.mesh === mesh),
 
     banner(title, sub = '', ms = 2600) {
       const el = document.getElementById('banner');

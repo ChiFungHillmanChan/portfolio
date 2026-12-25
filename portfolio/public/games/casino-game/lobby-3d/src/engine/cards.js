@@ -427,6 +427,7 @@
       shared.add(geo).add(paper).add(back);
     }
     const pack = new THREE.InstancedMesh(packGeometry, packMaterials, count);
+    pack.userData.live = true;
     pack.castShadow = true;
     pack.receiveShadow = true;
     // Only the live exchange travels outside the stationary envelope.
@@ -554,11 +555,13 @@
       printed, 0, 0, 0);
     edges.rotation.x = -Math.PI / 2 + Math.atan2(shoe.rise, shoe.step);
     edges.castShadow = false;
+    edges.userData.live = true;
     // Weighted follower travels with the remaining cards. Lift it
     // out before exchanging the shoe so it never obstructs the reload.
     const follower = box('shoe-follower', [0.144, 0.021, 0.184], [0, 0, 0], edge);
     follower.rotation.x = shoe.pitch;
     const handle = box('shoe-follower-grip', [0.096, 0.014, 0.04], [0, 0, 0], black);
+    follower.userData.live = handle.userData.live = true;
     handle.rotation.x = shoe.pitch;
     let marker = null;
     const updateMarker = () => {

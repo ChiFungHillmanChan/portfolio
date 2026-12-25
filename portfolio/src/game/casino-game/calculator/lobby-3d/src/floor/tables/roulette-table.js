@@ -297,6 +297,7 @@
     const dark = new THREE.MeshStandardMaterial({ color: '#171a16', roughness: 0.48, metalness: 0.2 });
     const rotor = new THREE.Group();
     rotor.name = 'roulette-rotor';
+    rotor.userData.live = 'rigid';
     mount.add(rotor);
     const lathe = (points, material, parent) => {
       const mesh = new THREE.Mesh(new THREE.LatheGeometry(points.map(([r, y]) => new THREE.Vector2(r, y)), 96), material);
@@ -396,6 +397,7 @@
     const ball = new THREE.Mesh(new THREE.SphereGeometry(W.ballRadius, 20, 14),
       new THREE.MeshStandardMaterial({ color: '#fffbed', roughness: 0.21, metalness: 0.02 }));
     ball.name = 'roulette-ball'; ball.castShadow = true;
+    ball.userData.live = true;
     mount.add(ball);
     const TAU = 2 * Math.PI;
     const PICKUP = -1.31;
@@ -426,6 +428,7 @@
     const streak = new THREE.Mesh(streakArc,
       new THREE.MeshBasicMaterial({ map: streakTx, transparent: true, depthWrite: false }));
     streak.name = 'roulette-ball-streak';
+    streak.userData.live = true;
     streak.visible = false; mount.add(streak);
     const axis = new THREE.Vector3();
     let activeHook = null, sound = null;
@@ -877,6 +880,7 @@
     // replaces them, and every live bet lands/clears through this group.
     const betLayer = new THREE.Group();
     betLayer.name = 'roulette-bets';
+    betLayer.userData.live = true;
     let actionGeneration = 0;
     g.add(betLayer);
     // Hundreds of stationary chips share a lighter disc and the actual
@@ -978,6 +982,7 @@
 
     const receipts = new THREE.Group();
     receipts.name = 'roulette-bank-receipts';
+    receipts.userData.live = true;
     g.add(receipts);
 
     // Countersunk stainless hopper. Only the small impeller at the foot
@@ -1002,6 +1007,7 @@
     funnel.name = 'roulette-chip-drop';
     const feeder = part(new THREE.CylinderGeometry(0.049, 0.049, 0.004, 32), rubber, inletX, surface - 0.103, inletZ);
     feeder.name = 'roulette-feeder';
+    feeder.userData.live = true;
     ringParts(feeder, new THREE.BoxGeometry(0.081, 0.004, 0.006), enamel, 3, (pose, i) => {
       pose.rotation.y = i * Math.PI / 3;
       pose.position.y = 0.004;
@@ -1062,6 +1068,7 @@
     // setBets calls. A spin waits for the last pickup before starting.
     const contents = new THREE.Group();
     contents.name = 'roulette-separator-contents';
+    contents.userData.live = true;
     sorter.add(contents);
 
     const DEALER_HOME = [-2.06, 0, -0.88], BANK = [-1.53, 0, -1.00];
@@ -1143,6 +1150,7 @@
     const markerSlot = [-1.602, surface, -0.509];
     const dolly = new THREE.Group();
     dolly.name = 'roulette-dolly';
+    dolly.userData.live = true;
     const dBase = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.034, 0.05, 24), brass);
     dBase.position.y = 0.025;
     const dStem = new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, 0.05, 16), brass);
@@ -1333,6 +1341,7 @@
     // handle comes out of the clips, clears the padding, then turns flat.
     const rake = new THREE.Group();
     rake.name = 'roulette-rake';
+    rake.userData.live = true;   // and so its stowed copy
     const shaftLength = 1.62, jointHeight = 0.017;
     const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.009, shaftLength, 12), A.woodMaterial('#764524'));
     shaft.name = 'roulette-rake-shaft';
@@ -1375,6 +1384,7 @@
     const stored = rake.clone();
     stored.name = 'roulette-rake-stowed';
     stored.children[0].name = '';
+    stored.userData.live = 'rigid';
     g.add(stored);
     rake.visible = false;
 

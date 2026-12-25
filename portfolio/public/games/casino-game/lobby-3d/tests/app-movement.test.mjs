@@ -20,7 +20,7 @@ function setup({ phone = false, stride = false, reduced = false } = {}) {
   const load = file => vm.runInContext(readFileSync(new URL('../' + file, import.meta.url), 'utf8'), context, { filename: file });
   load('vendor/three-0.149.0.min.js');
   window.THREE.WebGLRenderer = class {
-    constructor() { this.shadowMap = {}; }
+    constructor() { this.shadowMap = {}; this.capabilities = { isWebGL2: true }; }
     setDrawingBufferSize(w, h, ratio) { this.size = [w, h, ratio]; }
     render(scene, camera) { this.count = (this.count || 0) + 1; scene.updateMatrixWorld(); camera.updateMatrixWorld(); }
   };
@@ -29,6 +29,7 @@ function setup({ phone = false, stride = false, reduced = false } = {}) {
     world: { gateOpen: true, obstacles: [], anchors: [] },
   };
   load('src/engine/render-budget.js');
+  load('src/engine/batch.js');
   if (stride) load('src/logic/humanize.js');
   load('src/engine/app.js');
   const app = window.CASINO.app, T = window.THREE;

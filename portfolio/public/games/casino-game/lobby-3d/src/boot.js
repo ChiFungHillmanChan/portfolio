@@ -9,6 +9,7 @@
       if (!C.app.renderer) return null; // WebGL failed → app is redirecting to the 2D lobby
       if (!C.app.REDUCED) C.character.preload('./assets/');
       C.floor.buildAll(model);
+      C.app.settle();
       C.app.spawn();
       // Debug camera: ?cam=x,z,yaw[,pitch] — screenshot poses for visual QA.
       const cam = new URLSearchParams(location.search).get('cam');
