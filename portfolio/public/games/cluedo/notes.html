@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+<meta charset="utf-8">
+<title>Cluedo 紀錄表</title>
+<meta name="description" content="適用於 3 至 6 人的 Cluedo 紀錄表。記錄玩家的角色、持牌情況和每輪提問，自動推算信封中的卡牌。紀錄只儲存在這部裝置。">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#f7f2e6" media="(prefers-color-scheme:light)">
+<meta name="theme-color" content="#171614" media="(prefers-color-scheme:dark)">
+<meta property="og:title" content="Cluedo 紀錄表">
+<meta property="og:description" content="適用於 3 至 6 人。記錄持牌情況和每輪提問，自動推算信封中的卡牌。">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://cluedo.hillmanchan.com/notes">
+<link rel="canonical" href="https://cluedo.hillmanchan.com/notes">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%94%8D%3C/text%3E%3C/svg%3E">
+<style>
+:root{--bg:#f7f2e6;--card:#fffdf7;--ink:#222;--mute:#776f60;--line:#ddd3bd;--yes:#1f7a4d;--no:#b23b32;--may:#a66b00;--sol:#ffe38a}
+@media (prefers-color-scheme:dark){:root{--bg:#171614;--card:#211f1c;--ink:#eee8da;--mute:#a49b89;--line:#3a362f;--yes:#5fd69a;--no:#f0837a;--may:#f0b94d;--sol:#5c4a0c}}
+*{box-sizing:border-box}
+body{margin:0;padding:10px;padding-bottom:calc(10px + env(safe-area-inset-bottom));background:var(--bg);color:var(--ink);font:15px/1.4 system-ui,sans-serif;max-width:520px;margin-inline:auto}
+h1{font-size:19px;margin:0 0 4px}p{margin:0 0 8px;color:var(--mute);font-size:13px}
+h2{font-size:12px;letter-spacing:.04em;color:var(--mute);margin:10px 0 4px;font-weight:700}
+header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin:6px 0}
+header h1{margin:0}
+#players{font:600 16px system-ui;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:8px;padding:7px}
+.back{font-size:13px;color:var(--ink)}
+/* 信封的三個欄位並排顯示各類別剩餘的卡牌數目。 */
+#ans{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:8px}
+.env{background:var(--card);border:2px solid var(--line);border-radius:10px;padding:6px 8px;min-width:0}
+.env small{display:block;color:var(--mute);font-size:11px}
+.env b{display:block;font-size:14px;overflow-wrap:anywhere}
+.env.sol{background:var(--sol);border-color:var(--may)}
+/* 未選擇角色時顯示空心圓點。 */
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;border:1.5px solid var(--mute);vertical-align:-1px;flex:none}
+#logbox{background:var(--card);border:2px solid var(--line);border-radius:10px;padding:8px 10px;margin-bottom:8px}
+table{width:100%;border-collapse:collapse;table-layout:fixed;background:var(--card)}
+th,td{border:1px solid var(--line);padding:0;text-align:center}
+/* 捲動時固定表頭，方便對照玩家名稱。 */
+#t th{position:sticky;top:0;z-index:2;background:var(--card);box-shadow:0 1px 0 var(--line);vertical-align:top}
+th.n,td.n{width:34%;text-align:left;padding:0 6px;font-size:13px;line-height:1.2;overflow-wrap:anywhere}
+#t th.n{vertical-align:middle;color:var(--mute);font-size:11px;font-weight:600}
+/* 虛線表示可編輯的玩家名稱。輸入時字體改為 16px，避免 iPhone 自動放大頁面。 */
+th input{width:100%;border:0;border-bottom:2px dashed var(--mute);border-radius:0;background:none;color:inherit;font:600 12px system-ui;text-align:center;padding:8px 0 5px}
+th input:focus{outline:2px solid var(--may);outline-offset:-2px;border-bottom-color:transparent;font-size:16px;padding:5px 0 4px}
+/* 在角色圓點和簡稱上覆蓋透明選單。 */
+.pill{position:relative;display:flex;align-items:center;justify-content:center;gap:4px;font:600 11px system-ui;color:var(--mute);padding:5px 0 6px;cursor:pointer}
+.pill select{position:absolute;inset:0;width:100%;height:100%;opacity:0;font-size:16px;cursor:pointer}
+.pill:focus-within{outline:2px solid var(--may);outline-offset:-2px}
+td button{width:100%;height:40px;border:0;background:none;font:700 19px system-ui;color:var(--mute);cursor:pointer;touch-action:manipulation}
+button.y{color:var(--yes)}button.x{color:var(--no)}button.m{color:var(--may)}button.auto{opacity:.4}button.auto.y{opacity:.7}
+tr.g td{text-align:left;padding:6px;font-weight:700;background:var(--line)}
+tr.out td.n{text-decoration:line-through;color:var(--mute)}
+tr.sol td{background:var(--sol);font-weight:700}
+.who{display:inline-block;width:100%;font-size:10.5px;color:var(--mute);font-weight:400}
+.bar{display:flex;gap:8px;margin:10px 0}
+.bar button{flex:1;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:600 14px system-ui;cursor:pointer;touch-action:manipulation}
+.bar button.armed{border-color:var(--no);color:var(--no)}
+.tabs{display:grid;grid-template-columns:1fr 1fr;border:2px solid var(--line);border-radius:10px;overflow:hidden;margin:6px 0 8px;background:var(--card)}
+.tabs a{padding:10px 6px;text-align:center;font-weight:700;font-size:14px;color:var(--ink);text-decoration:none}
+.tabs a[aria-current=page]{background:var(--ink);color:var(--bg)}
+#fok{color:var(--yes);font-size:13px}
+#conf{border:2px solid var(--no);border-radius:10px;padding:8px 10px;margin-bottom:8px;color:var(--no);font-size:13px}
+#conf ul{margin:4px 0 0;padding-left:18px}
+#rounds li.bad{color:var(--no)}
+#shown{border:1px dashed var(--mute);border-radius:8px;padding:6px 8px;margin:4px 0 8px;font-size:13px}
+#shown small{display:block;color:var(--mute)}
+.row{display:grid;grid-template-columns:4.6em 1fr;gap:8px;align-items:start;margin-bottom:8px;font-size:13px}
+.row>span{padding-top:8px;color:var(--mute)}
+.row[hidden]{display:none}
+.stack{display:grid;gap:6px;min-width:0}
+.row select,.row input{width:100%;min-width:0;font:16px system-ui;padding:7px 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{display:inline-flex;align-items:center;gap:5px;padding:7px 11px;border-radius:999px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:600 13px system-ui;cursor:pointer;touch-action:manipulation}
+.chips button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.chk{display:flex;gap:8px;align-items:flex-start;font-size:12px;color:var(--mute);margin:8px 0 0}
+.chk input{width:18px;height:18px;margin:0;flex:none}
+#fmsg,#warn{color:var(--no);font-size:13px}
+#f .bar{margin:8px 0}
+#f .bar button{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+#rounds{list-style:none;margin:0;padding:0;font-size:13px}
+#rounds li{border-top:1px solid var(--line);padding:7px 0}
+#rounds li.none{color:var(--mute)}
+#rounds .top{display:flex;justify-content:space-between;align-items:center;gap:8px}
+#rounds .del{border:1px solid var(--line);border-radius:8px;background:none;color:var(--mute);font:600 12px system-ui;padding:4px 10px;cursor:pointer}
+#rounds .sub{color:var(--mute)}
+#rounds .note{font-style:italic}
+footer{margin-top:14px;text-align:center;font-size:12px;color:var(--mute)}
+footer a{color:inherit}
+</style>
+</head>
+<body>
+<a class="back" href="./">← 返回連線遊戲</a>
+<header>
+<h1>Cluedo 紀錄表</h1>
+<label>玩家人數 <select id="players">
+  <option value="3">3 人</option><option value="4">4 人</option>
+  <option value="5" selected>5 人</option><option value="6">6 人</option>
+</select></label>
+</header>
+<p>紀錄按玩家人數分開儲存，僅保留在這部裝置上。選擇之前的人數即可繼續。</p>
+<p id="warn" role="alert" hidden>此瀏覽器無法儲存紀錄，可能正在使用無痕模式。重新整理後，紀錄將會消失。</p>
+<nav class="tabs" aria-label="頁面"><a id="tabGrid" href="#grid">卡牌表</a><a id="tabRounds" href="#rounds">每輪紀錄<span id="logn"></span></a></nav>
+<div id="conf" role="alert" hidden></div>
+<h2>信封中的卡牌</h2>
+<div id="ans" aria-live="polite"></div>
+<section id="pgGrid">
+<p>點按方格可依次標記為 ✕ 未持有、✓ 持有或 ? 可能持有。淺色符號為自動推斷的結果，可用手動標記覆蓋。點按表頭的玩家名稱即可修改，並可在名稱下方選擇角色。</p>
+<table id="t"></table>
+</section>
+<section id="pgRounds" hidden>
+<p>請記錄每輪的提問者、提問內容及出示卡牌的玩家。勾選下方的自動推斷選項後，卡牌表會根據紀錄自動更新。刪除或復原紀錄時，相關標記也會隨之更新。</p>
+<div id="logbox">
+<form id="f" autocomplete="off">
+<div class="row"><span>提問者</span><div id="fa" class="chips" role="group" aria-label="提問者"></div></div>
+<div class="row"><span>提問內容</span><div class="stack">
+<select id="fc0" aria-label="嫌疑人"></select>
+<select id="fc1" aria-label="武器"></select>
+<select id="fc2" aria-label="房間"></select>
+</div></div>
+<div class="row"><span>出示者</span><div id="fs" class="chips" role="group" aria-label="出示者"></div></div>
+<div class="row" id="passrow" hidden><span>無相符牌</span><div id="fpass" class="chips" role="group" aria-label="沒有相符卡牌的玩家"></div></div>
+<div class="row" id="seenrow" hidden><span id="seenlab">我看到的牌</span><div id="fseen" class="chips" role="group" aria-labelledby="seenlab"></div></div>
+<label class="row"><span>備註</span><input id="fnote" type="text" maxlength="80" placeholder="選填"></label>
+<label class="chk"><input id="fauto" type="checkbox"><span>根據每輪紀錄自動推斷並填寫卡牌表。取消勾選後只會保留紀錄。</span></label>
+<div id="fmsg" role="alert"></div>
+<div id="fok" role="status"></div>
+<div class="bar"><button type="submit">加入紀錄</button></div>
+</form>
+<div id="shown" hidden></div>
+<ol id="rounds"></ol>
+</div>
+</section>
+<div class="bar"><button id="undo" type="button">復原上一步</button><button id="reset" type="button">新一局</button></div>
+<p>連按兩次「新一局」可清除所有標記及每輪紀錄，保留玩家名稱和角色。如有誤按，可選擇「復原上一步」。紀錄會自動儲存在這部裝置上，重新整理或再次開啟頁面後仍可繼續。</p>
+<footer>非官方紀錄表 · <a href="https://hillmanchan.com/">hillmanchan.com</a></footer>
+<script>
+const G=[["嫌疑人",["Scarlett 紅","Mustard 黃","White 白","Green 綠","Peacock 藍","Plum 紫"]],
+["武器",["Candlestick 燭台","Dagger 匕首","Lead Piping 鉛管","Revolver 手槍","Rope 繩索","Spanner 扳手"]],
+["房間",["Kitchen","Ball Room","Conservatory","Dining Room","Billiard Room","Library","Lounge","Hall","Study"]]];
+// 六名角色的棋子顏色及簡稱，順序與上方的嫌疑人相同。
+const COL=["#c8322b","#e0a800","#f4f1ea","#2e8b57","#2a6fdb","#8e44ad"],SHORT=["紅","黃","白","綠","藍","紫"];
+const NAME={};G.forEach(([,cs],g)=>cs.forEach((c,i)=>NAME[g+"-"+i+"-"]=c));
+// ch 為每位玩家的角色（-1 表示未選擇）。log 每輪一項 {a 提問者, c 三張卡牌, s 出示者（-1 表示無人出示）, seen 已知牌面, pass 沒有相符卡牌的玩家, note 備註}
+const $=i=>document.getElementById(i),baseKey='cluedo-notes-v1',fallback=new Map();
+let P,KEY,S,H,armed=0;
+function read(key){
+  if(fallback.has(key))return fallback.get(key);
+  try{return JSON.parse(localStorage.getItem(key))}catch(e){return null}
+}
+function write(key,value){
+  try{localStorage.setItem(key,JSON.stringify(value));fallback.delete(key)}
+  catch(e){fallback.set(key,value);$('warn').hidden=false}
+}
+const save=()=>write(KEY,S);
+// 保留最多 50 步的操作紀錄，重新整理後仍可復原。
+const saveH=()=>{H=H.slice(-50);write(KEY+'-undo',H)};
+function openSheet(count){
+  if(![3,4,5,6].includes(count))count=5;
+  $('players').value=count;
+  write(baseKey+'-players',count);
+  // 五人局沿用原有的儲存位置，其他人數分別儲存紀錄和復原歷史。
+  KEY=count===5?baseKey:baseKey+'-'+count;
+  P=Array.from({length:count},(_,i)=>i);
+  const d=read(KEY),h=read(KEY+'-undo');
+  S={names:P.map(i=>i?'P'+(i+1):'我'),ch:P.map(()=>-1),m:{},log:[],auto:true};
+  if(d&&d.m&&Array.isArray(d.names)&&d.names.length===count){
+    S={...S,...d};
+    if(!Array.isArray(S.log))S.log=[];
+    if(!Array.isArray(S.ch)||S.ch.length!==count)S.ch=P.map(()=>-1);
+  }
+  H=Array.isArray(h)?h.filter(x=>typeof x==='string'):[];
+  disarm($('reset'));
+  fmsg.textContent=fok.textContent='';
+  restoreDraft();
+  drawAll();
+}
+const snap=()=>{H.push(JSON.stringify({m:S.m,log:S.log}));saveH()};
+const SYM={"":"",x:"✕",y:"✓",m:"?"},NEXT={"":"x",x:"y",y:"m",m:""};
+const pname=p=>String(S.names[p]||"").trim()||"P"+(p+1);
+// —— 推理 ——
+// 自動標記不會儲存。每次都根據現有紀錄和手動標記重新計算，
+// 確保刪除或復原紀錄時，不會保留過時的結論。
+// 推斷遵循以下四項規則。
+//  1. 每張卡牌只能由一人持有。
+//  2. 未能出示卡牌的玩家不持有這三張牌。若無人出示，則適用於提問者以外的所有玩家。
+//  3. 出示者至少持有三張牌中的一張。若已知牌面，該牌必屬出示者。
+//  4. 若已排除其中兩張，出示者必持有餘下一張。
+// 手動 ✓ ✕ 優先。若紀錄互相矛盾，則暫停使用第 4 項規則並顯示警告。
+function infer(){
+  const L=S.auto===false?[]:S.log,ex=k=>S.m[k]==="y"||S.m[k]==="x"?S.m[k]:"";
+  const N=new Set(),Y=new Set(),bad=[],badR=new Set();
+  L.forEach(e=>{const no=p=>e.c.forEach(c=>N.add(c+p));
+    if(e.s<0)P.filter(p=>p!==e.a).forEach(no);else{(e.pass||[]).forEach(no);if(e.seen)Y.add(e.seen+e.s)}});
+  const direct=new Set(Y),holds=k=>ex(k)==="y"||Y.has(k),owners=c=>P.filter(p=>holds(c+p));
+  const not=(c,p)=>ex(c+p)==="x"||N.has(c+p)||owners(c).some(q=>q!==p);
+  const open=e=>e.s>=0&&!e.c.some(c=>holds(c+e.s)); // 已出示，但牌面未知
+  for(let go=true;go;){go=false;
+    L.forEach(e=>{if(!open(e))return;const cand=e.c.filter(c=>!not(c,e.s));if(cand.length===1){Y.add(cand[0]+e.s);go=true}})}
+  Object.keys(NAME).forEach(c=>{const o=owners(c);
+    if(o.length>1)bad.push(NAME[c]+"："+o.map(pname).join("、")+" 均標有 ✓，但每張卡牌只能由一人持有。");
+    o.forEach(p=>{if(ex(c+p)==="x"||N.has(c+p))bad.push(NAME[c]+"："+pname(p)+" 標有 ✓，但其他紀錄顯示該玩家未持有此牌。")})});
+  L.forEach((e,i)=>{if(open(e)&&e.c.every(c=>not(c,e.s))){bad.push("第 "+(i+1)+" 輪："+pname(e.s)+" 曾出示卡牌，但紀錄顯示該玩家不持有這三張牌中的任何一張。");badR.add(i)}});
+  if(bad.length)[...Y].forEach(k=>{if(!direct.has(k))Y.delete(k)});
+  const D={};
+  Object.keys(NAME).forEach(c=>{const o=owners(c);P.forEach(p=>{const k=c+p;if(ex(k))return;
+    if(Y.has(k))D[k]="y";else if(N.has(k)||o.some(q=>q!==p))D[k]="x"})});
+  L.forEach(e=>{if(open(e))e.c.forEach(c=>{const k=c+e.s;if(!ex(k)&&!D[k]&&!not(c,e.s))D[k]="m"})});
+  return{D,bad,badR};
+}
+// 顯示優先次序為手動 ✓ ✕ > 自動 ✓ ✕ > 手動 ? > 自動 ?
+const eff=(k,I)=>{const v=S.m[k]||"",d=I.D[k]||"";return v==="y"||v==="x"?v:d==="y"||d==="x"?d:v||d};
+const effAll=()=>{const I=infer(),o={};Object.keys(NAME).forEach(c=>P.forEach(p=>o[c+p]=eff(c+p,I)));return o};
+const el=(tag,cls,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e};
+const cdot=k=>{const d=el("i","dot");if(k>=0)d.style.background=COL[k];return d};
+const dot=p=>cdot(S.ch[p]);
+const cellLabel=b=>b.setAttribute("aria-label",b.dataset.c+" "+pname(+b.dataset.p)+" "+(b.textContent||"空")+(b.classList.contains("auto")?"（自動）":""));
+const opt=(v,t)=>{const o=document.createElement("option");o.value=v;o.textContent=t;return o};
+const drawAll=()=>{drawTable();drawForm();drawLog()};
+
+function drawTable(){
+  const t=$("t");t.innerHTML="";
+  const h=t.insertRow();h.innerHTML='<th class="n">名稱<br>角色</th>';
+  S.names.forEach((n,p)=>{const th=document.createElement("th"),i=document.createElement("input");i.value=n;i.maxLength=8;i.placeholder="P"+(p+1);i.enterKeyHint="done";
+    i.setAttribute("aria-label","玩家 "+(p+1)+" 的名稱（可修改）");i.onfocus=()=>i.select();
+    // 修改名稱時只更新引用名稱的欄位，避免重繪表頭使輸入框失去焦點。
+    i.oninput=()=>{S.names[p]=i.value;save();document.querySelectorAll("#t td button").forEach(cellLabel);
+      document.querySelectorAll("[data-pn]").forEach(e=>e.textContent=pname(+e.dataset.pn));drawForm();drawLog()};
+    i.onkeydown=e=>{if(e.key==="Enter")i.blur()};
+    const k=S.ch[p],pill=el("label","pill"),sel=document.createElement("select");
+    pill.append(cdot(k),el("span","",k<0?"角色":SHORT[k]));
+    sel.setAttribute("aria-label","玩家 "+(p+1)+" 的角色");sel.append(opt(-1,"未選擇角色"));
+    G[0][1].forEach((c,j)=>{const q=S.ch.indexOf(j);sel.append(opt(j,c+(q>=0&&q!==p?"（"+pname(q)+" 使用中）":"")))});sel.value=k;
+    // 每個角色只供一人使用。如選擇已有玩家使用的角色，雙方會交換角色。
+    sel.onchange=()=>{const j=+sel.value,q=S.ch.indexOf(j);if(j>=0&&q>=0&&q!==p)S.ch[q]=S.ch[p];S.ch[p]=j;save();drawAll()};
+    pill.append(sel);th.append(i,pill);h.append(th)});
+  const ans=[],I=infer(),val=k=>eff(k,I),has=c=>P.find(p=>val(c+p)==="y");
+  const cf=$("conf");cf.hidden=!I.bad.length;cf.innerHTML="";
+  if(I.bad.length){cf.append(el("b","","紀錄互相矛盾，進一步的自動推斷已暫停。請核對以下項目。"));const ul=el("ul");I.bad.slice(0,6).forEach(t=>ul.append(el("li","",t)));cf.append(ul)}
+  G.forEach(([title,cards],g)=>{
+    const gr=t.insertRow();gr.className="g";const gc=gr.insertCell();gc.colSpan=P.length+1;gc.textContent=title;
+    const id=i=>g+"-"+i+"-";
+    const none=cards.map((_,i)=>P.every(p=>val(id(i)+p)==="x"));
+    const open=cards.map((_,i)=>i).filter(i=>has(id(i))===undefined);
+    let sol=none.indexOf(true);if(sol<0&&open.length===1)sol=open[0];
+    ans.push([title,sol<0?"尚餘 "+open.length+" 張":cards[sol],sol>=0]);
+    cards.forEach((c,i)=>{
+      const r=t.insertRow(),owner=has(id(i));r.className=owner!==undefined?"out":sol===i?"sol":"";
+      const n=r.insertCell();n.className="n";
+      if(g===0){n.append(cdot(i)," "+c);const q=S.ch.indexOf(i);if(q>=0){const w=el("small","who",pname(q));w.dataset.pn=q;n.append(w)}}else n.textContent=c;
+      for(const p of P){
+        const k=id(i)+p,b=document.createElement("button"),v=val(k),auto=v!==(S.m[k]||"");
+        b.type="button";b.className=v+(auto?" auto":"");b.textContent=SYM[v];b.dataset.c=c;b.dataset.p=p;cellLabel(b);
+        b.onclick=()=>{snap();S.m[k]=NEXT[S.m[k]||""];save();drawTable();drawLog()};
+        r.insertCell().append(b);
+      }
+    });
+  });
+  const a=$("ans");a.innerHTML="";ans.forEach(([title,val,solved])=>{const d=el("div",solved?"env sol":"env");d.append(el("small","",title),el("b","",val));a.append(d)});
+}
+
+// —— 每輪紀錄 ——
+const fc=[0,1,2].map(g=>$("fc"+g)),fnote=$("fnote"),fauto=$("fauto"),fmsg=$("fmsg"),fok=$("fok");
+const F={a:0,s:null,seen:""},pass=new Set(); // s 為 null 表示未選擇，-1 表示無人出示
+fc.forEach((sel,g)=>{sel.append(opt("",G[g][0]+"…"));G[g][1].forEach((c,i)=>sel.append(opt(g+"-"+i+"-",c)))});
+// 保留未完成的草稿，重新整理後仍可繼續。
+const keep=()=>{S.draft={a:F.a,s:F.s,seen:F.seen,c:fc.map(x=>x.value),pass:[...pass],note:fnote.value};save()};
+function restoreDraft(){
+  F.a=0;F.s=null;F.seen='';pass.clear();fnote.value='';fc.forEach(x=>x.value='');
+  const d=S.draft,ok=v=>P.includes(v);
+  if(!d||typeof d!=='object')return;
+  if(ok(d.a))F.a=d.a;if(d.s===-1||ok(d.s))F.s=d.s;
+  if(Array.isArray(d.c))fc.forEach((x,g)=>{if(typeof d.c[g]==="string"&&d.c[g].startsWith(g+"-")&&NAME[d.c[g]])x.value=d.c[g]});
+  if(typeof d.seen==="string"&&NAME[d.seen])F.seen=d.seen;if(Array.isArray(d.pass))d.pass.filter(ok).forEach(p=>pass.add(p));
+  if(typeof d.note==="string")fnote.value=d.note.slice(0,80);
+}
+fnote.oninput=keep;
+function chips(box,items,isOn,tap){box.innerHTML="";items.forEach(([v,...nodes])=>{const b=el("button");b.type="button";b.append(...nodes);
+  b.setAttribute("aria-pressed",isOn(v));b.onclick=()=>{fok.textContent="";tap(v);drawForm()};box.append(b)})}
+const who=p=>[p,dot(p),pname(p)];
+// 按卡牌整理看過該牌的提問者。重複向同一人出示此牌不會透露新線索。
+const shownBy=()=>{const by={};S.log.forEach(e=>{if(e.s===0&&e.seen)(by[e.seen]=by[e.seen]||[]).push(e.a)});return by};
+const shownTag=(c,a)=>{const to=[...new Set(shownBy()[c]||[])];return to.includes(a)?"（對方已看過）":to.length?"（已向 "+to.length+" 人出示）":""};
+function drawForm(){
+  const others=P.filter(p=>p!==F.a);
+  if(F.s===F.a)F.s=null;
+  chips($("fa"),P.map(who),v=>v===F.a,v=>{F.a=v});
+  chips($("fs"),[...others.map(who),[-1,"無人出示"]],v=>v===F.s,v=>{F.s=F.s===v?null:v});
+  const s=F.s==null?-1:F.s,cs=fc.map(x=>x.value).filter(Boolean);
+  if(s<0)pass.clear();
+  pass.delete(F.a);pass.delete(s);
+  // 只有本人提問或出示卡牌時，才知道牌面。
+  // 其他玩家之間的出示紀錄不包含牌面。
+  const mode=s>0&&F.a===0?"saw":s===0?"gave":"";
+  let opts=cs;if(mode==="gave"){const I=infer(),mine=cs.filter(c=>eff(c+0,I)==="y");if(mine.length)opts=mine} // 只能出示自己持有的卡牌
+  if(!mode||!opts.includes(F.seen))F.seen="";
+  $("passrow").hidden=s<0;$("seenrow").hidden=!mode||!cs.length;$("seenlab").textContent=mode==="gave"?"我出示的牌":"我看到的牌";
+  chips($("fpass"),others.filter(p=>p!==s).map(who),v=>pass.has(v),v=>{pass.has(v)?pass.delete(v):pass.add(v)});
+  chips($("fseen"),opts.map(c=>[c,NAME[c]+(mode==="gave"?shownTag(c,F.a):"")]),v=>v===F.seen,v=>{F.seen=F.seen===v?"":v});
+  fauto.checked=S.auto!==false;keep();
+}
+function drawLog(){
+  const ol=$("rounds");ol.innerHTML="";$("logn").textContent=S.log.length?"（"+S.log.length+"）":"";
+  const sh=$("shown"),by=shownBy(),ks=Object.keys(by);sh.innerHTML="";sh.hidden=!ks.length;
+  if(ks.length){sh.append(el("b","","我出示過的卡牌"));
+    ks.forEach(c=>{const d=el("div");d.append(NAME[c]+" → ");[...new Set(by[c])].forEach((p,j)=>{const n=by[c].filter(q=>q===p).length;d.append(j?"、":"",dot(p)," "+pname(p)+(n>1?" ×"+n:""))});sh.append(d)});
+    sh.append(el("small","","再次被問及時，盡量出示對方已看過的卡牌。"))}
+  if(!S.log.length){ol.append(el("li","none","暫無紀錄。請在上方記錄每次提問。"));return}
+  const I=infer();
+  S.log.map((e,i)=>[e,i]).reverse().forEach(([e,i])=>{
+    const li=el("li",I.badR.has(i)?"bad":""),top=el("div","top"),b=el("b"),del=el("button","del","刪除");
+    b.append("#"+(i+1)+"　",dot(e.a)," "+pname(e.a)+" 提問");top.append(b);del.type="button";del.setAttribute("aria-label","刪除第 "+(i+1)+" 輪紀錄");
+    del.onclick=()=>{snap();S.log.splice(i,1);save();drawTable();drawLog()};top.append(del);li.append(top);
+    li.append(el("div","",e.c.map(c=>NAME[c]).join(" · ")));
+    const sub=el("div","sub");
+    if(e.s<0)sub.append("→ 無人出示");else sub.append("→ ",dot(e.s)," "+pname(e.s)+" 出示"+(e.seen?(e.s===0?"（我出示了 ":"（我看到了 ")+NAME[e.seen]+"）":""));
+    li.append(sub);
+    if(e.pass&&e.pass.length)li.append(el("div","sub","無相符卡牌："+e.pass.map(pname).join("、")));
+    if(e.note)li.append(el("div","note","備註："+e.note));
+    if(I.badR.has(i))li.append(el("div","","⚠ 本輪與其他紀錄有矛盾"));
+    ol.append(li);
+  });
+}
+fc.forEach(x=>x.onchange=()=>{fok.textContent="";drawForm()});
+fauto.onchange=()=>{S.auto=fauto.checked;save();drawTable();drawLog()};
+// 以網址片段區分卡牌表（預設）及每輪紀錄（#rounds），方便返回或重新整理。
+const route=()=>{const r=location.hash==="#rounds";$("pgRounds").hidden=!r;$("pgGrid").hidden=r;
+  [["tabGrid",!r],["tabRounds",r]].forEach(([i,on])=>on?$(i).setAttribute("aria-current","page"):$(i).removeAttribute("aria-current"))};
+addEventListener("hashchange",()=>{route();drawForm();scrollTo(0,0)});route();
+$("f").onsubmit=ev=>{ev.preventDefault();
+  const c=fc.map(x=>x.value);
+  if(c.some(x=>!x)||F.s==null){fok.textContent="";fmsg.textContent="請選擇嫌疑人、武器、房間及出示者。";return}
+  fmsg.textContent="";
+  const a=F.a,s=F.s;
+  const e={a,c,s,seen:s>=0?F.seen:"",pass:s>=0?[...pass].sort():[],note:fnote.value.trim()};
+  const was=effAll();snap();S.log.push(e);save();
+  // 卡牌表位於另一頁，因此在此顯示本輪更新的方格數目。
+  const now=effAll(),n=Object.keys(now).filter(k=>now[k]!==was[k]).length,clash=S.auto!==false&&infer().bad.length;
+  // 自動選取下一位玩家並清空其餘欄位。
+  fc.forEach(x=>x.value="");fnote.value="";pass.clear();F.a=(a+1)%P.length;F.s=null;F.seen="";
+  drawAll();
+  fok.textContent="已記錄第 "+S.log.length+" 輪。"+(S.auto===false||clash?"":n?"卡牌表已自動更新 "+n+" 格。":"卡牌表無需更新。");
+  if(clash)fmsg.textContent="紀錄互相矛盾，自動推斷已暫停。請查看頁首的紅色提示，或按「復原上一步」。"};
+
+$("undo").onclick=()=>{fok.textContent="";if(H.length){const d=JSON.parse(H.pop());saveH();S.m=d.m;S.log=d.log;save();drawTable();drawLog()}};
+// 開始新一局前須在 3 秒內再次確認。清除後仍可使用「復原上一步」。
+const disarm=b=>{clearTimeout(armed);armed=0;b.textContent="新一局";b.classList.remove("armed")};
+$("reset").onclick=e=>{const b=e.currentTarget;
+  if(!armed){b.textContent="再按一次確認清除";b.classList.add("armed");armed=setTimeout(()=>disarm(b),3000);return}
+  disarm(b);snap();S.m={};S.log=[];save();drawTable();drawLog()};
+$('players').onchange=event=>openSheet(Number(event.target.value));
+openSheet(read(baseKey+'-players'));
+</script>
+</body>
+</html>

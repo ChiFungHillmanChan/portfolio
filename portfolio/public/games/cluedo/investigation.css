@@ -1,0 +1,674 @@
+/* Place the board, witnesses and notebook in reading order. The turn
+   and utility controls share a single line above them on wide screens. */
+.player-token { flex:none;position:relative;display:inline-grid;place-items:center }
+.response-mark {
+  position:absolute;right:-7px;top:-4px;z-index:1;
+  display:grid;place-items:center;width:1.45em;height:1.45em;line-height:1;
+  border-radius:50%;background:#fff3d5;color:#5a3818;font-weight:850;
+  font-size:clamp(14px,1.43vw,23px);box-shadow:0 2px 5px #0009,0 0 0 2px #0a2433;
+}
+[data-response=passed] .response-mark { background:#ffe9df;color:#ae2e2f }
+[data-response=showed] .response-mark { background:#e6ffe5;color:#006854 }
+[data-response=deciding] .response-mark { background:#ffde83;color:#4f3307 }
+.roster .portrait { display:block }
+.roster .active .portrait { box-shadow:0 0 0 2px #ffe399,0 0 14px #efb54880 }
+.playing .roster li:is([data-response=deciding],[data-response=showed]) {
+  background:linear-gradient(140deg,#ffe7a1,#e7b762);color:#152935;
+  border-color:#ffecb9;box-shadow:inset 0 0 0 2px #f8ce7f,0 0 14px #ffc54740;opacity:1;
+}
+.roster li:is([data-response=deciding],[data-response=showed]) small,
+.playing .game .roster li:is([data-response=deciding],[data-response=showed]) div::after { color:#4e340f }
+.roster [data-response=passed] small { color:#ffbfb0 }
+.roster li[data-response]:not([data-response=""]) small { font-weight:650 }
+.roster li[data-response]:not([data-response=""]) small span { display:none }
+.roster .offline .portrait { filter:grayscale(1) }
+.roster .out b { text-decoration:line-through }
+.guest-roster .portrait .art { aspect-ratio:1 }
+@media (min-width:720px) and (min-height:561px),(min-width:970px) {
+  .playing {
+    --gutter:clamp(7px,.76vw,16px);
+    --book:clamp(303px,26.6vw,532px);
+    --witnesses:clamp(78px,7.5vw,144px);
+    --bar:clamp(62px,7.5dvh,86px);
+    --self:clamp(82px,7.9vw,146px);
+    --frame:calc(var(--table-height) + var(--book) + var(--self) + var(--witnesses) + 3 * var(--gutter));
+    --margin:max(var(--gutter),env(safe-area-inset-right),env(safe-area-inset-left));
+    --tools-right:var(--margin);
+    padding-inline:var(--margin);
+    background:radial-gradient(ellipse at 40% 35%,#1d4350,#091f2c 65%,#05121f);
+  }
+  .playing #app { max-width:var(--frame) }
+  .playing #header {
+    position:absolute;top:env(safe-area-inset-top);height:var(--bar);
+    right:var(--tools-right);width:var(--book);padding:0;
+    display:flex;gap:6px;justify-content:space-between;
+  }
+  .playing #header .brand,.playing #header .round-phone { display:none }
+  .playing #header .plain,.playing #header .code {
+    margin:0;padding:0;white-space:nowrap;font-size:clamp(13px,1.1vw,19px);letter-spacing:0;gap:4px;
+  }
+  .playing #header .code { font-weight:650;color:#f3dba5 }
+  .playing #header .open-settings { margin-left:auto }
+  .playing .game {
+    grid-template-columns:var(--self) minmax(0,1fr) var(--witnesses) var(--book);
+    grid-template-rows:var(--bar) minmax(0,1fr);gap:0 var(--gutter);
+    height:calc(var(--table-height) + var(--bar));min-height:0;
+  }
+  .playing .game .rail { display:contents }
+  .playing .game .notes { grid-area:2/4;min-height:0 }
+  .playing .game .board-space {
+    grid-area:2/2;position:relative;min-height:0;min-width:0;display:grid;
+    grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr);
+  }
+  .playing .game .board-space .surface {
+    grid-area:1/1;display:grid;place-items:center;
+    width:100%;height:100%;aspect-ratio:auto;container-type:size;
+  }
+  .playing .board-space .board-frame { align-self:center;width:min(100cqw,100cqh) }
+  /* Trim the empty outer mat, keeping all four edges and starting squares. */
+  .playing .board-space .pan:not(.enlarged) { inset:-2.2% }
+  .playing .game .roster {
+    grid-area:2/2;display:flex;flex-direction:column;gap:clamp(4px,1.1dvh,18px);
+    align-items:stretch;justify-content:space-evenly;
+  }
+  .playing .game .roster li {
+    flex:0 1 auto;min-height:0;align-items:center;justify-content:center;
+    flex-direction:column;gap:5px;text-align:center;line-height:1.15;
+    font-size:clamp(13px,min(1.21vw,2dvh),22px);padding:clamp(3px,.66dvh,11px) 3px;
+  }
+  .playing .game .roster li.active {
+    background:linear-gradient(#f9ca6b24,#eda6330f);border-color:#e5bd6f;color:#ffe193;
+    box-shadow:inset 0 -2px #f4cd7e;
+  }
+  .playing .game .roster li div { width:100% }
+  .playing .game .roster li .portrait .art {
+    width:clamp(32px,min(5.6vw,8.65dvh),108px);aspect-ratio:1;
+  }
+  .playing .game .roster:has(li:nth-child(6)) li .portrait .art {
+    width:clamp(31px,min(5.3vw,6.9dvh),98px);
+  }
+  .playing .game .roster small { margin-top:3px;font-size:.85em }
+  .playing .game .roster small span { display:none }
+  .playing .game .panel {
+    grid-area:1/1/2/4;display:flex;align-items:center;container:commands / inline-size;min-width:0;min-height:0;max-height:none;
+    align-self:stretch;padding:0;gap:clamp(8px,1.2vw,21px);box-shadow:none;
+    color:var(--paper);background:none;overflow:visible;
+  }
+  .playing .game .panel>.row {
+    flex:none;display:flex;align-items:start;flex-direction:column-reverse;gap:3px;max-width:31%;
+  }
+  .playing .game .panel>.row h2 {
+    color:#ffe6a2;line-height:1.1;font-size:clamp(17px,2.5cqw,29px);max-width:100%;
+    overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  }
+  .playing .panel>.row>span {
+    display:flex;align-items:center;gap:9px;color:#c8dbe0;
+    font-size:clamp(12px,1.04vw,17px);line-height:1.1;
+  }
+  .playing .panel .row .face { margin:0;color:var(--paper);font-size:1.4em }
+  .playing .game .panel p {
+    min-width:0;margin:0 auto 0 0;font-size:clamp(13px,1.59cqw,19px);line-height:1.22;
+    overflow-wrap:anywhere;text-wrap:pretty;color:#c5dfe0;
+  }
+  .playing .game .panel #path-info.in-range { color:#9fe3bd }
+  .playing .game .panel #path-info.too-far { color:#ffd799 }
+  .playing .game .panel .actions:not(:empty) {
+    display:flex;align-items:stretch;flex:none;gap:9px;flex-wrap:nowrap;margin:0;
+  }
+  .playing .game .panel .actions button {
+    width:auto;min-width:0;min-height:44px;flex:auto;border-radius:7px;
+    font-size:clamp(13px,1.49cqw,19px);line-height:1.18;padding:8px clamp(9px,1.5cqw,19px);
+  }
+  .playing .panel .primary:enabled { background:#11675d;box-shadow:inset 0 0 0 1px #63c8ae }
+  .playing .panel .primary:enabled:hover { background:#177f72 }
+  .playing .panel [data-action=move].partial-move { background:#89411d;box-shadow:inset 0 0 0 1px #ffb665 }
+  .playing .panel .primary:disabled { background:#193541;color:#b1c6ca }
+  .playing .game .panel .secondary { color:#ffdfa0;border-color:#9d8554 }
+  .playing .game .panel .secondary.accuse { color:#ffb3a6;border-color:#cc8c7375 }
+  .playing .game .panel .secondary:hover { background:#ffffff12 }
+}
+@media (min-width:970px) and (max-width:1250px) {
+  .playing { --witnesses:77px;--self:82px;--book:clamp(286px,26.6vw,335px) }
+  .playing .game .panel { gap:9px }
+  .playing .game .panel .actions button { padding-inline:9px }
+  .playing .game .panel>.row { max-width:27% }
+}
+@media (min-width:970px) and (max-height:660px) {
+  .playing { --bar:60px }
+  .playing .game .panel { gap:8px }
+  .playing .game .roster:has(li:nth-child(6)) li .portrait .art { width:6dvh }
+  .playing .game .roster li { gap:2px }
+  .playing .game .roster small { display:none }
+}
+
+/* The turn and settings stay in one toolbar across iPad orientations. */
+@media (min-width:720px) and (min-height:561px) and (max-width:969px),
+       (min-width:970px) and (max-aspect-ratio:6/5) {
+  .playing { --book:clamp(270px,35vw,442px);--bar:76px;--self:clamp(65px,8.1vw,87px);--witnesses:clamp(58px,7.4vw,83px) }
+  .playing .game .panel { gap:9px }
+  .playing .game .panel>.row { max-width:36% }
+  .playing .game .panel .actions { max-width:34% }
+  .playing .game .panel .actions button { padding-inline:6px }
+  .playing .game .panel .move-slot:has(button:disabled) { display:none }
+  .playing .game .panel p { font-size:clamp(13px,2.6cqw,16px) }
+}
+
+/* The interior is a view into the current room, bounded by the playing
+   surface. Keep the notebook, roster and hand available during a draft. */
+.surface { --finish:clamp(68px,9.5dvh,96px) }
+.surface:has(#table.walking) :is(.inquiry,.finish-turn,.view-scene,.magnify) {
+  visibility:hidden;animation-play-state:paused;
+}
+.surface:has(#table.walking) .inquiry .cards .clue { animation-play-state:paused }
+.game:has(#table.walking) .panel:is([data-phase=suggest],[data-phase=review]) .actions { visibility:hidden }
+.surface .inquiry {
+  container:room / size;z-index:3;isolation:isolate;
+  background:#0a2030;box-shadow:0 4px 18px #03121d99,inset 0 0 0 1px #e4c484;
+}
+.surface .inquiry::before {
+  background:linear-gradient(#0510209e,transparent 36% 61%,#03131dd9),
+    radial-gradient(ellipse,transparent 52%,#030d1c50);
+}
+.surface .inquiry.selecting::before { background:#020e1c78 }
+.room-art {
+  position:absolute;z-index:-2;top:50%;left:50%;transform:translate(-50%,-50%);
+  width:max(104cqw,208cqh);aspect-ratio:2;
+  background-size:100% 300%;background-position:50% var(--slice);background-repeat:no-repeat;
+}
+.wing-north { background-image:url(./rooms-north.webp) }
+.wing-centre { background-image:url(./rooms-centre.webp) }
+.wing-south { background-image:url(./rooms-south.webp) }
+.selecting .room-art { filter:blur(4px) }
+.inquiry .view-board,.surface .view-scene {
+  display:inline-flex;align-items:center;gap:4px;z-index:2;
+  font-size:clamp(13px,1.1vw,17px);font-weight:630;
+}
+.inquiry .view-board { border-color:#e0c686ab }
+.surface .view-scene[hidden] { display:none }
+.inquiry .draft,.inquiry .reconstruction {
+  position:absolute;inset:0;text-align:center;color:#ffefca;
+  display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;align-items:center;
+}
+.inquiry .draft {
+  padding:clamp(16px,6cqh,72px) 0 clamp(9px,3cqh,36px);
+  grid-template-rows:auto minmax(0,1fr) auto;gap:clamp(8px,3cqh,34px);
+  align-content:center;
+}
+.draft-heading { text-shadow:0 2px 8px #000,0 2px 16px #000 }
+.draft-heading span { color:#ffe3a0;font-size:clamp(13px,2.5cqh,21px);letter-spacing:.08em;font-weight:650 }
+.inquiry .draft h2 {
+  outline:none;color:#fff7e6;line-height:1.14;margin:.19em 0 0;
+  font:700 clamp(22px,min(6.6cqw,5cqh),50px)/1.1 var(--serif);
+}
+.inquiry .draft .cards {
+  --gap:clamp(6px,2.3cqmin,26px);margin:0;
+  width:min(82cqw,86cqh,730px);max-width:none;
+}
+.inquiry .draft .gallery {
+  height:100%;max-height:min(82cqw,78cqh,680px);
+  display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,minmax(0,1fr));
+}
+.inquiry .draft .gallery .clue { grid-template-rows:minmax(0,1fr) auto;min-height:0 }
+.inquiry .draft .gallery .illustration {
+  height:100%;aspect-ratio:auto;overflow:hidden;container-type:size;
+}
+.inquiry .draft .gallery .art {
+  width:max(100cqh,100cqw);height:auto;aspect-ratio:1;
+  left:50%;top:50%;transform:translate(-50%,-50%);
+}
+.inquiry .draft .gallery .card-name { min-height:2em;font-size:clamp(12px,14cqi,23px) }
+.inquiry .draft .clue { box-shadow:0 0 0 2px #eace92,0 5px 14px #000b }
+.inquiry .draft button.clue:focus-visible,.inquiry .draft button.clue:hover {
+  box-shadow:0 0 0 3px #ffe472,0 0 20px #f39237;outline-offset:3px;
+}
+.draft-actions { display:flex;align-items:center;justify-content:center;gap:14px;min-height:44px }
+.draft-actions>span { color:#ffe4a5;text-shadow:0 2px 4px #000;font-weight:650 }
+.go-back,.draft-actions .primary {
+  border:1px solid #e9c277;border-radius:7px;
+  min-height:45px;width:auto;padding:8px 19px;
+  font-size:clamp(15px,2.85cqmin,21px);line-height:1.1;
+}
+.go-back { color:#fff3d9;background:#0a213ddd }
+.go-back .icon { transform:rotate(180deg) }
+.draft-actions .primary { background:#006458 }
+.go-back:hover,.draft-actions .primary:hover { background:#077771 }
+.inquiry .draft[data-step="2"] {
+  padding-top:13cqh;padding-bottom:12cqh;grid-template-rows:auto auto auto;
+  gap:6cqh;
+}
+.inquiry .draft[data-step="2"] .cards { width:min(87cqw,92cqh,740px) }
+.inquiry .reconstruction { grid-template-rows:auto minmax(0,1fr) auto;gap:1.4cqh;padding:3cqh 2cqw 2.4cqh }
+.surface:has(.finish-turn) .reconstruction { padding-bottom:var(--finish) }
+.inquiry .reconstruction h2 {
+  position:absolute;top:3.3cqh;left:2.9cqw;max-width:23%;text-align:left;
+  font:700 clamp(16px,3.9cqmin,40px)/1.04 var(--serif);text-shadow:0 2px 4px #000;
+  margin:0;color:#fff3d8;
+}
+.inquiry .reconstruction .cards {
+  grid-row:1;max-width:none;--gap:1.2cqmin;width:min(45cqw,50cqh,500px);margin:0;
+}
+.reconstruction .clue:first-child { transform:rotate(-7deg) translateY(5%) }
+.reconstruction .clue:last-child { transform:rotate(7deg) translateY(5%) }
+.reconstruction .cards .clue.revealed {
+  transform:translateY(8%);z-index:1;
+  box-shadow:0 0 0 .6cqmin #ffe16d,0 0 4cqmin #ffd766;
+}
+.figure {
+  position:relative;grid-row:2;height:100%;max-height:54cqh;aspect-ratio:2/3;
+  align-self:end;background-image:url(./figures.webp);
+  background-repeat:no-repeat;background-size:300% 200%;
+  filter:drop-shadow(3px 5px 6px #020206ad);
+}
+.figure::after {
+  content:'';position:absolute;left:0;right:0;bottom:0;height:8%;z-index:-1;
+  background:radial-gradient(ellipse,#130d16b3,transparent 69%);
+}
+.testimony {
+  grid-row:3;max-width:95%;min-width:54%;padding:clamp(7px,1.4cqmin,16px) 4cqw;
+  background:linear-gradient(100deg,#081625e6,#112c3df7,#081625e6);
+  border:1px solid #dcb777a3;border-radius:7px;color:white;
+  font-size:clamp(14px,2.65cqmin,24px);line-height:1.21;overflow-wrap:anywhere;
+}
+.testimony strong { color:#ffdb89;font-family:var(--serif);font-size:1.14em }
+.testimony .reply { margin-top:.17em }
+.testimony .reply b { color:#ffe587 }
+.reconstruction[data-result=shown] .reply::before { content:'✓ ';color:#89f0af;font-weight:bold }
+.reconstruction[data-result=waiting] .reply::before { content:'? ';color:#ffdb89;font-weight:bold }
+.reconstruction[data-result=none] .reply::before { content:'× ';color:#ffb5aa;font-weight:bold }
+.inquiry .testimony .passed { margin:.25em 0 0;color:#ffd5c4;font-size:.81em }
+/* In the corridor the two decisions float over the board. In a room
+   they dock below the evidence so the character and reply stay visible. */
+.surface .finish-turn {
+  position:absolute;top:50%;left:50%;z-index:4;transform:translate(-50%,-50%);
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(7px,1.6cqw,16px);
+  width:min(92%,610px);padding:clamp(9px,1.5cqw,18px);border-radius:14px;
+  background:linear-gradient(135deg,#142f40f7,#081927fb);
+  border:1px solid #eace92;box-shadow:inset 0 0 0 4px #051218,0 10px 34px #030d1eca;
+}
+.finish-turn button.decision {
+  --accent:#aeeed5;--base:#064943;--light:#177367;
+  position:relative;justify-content:flex-start;text-align:left;
+  font:700 clamp(16px,2.65cqw,24px)/1.06 var(--serif);
+  color:#fff7e2;min-height:56px;padding:clamp(8px,1.2cqw,16px);
+  border-radius:9px;border:1px solid var(--accent);
+  box-shadow:0 3px 8px #0005,inset 0 0 0 3px var(--base),inset 0 0 0 4px #ffffff24;
+  background:linear-gradient(128deg,var(--light),var(--base));
+}
+.finish-turn button.accuse { --accent:#ffdb99;--light:#893e3a;--base:#502033 }
+.decision-symbol {
+  flex:none;width:1.8em;aspect-ratio:1;display:grid;place-items:center;
+  color:var(--accent);border:1px solid currentColor;border-radius:50%;background:#02151c45;
+}
+.decision-symbol .icon { width:1.09em;height:1.09em;stroke-width:1.55 }
+.decision small {
+  display:block;font:550 clamp(12px,1.5cqw,15px)/1.13 system-ui,sans-serif;
+  margin-top:4px;color:var(--accent);
+}
+.finish-turn .decision:hover,.finish-turn .decision:focus-visible { filter:brightness(1.22) }
+.finish-turn .decision:active { transform:translateY(1px) }
+/* A light case file separates the corridor choices from the dark room labels.
+   Keep the moving pawn and the zoom control clear of the shade. */
+.board-frame:has(+ .finish-turn[data-place=corridor]):not(:has(.walking))::after {
+  content:'';position:absolute;inset:0;z-index:1;pointer-events:none;
+  background:radial-gradient(ellipse 70% 49% at center,#031322bd 12%,#03132254 100%);
+}
+.surface .finish-turn[data-place=corridor] {
+  background:var(--paper);border:2px solid var(--gold);
+  box-shadow:0 0 0 3px var(--night),0 10px 28px #020913bf,inset 0 0 0 3px #fffaf0;
+}
+.finish-turn[data-place=corridor] .decision {
+  --accent:#e1fff3;--light:#086055;--base:#06433b;
+  color:white;border-color:var(--base);box-shadow:0 3px 0 var(--base);
+}
+.finish-turn[data-place=corridor] .accuse { --accent:#fff0d2;--light:#812e42;--base:#532139 }
+.finish-turn[data-place=corridor] .decision:is(:hover,:focus-visible) { filter:brightness(1.1) }
+.finish-turn[data-place=corridor] .decision:focus-visible { outline-color:var(--night) }
+.inquiry~.finish-turn {
+  top:auto;bottom:0;transform:translateX(-50%);height:var(--finish);
+  align-items:stretch;box-shadow:none;border:0;background:none;padding:6px 0 8px;
+}
+.inquiry~.finish-turn .decision { min-height:0;padding:6px clamp(8px,1.4cqw,18px) }
+@container (max-width:545px) {
+  .finish-turn button.decision { font-size:clamp(13px,3.9cqw,18px);text-align:center;justify-content:center;gap:5px;line-height:1.05 }
+  .decision-symbol { width:1.48em }
+  .decision small { display:none }
+}
+@container (max-width:355px) {
+  .decision-symbol { border:none;background:none;width:1.18em }
+  .finish-turn button.decision { font-size:13px;padding-inline:6px }
+}
+@media (max-height:800px) {
+  .inquiry~.finish-turn .decision { justify-content:center }
+  .inquiry~.finish-turn .decision small { display:none }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .surface .inquiry:not([hidden]),.surface .finish-turn,
+  .board-frame:has(+ .finish-turn[data-place=corridor])::after { animation:enter-room .25s ease-out }
+  .roster [data-response=deciding] .response-mark { animation:thinking 1.15s ease-in-out infinite alternate }
+  @keyframes enter-room { from { opacity:0 } }
+  @keyframes thinking { to { box-shadow:0 0 0 4px #f8cb6790,0 0 15px #ffde7c } }
+}
+@media (prefers-reduced-motion:reduce) {
+  .inquiry .cards .clue { animation:none }
+}
+
+
+/* Compact touch layouts retain a separate notes page. Don't let the
+   short-screen board rule hide the walk on the way into a room. */
+@media (max-width:719px),(max-width:969px) and (max-height:560px) and (orientation:landscape) {
+  .playing .game .board-space .surface:has(.inquiry:not([hidden])) {
+    width:100%;height:100%;container-type:size;display:grid;place-items:center;
+  }
+  .playing .surface:has(.inquiry:not([hidden])) .board-frame {
+    align-self:center;width:min(100cqw,100cqh);visibility:visible;position:relative;
+  }
+  .surface { --finish:54px }
+  .playing .game .roster .response-mark { font-size:13px;right:-6px }
+  .playing .game .panel:is([data-phase=review],[data-phase=suggest]) { padding:8px 12px }
+  .playing .game .panel[data-phase=suggest] .actions:not(:empty) { margin-top:5px }
+  .playing .game .panel:is([data-phase=show],[data-phase=suggest],[data-phase=review]) p { display:none }
+  .playing .game:has(.inquiry[hidden]) .panel p,
+  .playing .game:not(:has(.inquiry)) .panel[data-phase=review] p { display:block }
+  .playing .game .panel .row h2 { min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
+}
+@container room (max-width:570px) or (max-height:510px) {
+  .inquiry .view-board { top:6px;right:6px;width:42px;height:42px;padding:0 }
+  .inquiry .view-board span { display:none }
+  .inquiry .view-board .icon { width:21px;height:21px }
+  .inquiry .draft { padding:8px 0;gap:8px }
+  .inquiry .draft .cards { width:min(87cqw,91cqh) }
+  .inquiry .draft .gallery { max-height:80cqw }
+  .inquiry .draft .gallery .card-name { min-height:1.8em;padding:4px 2px;font-size:clamp(11px,14cqi,16px) }
+  .inquiry .draft .gallery .owned { font-size:10px;padding:2px;top:3px;left:3px }
+  .inquiry .draft-heading { width:calc(100% - 94px);line-height:1.08 }
+  .inquiry .draft h2 { font-size:clamp(16px,5.1cqmin,26px) }
+  .inquiry .draft-actions:empty { display:none }
+  .inquiry .draft .go-back,.inquiry .draft .primary { padding:7px 12px;font-size:14px;min-height:42px }
+  .inquiry .draft-actions { gap:8px }
+  .inquiry .draft[data-step="2"] { padding:8px 0;gap:5cqh }
+  .inquiry .reconstruction { gap:1.5cqh;padding-top:5cqh }
+  .inquiry .reconstruction .cards { width:min(55cqw,62cqh) }
+  .inquiry .reconstruction .card-name { min-height:1.9em;padding:3px 1px;font-size:clamp(10px,14cqi,14px) }
+  .inquiry .reconstruction h2 { left:2cqw;top:2.5cqh;max-width:19cqw;font-size:clamp(12px,4cqmin,20px) }
+  .testimony { font-size:clamp(13px,3.7cqmin,16px);line-height:1.14;width:98%;padding:5px 8px }
+  .testimony strong { font-size:1em }
+  .inquiry .testimony .passed { font-size:12px }
+}
+@container room (max-height:340px) {
+  .inquiry .draft { gap:5px;padding-block:5px }
+  .inquiry .draft .cards { width:min(88cqw,107cqh) }
+  .inquiry .draft h2 { margin:0 }
+  .inquiry .draft .gallery .clue { grid-template-rows:minmax(0,1fr) 24px }
+  .inquiry .draft .gallery .card-name { line-height:1;min-height:0;font-size:11px;padding:0 2px }
+  .inquiry .draft .gallery .illustration .art { top:44% }
+  .inquiry .draft .gallery .owned { font-size:9px;padding:0 1px }
+  .inquiry .reconstruction .cards { width:min(54cqw,76cqh) }
+  .inquiry .reconstruction h2 { font-size:13px }
+  .inquiry .testimony { width:98%;font-size:12px;line-height:1.05 }
+  .inquiry .testimony strong,.inquiry .testimony .reply { display:inline }
+}
+@container room (max-height:264px) {
+  .inquiry .draft h2 { display:inline;font-size:15px }
+  .inquiry .draft-heading span { display:none }
+  .inquiry .draft .cards { width:min(91cqw,128cqh) }
+  .inquiry .reconstruction { padding-top:5px;gap:3px }
+  .inquiry .testimony { font-size:11.5px;padding-block:3px }
+  .inquiry .testimony .passed { font-size:11px }
+  .inquiry .draft-actions { min-height:38px }
+  .inquiry .draft .go-back,.inquiry .draft .primary { min-height:38px }
+  .inquiry .reconstruction .cards { width:min(48cqw,69cqh) }
+}
+
+/* A player's own portrait doubles as the hand shortcut. */
+button.player-token:not([hidden]) { display:inline-grid;place-items:center;border-radius:50% }
+button.player-token:hover .portrait { box-shadow:0 0 0 2px #ffd99b,0 0 15px #ebae5b }
+.player-medallion { display:block;position:relative }
+.seat-index,.card-total {
+  position:absolute;display:inline-flex;align-items:center;justify-content:center;
+  border:1px solid #e8cb83;box-shadow:0 2px 4px #020d1a88;
+  font:750 clamp(11px,1.03vw,16px)/1 system-ui,sans-serif;font-variant-numeric:tabular-nums;
+}
+.seat-index {
+  left:-5px;top:-3px;width:1.55em;height:1.55em;border-radius:50%;
+  color:#1b2d34;background:#ffe2a1;
+}
+.card-total {
+  bottom:-5px;right:-4px;gap:1px;padding:.15em .36em .15em .17em;
+  border-radius:6px;background:#09283b;color:#fff1c5;
+}
+.card-total .icon { width:1.07em;height:1.07em;stroke-width:2 }
+button.seat-log:not([hidden]) { display:none }
+.guest-roster .player-medallion { margin:2px 5px 6px }
+.guest-roster .portrait .art { width:44px }
+@media (max-width:719px),(max-width:969px) and (max-height:560px) and (orientation:landscape) {
+  .roster .seat-index { left:-5px;top:-4px;font-size:9px }
+  .roster .card-total { font-size:10px;right:-4px;bottom:-4px;padding:.13em .25em .13em .06em }
+  .roster .player-token { margin-block:2px 3px }
+}
+.route-hint,.move-slot .icon { display:none }
+@media (min-width:970px) and (min-aspect-ratio:6/5) {
+  .playing .game .panel .move-slot:not(:empty) { display:none }
+  .route-hint { display:block;max-width:26%;color:#ffdd9d;font-size:clamp(12px,1.06vw,17px);line-height:1.2 }
+}
+.board-frame [data-action=move] {
+  --shade:#06473f;--shine:#107164;
+  position:absolute;z-index:3;
+  color:var(--paper);border:1px solid #ffe19b;
+  background:linear-gradient(145deg,var(--shine),var(--shade));
+  box-shadow:inset 0 0 0 3px var(--shade),inset 0 0 0 4px #ffe6a54f,0 2px 10px #0006;
+}
+.board-frame [data-action=move].partial-move { --shade:#542614;--shine:#994921 }
+.board-frame [data-action=move]:hover { filter:brightness(1.16) }
+.vault [data-action=move] {
+  inset:0;min-height:0;flex-direction:column;gap:.65em;line-height:1.18;
+  font-size:clamp(12px,2.1cqw,24px);padding:5%;text-wrap:balance;
+}
+.vault [data-action=move] .icon {
+  width:2.35em;height:2.35em;padding:.45em;border-radius:50%;background:#ffe1a1;color:#352412;
+}
+.vault:has([data-action=move])>:not([data-action=move]) { visibility:hidden }
+.board-frame>[data-action=move] {
+  bottom:12px;left:50%;width:max-content;max-width:75%;transform:translateX(-50%);
+}
+.board-frame>[data-action=move]:active { transform:translate(-50%,1px) }
+
+/* Keep the longest single-word room name intact, even on the small board. */
+#table .room-label[data-id="2"] span {
+  white-space:nowrap;overflow-wrap:normal;hyphens:none;
+  font-size:min(2.65cqw,26px);letter-spacing:-.02em;
+}
+.inquiry .reconstruction h2 {
+  max-width:none;white-space:nowrap;overflow-wrap:normal;
+  font-size:clamp(13px,min(3.15cqw,3.3cqh),34px);
+  letter-spacing:-.02em;line-height:1.12;
+}
+.inquiry .reconstruction.answering h2 { font-size:clamp(15px,3.4cqmin,32px) }
+.inquiry .cards .evidence-14 .card-name,
+#modal .cards .evidence-14 .card-name,.log .cards .evidence-14 .card-name {
+  font-size:clamp(8px,13.25cqi,21px);white-space:nowrap;
+  letter-spacing:-.025em;overflow-wrap:normal;hyphens:none;padding-inline:1px;
+}
+@container room (max-width:570px) or (max-height:510px) {
+  .inquiry .reconstruction:not(.answering) { padding-top:clamp(28px,7cqh,48px) }
+  .inquiry .reconstruction:not(.answering) h2 { left:50%;transform:translateX(-50%);top:1.6cqh;font-size:clamp(14px,4cqmin,20px) }
+  .inquiry .reconstruction .cards .evidence-14 .card-name { font-size:min(13.2cqi,16px) }
+}
+
+/* The three named clues are the reply controls. Unavailable cards stay
+   visible but cannot be clicked, focused or mistaken for a legal answer. */
+.inquiry:has(.answering)::before { background:radial-gradient(#04151f9c,#020d1abf) }
+.inquiry .reconstruction.answering {
+  display:grid;place-items:center;grid-template-rows:minmax(0,1fr);
+  padding:0;gap:0;
+}
+.answer-dialog {
+  width:100%;display:grid;justify-items:center;align-content:center;
+  gap:clamp(16px,4.3cqmin,42px);text-align:center;min-width:0;
+}
+.answer-heading {
+  display:grid;justify-items:center;gap:5px;
+  text-shadow:0 2px 6px #020a13;max-width:94%;
+}
+.answer-heading>span {
+  display:block;color:#ffe09a;font-weight:650;font-size:clamp(13px,2.6cqmin,23px);
+  overflow-wrap:anywhere;
+}
+.inquiry #answer-prompt { color:#fff6e8;font:700 clamp(19px,5cqmin,47px)/1.07 var(--serif) }
+.answer-dialog>p {
+  color:#fff8e4;font-weight:550;font-size:clamp(13px,2.45cqmin,20px);
+  background:#051523c9;border-radius:50px;padding:.55em 1.1em;line-height:1.23;
+  max-width:94%;overflow-wrap:anywhere;
+}
+.answer-dialog>p .icon { margin-right:4px;color:var(--gold);width:1.1em;height:1.1em }
+.inquiry .answering .answer-dialog .answer-strip {
+  --gap:clamp(9px,2.35cqmin,25px);width:min(87cqw,97cqh,754px);
+  grid-row:auto;align-items:center;flex-wrap:nowrap;margin:0;
+}
+.inquiry .answering .answer-strip .clue {
+  grid-template-rows:auto auto auto auto;transform:none;min-width:0;border-radius:8px;
+  box-shadow:0 0 0 2px #ceab72,0 8px 22px #02071290;
+}
+.inquiry .answering .answer-strip span.clue { filter:saturate(.2) brightness(.74);box-shadow:none }
+.inquiry .answering .answer-strip button.clue {
+  box-shadow:0 0 0 3px #ffe298,0 0 24px #fab02985,0 10px 17px #0008;
+  border-color:#3b291c;
+}
+.inquiry .answering .answer-strip button.clue:is(:hover,:focus-visible) {
+  box-shadow:0 0 0 4px #ffecab,0 0 0 7px #1c8776,0 6px 20px #061018;
+}
+.answer-strip .offer {
+  background:#142c3a;color:#ffeaca;font:650 clamp(12px,10cqi,19px)/1.14 system-ui,sans-serif;
+  min-height:2.45em;padding:4px 2px;display:flex;justify-content:center;align-items:center;gap:4px;
+}
+.answer-strip button .offer { background:#ffe3a7;color:#0a3534 }
+.answer-strip button:hover .offer { background:#fff0c9 }
+.answer-strip small {
+  display:block;font:550 clamp(11px,8cqi,15px)/1.18 system-ui,sans-serif;
+  overflow-wrap:anywhere;text-align:center;
+  background:#fff1cf;color:#5e3319;padding:4px;
+}
+.answer-strip small.shown-all { display:none }
+.answer-strip small span { display:flex;justify-content:center;gap:3px;font-weight:700 }
+.answer-strip small bdi { overflow:hidden;white-space:nowrap;text-overflow:ellipsis }
+@media (prefers-reduced-motion:no-preference) {
+  .answer-dialog { animation:offer-cards .22s ease-out both }
+  @keyframes offer-cards { from { opacity:0;transform:scale(.94) translateY(10px) } }
+}
+@container room (max-width:560px) or (max-height:530px) {
+  .inquiry .answering .answer-dialog .answer-strip { width:min(92cqw,95cqh) }
+  .answer-strip .offer { font-size:clamp(10px,11cqi,16px) }
+  .answer-strip .offer .icon { display:none }
+  .answer-strip small { font-size:clamp(10px,9cqi,13px);padding:2px }
+  .inquiry .answering h2 { font-size:15px;top:11px;left:11px }
+  .answer-dialog { gap:clamp(10px,3cqmin,16px);padding-top:15px }
+}
+@container room (max-height:384px) {
+  .inquiry .reconstruction.answering h2 { font-size:13px;top:9px;left:9px }
+  .inquiry .answering .answer-dialog .answer-strip { width:min(91cqw,87cqh) }
+  .answer-dialog { gap:10px;padding-top:20px }
+  .answer-heading { gap:2px }
+  .answer-heading>span,.answer-dialog>p { font-size:12px;line-height:1.1;padding:3px }
+  .answer-strip .offer { min-height:22px }
+}
+@container room (max-height:295px) {
+  .inquiry .answering .answer-dialog .answer-strip { width:min(89cqw,82cqh) }
+  .answer-heading>span { display:none }
+  .answer-dialog { gap:6px }
+  .inquiry #answer-prompt { font-size:16px }
+}
+
+/* Only the two participants get an inspectable face. */
+.inquiry .testimony:has(.receipt) { padding:7px 15px;min-width:0;max-width:90% }
+.receipt { display:flex;align-items:center;justify-content:center;gap:clamp(8px,1.6cqmin,20px) }
+.testimony .receipt .reply {
+  font-size:clamp(14px,2.25cqmin,20px);line-height:1.28;min-width:0;
+  margin:0;text-align:left;overflow-wrap:anywhere;max-width:30em;
+}
+.receipt-player { width:clamp(32px,5.6cqmin,60px);aspect-ratio:1 }
+.receipt-card,.receipt-back {
+  flex:none;width:clamp(44px,6.5cqmin,66px);aspect-ratio:4/5;
+  border:2px solid #edc983;border-radius:5px;overflow:hidden;
+  box-shadow:0 3px 7px #02091c8c;
+}
+.receipt-player .art { width:100%;height:100% }
+button.receipt-card:not([hidden]) {
+  container-type:inline-size;display:grid;grid-template-rows:auto 1fr;gap:0;
+  grid-template-columns:minmax(0,1fr);align-items:stretch;
+  background:var(--band,#153441);color:var(--letter,#fff4d7);
+}
+.receipt-card .art { width:100%;height:auto;aspect-ratio:1 }
+.receipt-card span:last-child {
+  display:grid;place-items:center;border-top:1px solid #eac582;
+  font:700 min(19cqi,12px)/1 var(--serif);white-space:nowrap;
+}
+.receipt-card:is(.evidence-6,.evidence-8,.evidence-15,.evidence-16) span:last-child { font-size:15cqi }
+.receipt-card.evidence-14 span:last-child { font-size:13cqi }
+.receipt-card:hover { outline:2px solid #ffe187;outline-offset:2px }
+.receipt-back {
+  display:grid;place-items:center;color:#eec986;
+  background:repeating-linear-gradient(45deg,#17384b 0 4px,#22455d 4px 7px);
+}
+.inquiry .testimony:has(.receipt) .passed { font-size:clamp(12px,1.9cqmin,16px);margin-top:3px }
+@container room (max-width:545px) or (max-height:450px) {
+  .inquiry .testimony:has(.receipt) { padding:4px 8px;max-width:98% }
+  .testimony .receipt .reply { font-size:clamp(12px,3.5cqmin,16px) }
+}
+@container room (max-height:330px) {
+  .receipt-player { width:30px }
+  .receipt-card,.receipt-back { width:36px }
+  .inquiry .testimony:has(.receipt) .passed { font-size:11px;line-height:1 }
+}
+
+/* The roster is one clockwise list, with the viewer on the opposite side.
+   Both columns share the board row, leaving the centre fully interactive. */
+@media (min-width:720px) and (min-height:561px),(min-width:970px) {
+  .playing .game .roster {
+    grid-area:2/1/3/4;display:grid;pointer-events:none;
+    grid-template-columns:var(--self) minmax(0,1fr) var(--witnesses);
+    grid-template-rows:repeat(var(--opponents),minmax(0,1fr));
+    align-items:center;gap:0 var(--gutter);min-width:0;
+  }
+  .playing .game .roster li { grid-column:3;pointer-events:auto;max-height:100% }
+  .playing .game .roster li .response-mark { right:-4px }
+  .playing .game .roster li .player-medallion { margin-block:3px 5px }
+  .playing .game .roster li.local-seat {
+    grid-area:1/1/-1/2;padding-inline:3px;gap:9px;border-radius:12px;
+  }
+  .playing .game .roster li.local-seat .portrait .art { width:min(calc(var(--self) - 16px),10.2dvh,112px) }
+  .playing .game .roster li.local-seat b { font-size:0 }
+  .playing .game .roster li.local-seat b::after { content:attr(data-self);font-size:clamp(14px,1.35vw,23px) }
+  .playing .game .roster li.local-seat button:hover .portrait { outline:2px solid #f8cf78;outline-offset:3px }
+  .roster .player-token:is(button) { width:100%;border-radius:8px }
+  .roster .card-total { min-height:18px }
+  .roster button.seat-log:not([hidden]) {
+    display:flex;align-items:center;justify-content:center;gap:5px;flex-direction:column;
+    width:100%;min-height:46px;line-height:1.12;padding:6px 1px;
+    font-size:clamp(12px,1.09vw,17px);font-weight:700;border-radius:7px;
+  }
+  .roster button.seat-log:not([hidden]) {
+    color:#ffdf9a;background:#0a2635;border:1px solid #9b8155;gap:4px;
+  }
+  .roster button.seat-log:is(:hover,:focus-visible) { border-color:#ffe9b9;background:#183d49 }
+  .roster :is(button.player-token,.seat-log):active { transform:translateY(1px) }
+}
+@media (min-width:970px) and (max-height:590px) {
+  .playing .game .roster li.local-seat .portrait .art { width:min(5vw,9dvh) }
+  .playing .game .roster li.local-seat { gap:5px }
+  .playing .game .roster li .player-medallion { margin-block:1px 4px }
+  .playing .game .roster li { padding-block:1px }
+}
+/* The 21 rows stay visible while a tablet rotates. Limit the distance
+   between the players so that the numbers sit beside their seats. */
+@media (min-width:720px) and (min-height:561px) and (max-width:969px),
+       (min-width:970px) and (max-aspect-ratio:6/5) {
+  .playing .game .roster { max-height:min(100%,82vw);align-self:center;height:100% }
+  .playing .game .roster li { padding-inline:0;font-size:12px;gap:4px }
+  .playing .game .roster li div { width:100%;overflow:hidden }
+  .playing .game .roster li small { font-size:11px }
+  .playing .game .roster li .portrait .art,
+  .playing .game .roster:has(li:nth-child(6)) li .portrait .art { width:min(calc(var(--witnesses) - 14px),7dvh) }
+  .playing .game .roster li.local-seat { padding-inline:2px }
+  .playing .game .roster button.seat-log:not([hidden]) { font-size:11px }
+  .playing .game .board-space .surface { height:min(100%,82vw);align-self:center }
+}
+.finish-turn .decision:only-child { grid-column:1/-1;justify-content:center }

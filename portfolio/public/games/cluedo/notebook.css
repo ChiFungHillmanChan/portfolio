@@ -1,0 +1,175 @@
+/* Share the label column between the name and the magnifying glass.
+   Neither control sets a minimum height on the 21-row desktop sheet. */
+.notebook tr[data-card] th { position:relative;--lens:max(22px,1.65em) }
+.notebook tr[data-card] th [data-action=note-row] { width:calc(100% - var(--lens)) }
+.notebook tr[data-card] th [aria-disabled=true] { cursor:default;background:none }
+.notebook tr[data-card] th button[data-action=note-zoom] {
+  position:absolute;top:0;right:0;width:var(--lens);height:100%;padding:0;
+  justify-content:center;color:#677366;
+}
+.notebook [data-action=note-zoom] .icon { width:.95em;height:.95em;max-height:85%;stroke-width:2 }
+.notebook [data-action=note-zoom]:is(:hover,:focus-visible) { color:var(--ink) }
+.notebook tr:is([data-card="14"],[data-card="15"],[data-card="16"]) th span:lang(en) { font-size:.94em }
+.notebook tr[data-card="14"] th [data-action=note-row] {
+  container-type:inline-size;
+}
+.notebook tr[data-card="14"] th [data-action=note-row] span:lang(en) {
+  font-size:min(.94em,13.4cqi);letter-spacing:-.025em;white-space:nowrap;
+}
+@media (min-width:720px) and (min-height:561px),(min-width:970px) {
+  .notebook tr { grid-template-columns:minmax(0,40%) repeat(var(--seats),minmax(0,1fr)) }
+}
+@media (max-width:719px),(max-width:969px) and (max-height:560px) and (orientation:landscape) {
+  .playing .sheet .notebook th:first-child { width:9.15em }
+  .notebook tr[data-card] th { --lens:max(25px,1.85em) }
+}
+
+/* The pen follows the width of the clue, clear of every player's box. */
+.notebook tr.highlight th,
+.notebook tr.highlight th button span,
+.detail-name.highlight {
+  background:none;
+  box-shadow:none;
+}
+.notebook tr.highlight th button span,
+.detail-name.highlight {
+  position:relative;
+  display:inline-flex;
+  align-items:center;
+  font-weight:700;
+  color:var(--ink);
+}
+.notebook tr.highlight th button span { height:min(100%,1.6em) }
+.lead-circle {
+  --reach:min(.46em,5px);
+  position:absolute;
+  top:0;
+  left:calc(0px - var(--reach));
+  width:calc(100% + 2 * var(--reach));
+  height:100%;
+  overflow:visible;
+  pointer-events:none;
+  fill:none;
+  stroke:#b02229;
+  stroke-linecap:round;
+  stroke-width:clamp(1.4px,.108em,2.1px);
+}
+.detail-name .lead-circle {
+  --reach:.42em;
+  top:-19%;
+  height:138%;
+}
+.personal .lead-circle { stroke:#344aa2 }
+.notebook .personal.ruled-out th span::after { background:#344aa2 }
+.detail-name.personal.ruled-out { text-decoration-color:#344aa2 }
+
+.pencil-text { position:absolute;clip-path:inset(50%) }
+.pencil {
+  width:1em;height:1em;max-height:100%;fill:none;pointer-events:none;
+  stroke:currentColor;stroke-width:2.45;stroke-linecap:round;stroke-linejoin:round;
+}
+.manual[data-mark="!"],.mark-palette [data-value="!"] { color:#ae3425 }
+/* The same line shape is used for a confirmed mark and for a pencil mark.
+   Each box owns its layout so a long list of numbers never grows a row. */
+[data-action=mark].auto[data-mark="×"] { color:#a54038;font-size:1.13em }
+[data-action=mark].auto .pencil { stroke-width:2.45 }
+[data-action=mark] { position:relative;touch-action:manipulation }
+[data-action=mark]:has(.guess-numbers) {
+  flex-direction:column;gap:0;container-type:size;
+}
+[data-action=mark]:has(.guess-numbers) .pencil {
+  flex:none;width:min(1.15em,100cqw);height:min(1.15em,54cqh);stroke-width:3.1;
+}
+.guess-numbers {
+  --height:min(17px,45cqh);
+  display:block;flex:none;height:var(--height);pointer-events:none;
+  width:min(98cqw,calc(var(--units) * var(--height) / 24));
+}
+.guess-numbers svg {
+  display:block;width:100%;height:100%;fill:none;stroke:currentColor;
+  stroke-width:2.95;stroke-linecap:round;stroke-linejoin:round;
+}
+.guess-numbers:is([data-size="4"],[data-size="5"]) svg { stroke-width:3.35 }
+.note-player { display:inline-block;flex:none;position:relative;vertical-align:middle }
+.notebook .note-player { width:min(30px,80%,3.6dvh);aspect-ratio:1 }
+.notebook thead .note-player .portrait { width:100%;height:100%;display:block }
+.notebook .note-player .seat-index {
+  top:-1px;left:-4px;font-size:clamp(9px,1.16dvh,12px);width:1.38em;height:1.38em;
+  box-shadow:0 0 0 1px #52341878;
+}
+.note-detail .portrait .art { width:38px;height:38px }
+.note-detail .note-player { margin-inline:4px }
+@media (min-width:970px) and (max-height:585px) {
+  .notebook thead .note-player .portrait { display:none }
+  .notebook .note-player { width:100%;height:11px;line-height:1 }
+  .notebook .note-player .seat-index { position:static;width:auto;height:auto;border:none;background:none;box-shadow:none }
+}
+@media (max-width:719px),(max-width:969px) and (max-height:560px) and (orientation:landscape) {
+  .playing .notebook .note-player { width:min(26px,84%) }
+}
+[data-action=mark][aria-expanded=true] { background:#ffe09e;box-shadow:inset 0 0 0 2px var(--teal) }
+.mark-palette {
+  --gap:4px;position:fixed;z-index:60;padding:8px;display:grid;
+  grid-template-columns:repeat(5,minmax(0,1fr));gap:var(--gap);
+  width:min(300px,calc(100vw - 12px));color:var(--ink);
+  background:#fffaea;border-radius:12px;border:1px solid #b49359;
+  box-shadow:0 8px 32px #02162855,0 2px 5px #09233138;
+}
+.mark-palette button {
+  min-width:0;min-height:44px;font-size:24px;line-height:1;color:var(--ink);
+  background:#f4e9cf;border-radius:6px;outline-offset:-2px;touch-action:manipulation;
+}
+.mark-palette [data-value="×"] { color:#a54038 }
+.mark-palette [data-value="✓"] { color:var(--teal) }
+.mark-palette [data-value=""] .pencil { stroke-width:1.8;width:.88em }
+.mark-palette button[aria-pressed=true] { color:#fff8d9;background:var(--teal) }
+.mark-palette button[aria-pressed=true] .art { box-shadow:0 0 0 1px #ffe99c }
+.mark-palette .guess-prompt,.guess-seats { grid-column:1/-1;display:flex;align-items:center;gap:var(--gap) }
+.guess-prompt {
+  justify-content:space-between;padding-left:5px;font-size:14px;font-weight:650;color:#31454a;line-height:1.05;
+}
+.guess-prompt button[data-done] { padding:0 8px;color:var(--teal);font-size:14px;gap:3px;background:none }
+.guess-prompt .icon { stroke-width:2.4 }
+.guess-seats button[data-number] { flex:1;min-height:54px;padding:4px 2px;gap:4px;flex-direction:column;font-size:17px }
+.guess-seats .guess-option { display:inline-flex;align-items:center;gap:2px }
+.guess-seats .art { width:25px;height:25px;border-radius:50%;box-shadow:0 0 0 1px var(--pawn) }
+.guess-seats bdi { max-width:100%;font:600 11px/1.2 system-ui,sans-serif;overflow:hidden;text-overflow:ellipsis;white-space:nowrap }
+@media (hover:hover) {
+  .mark-palette button:not([aria-pressed=true]):hover { background:#ffda8a;color:var(--ink) }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .lead-circle.sketch path { animation:circle-clue .46s ease-out }
+  .pencil.sketch path { animation:circle-clue .19s ease-out }
+  .notebook tr.sketch.ruled-out th span::after { animation:strike-clue .23s ease-out }
+  @keyframes strike-clue {
+    from { clip-path:inset(0 100% 0 0) }
+    to { clip-path:inset(0) }
+  }
+  @keyframes circle-clue {
+    from { stroke-dasharray:1;stroke-dashoffset:1 }
+    to { stroke-dasharray:1;stroke-dashoffset:0 }
+  }
+}
+
+/* Keep the phone index for deductions. A personal circle is only a guess. */
+.notes:not(:has(tbody[data-group="0"] .highlight:not(.personal))) .book-tabs [data-id="0"]::after,
+.notes:not(:has(tbody[data-group="1"] .highlight:not(.personal))) .book-tabs [data-id="1"]::after,
+.notes:not(:has(tbody[data-group="2"] .highlight:not(.personal))) .book-tabs [data-id="2"]::after {
+  content:none;
+}
+.notes .book-tabs button { gap:.28em }
+#app .notes .book-tabs button::after {
+  flex:none;
+  box-sizing:border-box;
+  width:.75em;
+  height:.58em;
+  border:2px solid #b02229;
+  border-radius:51% 49% 53% 47%;
+  transform:rotate(-12deg);
+  background:none;
+  box-shadow:none;
+}
+#app .notes .book-tabs [aria-pressed=true]::after { border-color:#ff9d90 }
+@media (forced-colors:active) {
+  .lead-circle,.personal .lead-circle { stroke:CanvasText }
+}

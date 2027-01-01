@@ -1,0 +1,304 @@
+#opening {
+  width:100vw;height:100dvh;max-width:none;max-height:none;
+  margin:0;padding:0;overflow:hidden;border:0;border-radius:0;
+  color:var(--paper);background:#000;
+}
+#opening::backdrop { background:#000 }
+#opening [hidden] { display:none }
+body:has(#opening[open]) :is(#app,#header) { visibility:hidden }
+.film,.draw-stage {
+  position:absolute;inset:0;display:grid;justify-items:center;
+}
+.film { align-items:end;background:#031323 url('./midnight.webp') center / cover }
+.film video {
+  position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);
+  width:100%;height:100%;object-fit:cover;background:#031323;opacity:0;
+}
+.film:has(video.running),.film.unfolding { background:#041424 }
+.film video.running { opacity:1 }
+/* Stay black during decoding. Start the fade only once playback begins. */
+#opening:not(.studio-opening) .film:not(.brief):not(.unfolding):not(:has(video.running)) { opacity:0 }
+#opening .film:is(.brief,.cinematic),#opening .film:not(.brief):has(video.running) {
+  animation:first-light .3s ease-out both;
+}
+@keyframes first-light { from { opacity:0 } to { opacity:1 } }
+.film-text {
+  z-index:1;text-align:center;width:100%;padding:14vh 24px max(6vh,44px);
+  background:linear-gradient(transparent,#010a19cd 66%);text-shadow:0 2px 8px #000;
+}
+.film video.running + .film-text { animation:opening-credit 4s both }
+.film-text h2 { font-size:clamp(1.6rem,4.5vw,4rem);font-weight:400;color:#ffe3a3 }
+#opening p { font-size:clamp(1rem,1.7vw,1.35rem);margin:12px auto 0;max-width:45em }
+@keyframes opening-credit {
+  0%,82% { opacity:1 }
+  100% { opacity:0 }
+}
+/* Match the table toolbar, including a phone's safe area. Changing Skip
+   to Play or hiding it for the wheel never moves the settings target. */
+#opening .opening-actions {
+  position:absolute;z-index:3;top:env(safe-area-inset-top);
+  right:var(--tools-right,var(--edge-right,12px));height:var(--bar,60px);
+  display:flex;align-items:center;gap:8px;
+}
+#opening .open-settings,.playing #header .open-settings,.skip-film {
+  min-height:44px;padding:0 16px;border:1px solid #eac37b88;border-radius:24px;
+  background:#031425dc;color:var(--paper);box-shadow:0 2px 8px #04142036;
+}
+#opening .open-settings,.playing #header .open-settings {
+  flex:none;width:44px;height:44px;padding:0;color:#ffe5ab;
+}
+#opening .open-settings span,.playing #header .open-settings span { display:none }
+#opening .opening-actions button:focus-visible { outline:2px solid #ffe09a;outline-offset:2px }
+#opening .open-settings .icon,.playing #header .open-settings .icon { width:22px;height:22px }
+@media (hover:hover) {
+  #opening .opening-actions button:hover,.playing #header .open-settings:hover { background:#184254 }
+}
+.opening-map {
+  position:absolute;inset:0;overflow:hidden;pointer-events:none;
+  background:radial-gradient(ellipse at center,#164553,#081927 73%,#040d19);
+}
+.studio-opening .opening-map { background:radial-gradient(ellipse at center,#60262a,#190f1d 80%) }
+.opening-map .floor-plan,.opening-map .floor-plan *,.opening-map .studio-camera { animation:none }
+.opening-map .case-seal { display:none }
+.opening-map:has(.studio-camera) .floor-plan { background:transparent;box-shadow:none }
+.opening-map:has(.studio-camera) :is(.harbour-map,.ink-pins) { display:none }
+.opening-map::after {
+  content:'';position:absolute;inset:0;
+  background:radial-gradient(ellipse at center,#030b189c,#03091670 62%,#01061290);
+  animation:first-light .28s ease-out both;
+}
+.draw-stage {
+  --diameter:min(56dvh,76vw,610px);
+  --title-size:clamp(1.4rem,min(5.6dvh,8vw),3.5rem);
+  /* Keep the pointer still when a long winner's name wraps. */
+  grid-template-rows:calc(var(--title-size) * 1.48 + 2px) var(--diameter) auto;align-items:center;
+  padding-block:calc(env(safe-area-inset-top) + min(5dvh,40px)) env(safe-area-inset-bottom);
+  align-content:center;gap:clamp(25px,5dvh,52px);isolation:isolate;
+}
+.draw-stage::before {
+  position:absolute;inset:0;content:'';z-index:-1;
+  background:repeating-conic-gradient(from 20deg at center,#78ded785 0deg,transparent 4deg 12deg);
+  mask-image:radial-gradient(ellipse,#0006,transparent 70%);
+}
+.draw-stage h2 {
+  font:500 var(--title-size)/1.12 var(--serif);color:#ffe3a3;
+  text-shadow:0 2px 4px #020b15;text-align:center;margin:0;
+  padding:.16em .65em .2em;border-radius:.24em;border:1px solid #f4c875b0;
+  background:linear-gradient(#142631ed,#041220ec);box-shadow:0 3px 16px #0008;
+  max-width:76vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.draw-stage h2:has(bdi) { display:flex;align-items:center;gap:.26em }
+.draw-stage h2:has(.long-name) { font-size:max(16px,calc(var(--title-size) * .67)) }
+.draw-stage h2 bdi { white-space:normal;text-wrap:balance;overflow-wrap:anywhere;min-width:0 }
+.wheel {
+  position:relative;width:var(--diameter);aspect-ratio:1;border-radius:50%;
+  background:linear-gradient(155deg,#fff9c6,#ae6527 38%,#fff9c6 68%,#97662a);
+  box-shadow:0 0 0 2px #755123,0 12px 0 #8b542d,0 19px 45px #000c;
+}
+.wheel::after {
+  content:'';position:absolute;top:-4%;left:45%;width:10%;height:13%;
+  background:linear-gradient(to right,#ffd27d 50%,#fff0b9 50%);
+  clip-path:polygon(50% 0,100% 25%,50% 100%,0 25%);z-index:2;
+}
+.wheel::before {
+  content:'';position:absolute;inset:1%;border-radius:50%;
+  background:repeating-conic-gradient(#f5d084 0deg 1deg,#122939 1deg 6deg);
+}
+.rotor {
+  position:absolute;inset:3.2%;border-radius:50%;
+  box-shadow:0 0 0 3px #ffdd98,inset 0 0 27px #031426bb;
+  animation:spin-wheel 2.9s cubic-bezier(.15,.72,.15,1) .08s both;
+}
+.rotor::after {
+  content:'';position:absolute;inset:3%;border-radius:50%;
+  border:1px solid #ffe4a380;pointer-events:none;
+  background:radial-gradient(closest-side,#0b1b24b0,transparent 60%);
+}
+.hub {
+  position:absolute;inset:39%;border-radius:50%;display:grid;place-items:center;
+  background:radial-gradient(#1d5267,#041424 72%);border:4px double #ffe3a3;box-shadow:0 4px 11px #031421a1;
+}
+.hub .gem { width:62% }
+.slot { position:absolute;width:28%;transform:translate(-50%,-50%);z-index:1 }
+.medal {
+  text-align:center;display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;
+  animation:stay-upright 2.9s cubic-bezier(.15,.72,.15,1) .08s both;
+}
+.medal .portrait {
+  width:76%;aspect-ratio:1;box-shadow:0 0 0 2px #ffde97,0 3px 9px #031428;
+  border-width:4px;
+}
+.medal .portrait .art,.assignment .portrait .art { width:100%;height:100% }
+.medal bdi {
+  z-index:1;font-size:clamp(.78rem,calc(var(--diameter) / 26),1.38rem);
+  color:#fff8de;font-weight:bold;white-space:nowrap;text-overflow:ellipsis;
+  overflow:hidden;max-width:100%;background:#081e2f;border:1px solid #e0b974;border-radius:40px;
+  padding:1px 10px;margin-top:-13%;
+}
+.landed .winner .portrait {
+  box-shadow:0 0 0 4px #fff6bd,0 0 22px 8px #ffdc6a;transform:scale(1.12);
+}
+.draw-stage:not(.landed) .assignment { visibility:hidden }
+.landed .slot:not(.winner) { opacity:.58 }
+.landed .winner .medal bdi { background:#fff2ba;color:#341408;border-color:#fff7de }
+.draw-stage.landed h2 { background:#421714f5;border-color:#ffe5a0;color:#fff0b9 }
+.draw-stage.landed .rotor { animation:none;transform:rotate(var(--finish)) }
+.draw-stage.landed .medal { animation:none;transform:rotate(calc(-1 * var(--finish))) }
+.assignment {
+  display:flex;align-items:center;gap:14px;font:clamp(1rem,3.2dvh,1.75rem) var(--serif);
+  background:#061320ee;border:1px solid #f3cf89b3;border-radius:60px;
+  padding:5px 1em 5px 5px;box-shadow:0 3px 14px #0008;
+}
+.assignment b { color:var(--gold) }
+.assignment .portrait { width:clamp(48px,8dvh,72px);aspect-ratio:1 }
+@keyframes spin-wheel { from { transform:rotate(0) } to { transform:rotate(var(--finish)) } }
+@keyframes stay-upright { from { transform:rotate(0) } to { transform:rotate(calc(-1 * var(--finish))) } }
+@media (prefers-reduced-motion:reduce) {
+  .draw-stage:not(.landed) .wheel::after { visibility:hidden }
+}
+@media (max-height:580px) {
+  .draw-stage { --diameter:49dvh;gap:4dvh }
+  .draw-stage h2 { max-width:60vw }
+  .assignment .portrait { width:36px }
+  .medal bdi { font-size:.7rem;padding:0 5px }
+}
+@media (max-aspect-ratio:1/1) {
+  .draw-stage h2 { max-width:92vw }
+  .assignment { font-size:clamp(1rem,4.8vw,1.75rem);gap:9px;max-width:94vw }
+  .film-text { align-self:end;padding-bottom:12vh }
+}
+
+/* At the end of the dolly the rendered frame is 2112 map units wide.
+   Fit the board itself on narrow displays, allowing the empty wings of the
+   film to bleed off either side. This keeps the ink directly on the walls. */
+#opening .film.overhead video {
+  top:50%;width:min(177.778dvh,186vw);height:min(100dvh,104.625vw);
+  transition:width 1.46s ease-in-out,height 1.46s ease-in-out,top 1.46s ease-in-out;
+}
+.unfolding .film-text { visibility:hidden }
+#opening .unfolding video { opacity:0;transition:opacity .65s ease-out }
+.floor-plan {
+  position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
+  width:min(90.236dvh,94.41vw);aspect-ratio:1072 / 1080;
+  background:url('./manor.webp') center/100% 100% no-repeat;
+  box-shadow:0 0 10vmin #0d717b57;
+  animation:plan-arrival .52s both;
+}
+.floor-plan>svg { width:100%;height:100%;display:block }
+.ink-room>rect {
+  stroke:#ffdf90;stroke-width:5;stroke-dasharray:1;
+  fill:#123f52;fill-opacity:.24;
+  animation:ink-line .69s var(--stagger) both;
+}
+.ink-room g,.ink-pins { animation:plan-arrival .34s calc(.28s + var(--stagger, .35s)) both }
+.ink-room g rect { fill:#081d30;stroke:#f1c87c;stroke-width:2 }
+.ink-room text { fill:#ffedbe;font:600 30px var(--serif) }
+.case-seal {
+  position:absolute;left:51%;top:51.6%;transform:translate(-50%,-50%);
+  width:13.2%;aspect-ratio:1;display:grid;place-items:center;
+  border-radius:50%;border:4px double #edc781;
+  background:radial-gradient(ellipse,#287583,#041424 72%);
+  animation:seal-case 1.65s ease-in-out both;
+}
+.case-seal .gem { width:68%;height:auto }
+@keyframes plan-arrival { from { opacity:0 } to { opacity:1 } }
+@keyframes ink-line {
+  from { stroke-dashoffset:1;fill-opacity:0 }
+  to { stroke-dashoffset:0;fill-opacity:.24 }
+}
+@keyframes seal-case {
+  0%,8% { opacity:0;transform:translate(-50%,-50%) scale(.4) }
+  46%,72% { opacity:1;transform:translate(-50%,-50%) scale(1) }
+  100% { transform:translate(-50%,-50%) scale(1.26);box-shadow:0 0 0 58vmax #041424e8 }
+}
+.draw-stage.from-plan .wheel { animation:unseal-wheel .46s cubic-bezier(.18,.7,.26,1) both }
+.draw-stage.from-plan h2,.draw-stage.landed .assignment { animation:plan-arrival .32s both }
+@keyframes unseal-wheel {
+  from { transform:scale(.28);opacity:.4 }
+  to { transform:scale(1);opacity:1 }
+}
+
+/* With the story off, the last overhead shot dissolves into a live plan
+   within one second. Keep the labels readable even without a video decoder. */
+#opening .brief { background:#041424 }
+#opening .brief .film-text { display:none }
+#opening .brief video {
+  z-index:1;transition:none;animation:brief-shot 1s linear both;
+}
+#opening .brief video:not(.running) { visibility:hidden }
+.brief .floor-plan { animation:plan-arrival .38s .11s both }
+.brief .case-seal { transform:translate(-50%,-50%) }
+.brief .ink-room>rect { animation:ink-line .35s .45s both }
+.brief .ink-room g,.brief .ink-pins,.brief .case-seal { animation:plan-arrival .22s .59s both }
+@keyframes brief-shot {
+  0%,52% { opacity:1 }
+  82%,100% { opacity:0 }
+}
+
+/* Keep the illustrated title and map available without a WebGL context. */
+#opening.studio-opening .film {
+  background:radial-gradient(ellipse at center,#762324,#250e19 62%,#110b13);
+}
+.studio-opening .film::before,.studio-opening .film::after {
+  content:'';position:absolute;left:0;right:0;top:3dvh;height:1.5vmin;
+  background:repeating-linear-gradient(90deg,#f5cf8e70 0 2.3vmin,transparent 2.3vmin 4vmin);
+}
+.studio-opening .film::after { top:auto;bottom:3dvh }
+#opening.studio-opening .film-text {
+  align-self:center;padding:0 7vw;background:none;mix-blend-mode:screen;animation:studio-credit 3.5s both;
+}
+.studio-opening .film-text img {
+  width:min(84vw,104dvh,850px);height:min(28vw,35dvh,285px);object-fit:contain;
+  display:block;margin:0 auto 3dvh;
+}
+#opening.studio-opening .film-text h2 {
+  font-size:clamp(22px,4.6dvh,52px);font-weight:700;letter-spacing:.12em;
+}
+#opening.studio-opening .film-text p { text-wrap:balance;max-width:33em }
+@keyframes studio-credit {
+  0%,100% { opacity:0 }
+  10%,90% { opacity:1 }
+}
+.studio-opening .floor-plan {
+  width:min(88dvh,99vw);aspect-ratio:1;background:#210f18;box-shadow:0 0 9vmin #0009;
+}
+.studio-opening .harbour-map { width:100%;height:100%;position:absolute;inset:0 }
+.studio-opening .floor-plan>svg { position:relative }
+.studio-opening .ink-room g rect { fill:#260f0ae6;stroke:#f3c686;stroke-width:1.5 }
+.studio-opening .ink-room text { font-size:24px }
+.studio-opening:lang(zh-HK) .ink-room text { font-size:30px }
+.studio-camera { position:absolute;inset:0;width:100%;height:100%;animation:plan-arrival .33s both }
+#opening.studio-opening .film.cinematic { background:#0e0d16 }
+.studio-opening .cinematic::before {
+  z-index:1;inset:0;height:auto;pointer-events:none;
+  background:radial-gradient(ellipse at center,transparent 42%,#02071062 100%);
+}
+.studio-opening .cinematic::after {
+  inset:auto 0 0;z-index:1;height:38dvh;pointer-events:none;
+  background:linear-gradient(transparent,#09060fa8 65%,#09060fee);
+  animation:street-credits 3.65s both;
+}
+.studio-opening .cinematic .floor-plan { z-index:2;box-shadow:none;background:transparent }
+.studio-opening .cinematic.sets-ready :is(.harbour-map,.ink-pins) { display:none }
+.studio-opening .cinematic.unfolding::before { opacity:0;transition:opacity .6s }
+#opening.studio-opening .cinematic .film-text {
+  align-self:end;z-index:2;animation:street-credits 3.65s both;
+  padding:10dvh 6vw max(4dvh,env(safe-area-inset-bottom));
+}
+#opening.studio-opening .cinematic .film-text img {
+  width:min(42vw,38dvh,405px);height:auto;margin:0 auto 1.3dvh;mix-blend-mode:screen;
+}
+#opening.studio-opening .cinematic .film-text h2 { font-size:clamp(16px,2.7dvh,27px) }
+#opening.studio-opening .cinematic .film-text p { margin-top:.25em;font-size:clamp(15px,2dvh,21px) }
+@keyframes street-credits {
+  0%,100% { opacity:0 }
+  10%,82% { opacity:1 }
+}
+.studio-opening .hub {
+  background:radial-gradient(#b62928,#69121c);color:#ffe9a8;
+  font:700 calc(var(--diameter) * .12)/1 var(--serif);
+}
+.studio-opening .medal bdi,.studio-opening .skip-film { background:#370d15 }
+.studio-opening .draw-stage::before {
+  background:repeating-conic-gradient(from 20deg,#ffd59385 0deg,transparent 4deg 12deg);
+}

@@ -1,0 +1,322 @@
+/* Shared pre-deal controls. During play Settings only contains personal preferences. */
+.game-settings { margin-top:18px;text-align:left;min-width:0 }
+.game-settings legend { color:var(--ink);font:bold 1.35rem/1.2 var(--serif);margin:0 0 8px }
+.game-settings .setting { gap:8px;min-height:51px }
+.game-settings .difficulty { min-height:56px }
+.game-settings select { max-width:49%;width:8rem;cursor:pointer }
+.game-settings :disabled { opacity:1;cursor:default;-webkit-text-fill-color:currentColor }
+.game-settings small,.game-settings .host-only {
+  display:block;font-size:.84rem;line-height:1.36;color:#485e5e;max-width:40ch;
+}
+.game-settings .difficulty+small { margin:0 0 10px;text-align:right;max-width:none }
+.game-settings .host-only { margin-top:9px;font-weight:650 }
+#settings .game-settings { padding-block:0 14px }
+#settings .game-settings legend { font-size:1.25rem }
+#settings .setting,.setting-links { min-height:52px }
+#settings .difficulty+small { margin-block:4px 8px }
+@media (max-height:720px),(max-width:500px) {
+  #settings .game-settings { margin-top:10px }
+  #settings .setting,.setting-links { min-height:46px }
+  #settings .setting select { min-height:40px;padding:5px 9px }
+}
+
+/* Friends share a stage from entering a code through the waiting room. */
+.station:is(.room-entry,.waiting) #app {
+  min-height:100dvh;padding:max(60px,env(safe-area-inset-top)) max(3vw,env(safe-area-inset-right)) max(15px,env(safe-area-inset-bottom)) max(3vw,env(safe-area-inset-left));
+  display:grid;place-items:center;grid-template-columns:minmax(0,1fr);
+}
+.station:is(.room-entry,.waiting) #app::before { height:100%;background-position:center 60% }
+.station:is(.room-entry,.waiting) #app::after {
+  height:100%;background:linear-gradient(160deg,#07172ac9,#071f2cb3 50%,#071627de);
+}
+.station:is(.room-entry,.waiting) #header {
+  width:auto;top:0;left:auto;right:0;padding:max(10px,env(safe-area-inset-top)) max(3vw,env(safe-area-inset-right)) 0 0;
+}
+.station:is(.room-entry,.waiting) #header .plain { min-height:44px;min-width:44px;font-size:1rem }
+.station:is(.room-entry,.waiting) .poster { display:none }
+/* One fixed ticket for both actions. The two details panels share a grid
+   cell so the taller one sets the height in either language and orientation. */
+.station.room-entry .boarding { width:min(852px,100%);grid-column:1;margin:auto;gap:14px }
+.room-entry .ticket { padding:clamp(24px,3.15vw,42px) }
+.room-entry #entry {
+  --field-height:clamp(46px,6.5dvh,54px);
+  --room-gap:clamp(18px,2.6dvh,26px);
+  --stub:clamp(20px,3.1vw,42px);
+  min-width:0;display:grid;column-gap:var(--stub);
+  grid-template-columns:minmax(0,1fr) minmax(0,1.13fr);
+  grid-template-areas:'tabs tabs' 'access details' 'submit details';
+}
+#entry .tabs { grid-area:tabs;margin-bottom:var(--room-gap) }
+#entry .tabs button { min-height:44px;font:700 clamp(18px,2.2vw,24px)/1.2 var(--serif) }
+#entry .seat-form { grid-area:access;align-self:end;display:grid;gap:var(--room-gap);min-width:0 }
+#entry .room-field { min-width:0 }
+#entry .room-field>label,#entry .room-field>span,#entry .room-count legend {
+  display:block;font-weight:650;font-size:.96rem;margin:0 0 7px;
+}
+#entry .room-field input,#entry .room-issued,#entry .numbers span {
+  height:var(--field-height);min-height:var(--field-height);
+}
+#entry .room-field input { font-size:16px }
+#entry .room-issued {
+  display:flex;align-items:center;gap:10px;padding-inline:14px;font-size:.94rem;
+  background:#f4e7c9;color:#415950;border:1px dashed #bca576;border-radius:6px;
+}
+#entry .room-count,#entry .host-details { margin:0 }
+#entry .room-details {
+  grid-area:details;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);
+  align-items:center;border-left:1px dashed var(--rule);padding-left:var(--stub);
+}
+#entry .room-details>* { grid-area:1/1 }
+#entry .room-details>[inert] { visibility:hidden;pointer-events:none }
+#entry .game-settings { margin:var(--room-gap) 0 0 }
+#entry .game-settings legend { margin-bottom:0 }
+#entry .game-settings .setting { min-height:45px }
+#entry .game-settings .difficulty+small { margin:0 0 5px }
+#entry .entry-options { display:none }
+#entry .guest-details {
+  display:grid;justify-items:center;gap:clamp(13px,2.5dvh,22px);
+  color:var(--teal);text-align:center;align-content:center;min-width:0;
+}
+.guest-details>b { font:700 1.4rem/1.2 var(--serif);color:var(--ink) }
+.guest-details p { margin:0;color:#495c57;font-size:.95rem;text-wrap:balance;max-width:28ch }
+.guest-cast {
+  display:grid;width:min(100%,270px,35dvh);grid-template-columns:repeat(3,1fr);
+  gap:clamp(8px,1.6dvh,14px);
+}
+.guest-cast>span {
+  display:block;aspect-ratio:1;min-width:0;overflow:hidden;border-radius:50%;
+  border:2px solid var(--pawn);box-shadow:0 0 0 2px #ead39e,0 3px 7px #381b1136;
+}
+.guest-cast .art { width:100%;height:100% }
+#entry .room-submit { grid-area:submit;align-self:start }
+#entry .perforation { margin:var(--room-gap) 0 }
+#entry .primary { width:100%;min-height:var(--field-height);height:auto }
+@media (min-width:720px) and (max-height:665px) {
+  .room-entry .ticket { padding:18px 25px }
+  .room-entry #entry { --room-gap:12px;--field-height:44px }
+  #entry .game-settings .setting { min-height:43px }
+  #entry .tabs button { padding-bottom:7px }
+}
+@media (min-width:970px) and (max-height:520px) {
+  .room-entry #entry .game-settings { display:none }
+  .room-entry #entry .entry-options { display:flex;width:100%;margin-top:15px;min-height:44px;color:var(--teal) }
+  .station.room-entry #app { padding-block:48px 10px }
+}
+
+/* The cast and guest book share a common centre line with the room ticket. */
+.station.waiting #app { padding-top:max(18px,env(safe-area-inset-top));align-items:center }
+.station.waiting #app::after {
+  background:linear-gradient(0deg,#031325f7 0%,#061a2c82 64%,#021627c9 100%),
+    radial-gradient(ellipse at 54% 20%,#0e304770 20%,#011328c7 93%);
+}
+.station.waiting .boarding {
+  width:min(1180px,100%,147dvh);grid-column:1;margin:auto;gap:5px;text-align:left;min-width:0;
+}
+.lobby {
+  --space:clamp(12px,1.95dvh,25px);--pad:clamp(16px,1.8vw,28px);
+  min-width:0;display:grid;grid-template-columns:minmax(0,1fr);gap:var(--space);
+}
+.lobby-pages { display:contents }
+.lobby-tabs { display:none }
+.invite-block,.waiting-title,.start-case,.trade { display:flex;align-items:center;gap:15px;justify-content:space-between }
+.invite-block { padding-right:110px }
+.waiting-title h1 {
+  font:normal clamp(36px,4.1vw,63px)/1.05 var(--serif);
+  color:#ffe5b3;letter-spacing:-.035em;text-shadow:0 3px 8px #001220;
+}
+.waiting-title .gem { width:clamp(36px,3.7vw,53px) }
+button.copy-ticket:not([hidden]) {
+  gap:0;min-height:58px;
+  color:var(--gold);border-radius:7px;
+  background:linear-gradient(105deg,#103b48f2,#082436ed);
+  border:1px solid #eac379b3;box-shadow:inset 0 0 0 3px #092131;
+}
+.copy-ticket>span:first-child { padding:5px 19px 6px;text-align:left }
+.copy-ticket small { display:block;letter-spacing:.15em;font-size:.68rem;text-transform:uppercase }
+.room-code { display:block;font:700 clamp(23px,2vw,32px)/1.02 var(--serif);letter-spacing:.13em;color:#fff8da }
+.copy-ticket>span+span {
+  border-left:1px dashed #eac37994;display:flex;align-items:center;gap:7px;
+  align-self:stretch;font-size:.94rem;padding-inline:18px;
+}
+.copy-ticket:hover>span+span { background:#d5ac5a1c }
+.casting .row { margin-bottom:10px }
+.casting h2,.seats h2,.guest-book legend { font:normal clamp(22px,2vw,29px)/1.12 var(--serif) }
+.casting h2 { color:var(--paper) }
+.lobby .shuffle,.lobby .add-bot {
+  padding:6px 3px;min-height:42px;font-size:.97rem;color:var(--teal);
+}
+.casting .shuffle { color:#ffda91 }
+.shuffle:hover,.add-bot:hover { text-decoration:underline;text-underline-offset:4px }
+.cast-list {
+  display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:clamp(10px,1.4vw,20px);
+  perspective:1100px;
+}
+.cast-choice:not([hidden]) {
+  position:relative;display:block;width:100%;min-width:0;text-align:center;
+  background:linear-gradient(0deg,#091e30,#1a3a4a);border:1px solid #d8b47bba;
+  border-radius:9px;color:var(--paper);box-shadow:0 7px 17px #0310209c;
+  transition:transform .17s,box-shadow .17s;
+}
+.cast-choice:disabled { -webkit-text-fill-color:currentColor;opacity:1 }
+.cast-choice .painting { display:block;position:relative;width:100%;aspect-ratio:1;overflow:hidden;border-radius:8px 8px 0 0 }
+.cast-choice .painting::after {
+  content:'';position:absolute;inset:4px;pointer-events:none;border:1px solid #ffdf9da6;border-bottom:0;
+  clip-path:polygon(0 0,100% 0,100% 83%,0 83%);
+}
+.cast-choice .art,.seat-face .art { width:100%;height:100% }
+.painting strong {
+  position:absolute;inset:auto 0 0;padding:22% 3px 5%;font:normal clamp(21px,2vw,32px)/1 var(--serif);
+  background:linear-gradient(transparent,#041121d9 62%,#031123ee);color:#fff8e6;text-shadow:0 2px 4px #000;
+}
+.cast-choice .played-by {
+  display:flex;align-items:center;justify-content:center;gap:5px;
+  border-top:3px solid var(--pawn);min-width:0;height:37px;font-size:.95rem;
+}
+.cast-choice .played-by bdi,.identity bdi { overflow:hidden;white-space:nowrap;text-overflow:ellipsis }
+.cast-choice .played-by bdi { max-width:calc(100% - 36px) }
+.cast-choice .played-by .icon { width:1em;height:1em;color:var(--gold) }
+.cast-choice.vacant .played-by { color:#c5d7dc;font-weight:450 }
+.cast-choice.mine {
+  border-color:#ffe197;transform:translateY(-3px);
+  box-shadow:0 0 0 2px #ffd780,0 0 23px #ffcf663d,0 7px 19px #001021;
+  background:linear-gradient(90deg,#dcac59,#ffe3a3,#ebbe68);color:var(--night);
+}
+.cast-choice.mine .played-by { border-color:#ffe19c;font-weight:800 }
+.cast-choice .selected {
+  display:grid;place-items:center;position:absolute;top:5%;right:5%;z-index:1;width:23%;max-width:36px;
+  aspect-ratio:1;border-radius:50%;background:#ffe09c;color:#073b40;
+  box-shadow:0 2px 7px #0014259c;border:1px solid #71481d;
+}
+.selected .icon { width:75%;height:75%;stroke-width:3 }
+.cast-choice.dealt { animation:choose .38s cubic-bezier(.22,.82,.35,1) }
+@keyframes choose {
+  from { filter:brightness(1.35);transform:translateY(3px) rotateY(-35deg) scale(.93) }
+  to { filter:brightness(1);transform:translateY(-3px) }
+}
+@media (hover:hover) {
+  .cast-choice:enabled:hover { transform:translateY(-5px);box-shadow:0 0 0 1px #f5ce87,0 5px 17px #000b }
+  .cast-choice.vacant:hover .played-by { color:#fff3ba }
+}
+.guest-book {
+  position:relative;display:grid;grid-template-columns:minmax(0,1.8fr) minmax(270px,1fr);
+  align-items:start;min-width:0;gap:var(--pad);color:var(--ink);
+  background:linear-gradient(125deg,#fff8e4,#f8ebca);border:1px solid #ebce95;
+  border-radius:11px;padding:calc(var(--pad) * .64) var(--pad) calc(var(--pad) * .74);
+  box-shadow:inset 0 0 0 4px #fff1d1,inset 0 0 0 5px #c59856,0 7px 20px #01102091;
+}
+.guest-book .game-settings { margin:5px 0 0;padding-left:var(--pad);border-left:1px dashed #b89964 }
+.guest-book legend { margin-bottom:6px }
+.guest-book .setting { min-height:44px;font-size:.96rem }
+.guest-book .difficulty { min-height:50px }
+.guest-book .difficulty select { min-height:40px;padding-block:4px }
+.guest-book .difficulty+small { margin-bottom:7px }
+.seats h2 span { font:650 .86rem/1 system-ui,sans-serif;color:var(--teal);margin-left:7px;white-space:nowrap }
+.seats ol {
+  padding:0;margin:6px 0 0;list-style:none;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 14px;
+}
+.seats li { display:flex;min-width:0;align-items:center;min-height:55px;gap:8px;border-top:1px solid #cbb99191 }
+.seat-number { width:1.1em;color:#665944;font:normal 1.12rem var(--serif);text-align:center;flex:none }
+.seat-face { display:grid;place-items:center;background:#132e3c;color:white;width:38px;aspect-ratio:1;flex:none;border-radius:50%;overflow:hidden;border:2px solid var(--pawn) }
+.seats .identity { min-width:0;flex:1;line-height:1.25 }
+.identity b { display:flex;gap:5px;align-items:center;font-size:1rem }
+.identity em { flex:none;font-size:.76rem;font-style:normal;color:var(--teal) }
+.identity small { display:flex;align-items:center;gap:4px;font-weight:450;color:var(--muted);font-size:.83rem }
+.identity small .icon { color:#94651a }
+.seats li button { min-width:40px;min-height:44px;color:var(--teal);font-size:.91rem }
+.seats li .remove { color:#8f3834 }
+.seats li button:hover { background:#1138290e;border-radius:5px }
+.seats .empty .seat-face { background:transparent;border:1px dashed #9f8e70;color:#7c755d }
+.seats .empty b { color:#675f51;font-weight:450 }
+.lobby .add-bot { margin-top:2px }
+.start-case { gap:10px;justify-content:center }
+.start-case .primary,.start-case>b {
+  display:flex;align-items:center;justify-content:center;border-radius:7px;
+  min-height:54px;width:min(100%,380px);padding:8px 12px;font-size:1.19rem;
+  color:#092536;background:linear-gradient(#ffe39a,#dfad57);box-shadow:0 3px 0 #785524;
+}
+.start-case .primary:enabled:hover { background:linear-gradient(#ffefbe,#ebc173) }
+.start-case .primary:disabled,.start-case>b {
+  color:#fff2d5;background:#123847d9;box-shadow:none;border:1px solid #c6af7b85;
+}
+.start-case>span { flex:1;color:#eedebd;font-size:.96rem }
+.waiting .room-links { justify-content:flex-start;gap:18px;color:#ecdcc3 }
+.room-links button { min-height:42px }
+.trade { margin:0;justify-content:flex-end;padding:5px 15px;border:1px solid #f9d690;background:#0a3749;border-radius:6px }
+.trade span { margin-right:auto;overflow-wrap:anywhere }
+.trade button { padding:6px;min-height:41px }
+.trade [data-action=accept-swap] { color:var(--gold) }
+
+
+@media (min-width:970px) and (max-height:790px) {
+  .lobby { --space:10px;--pad:17px }
+  .station.waiting .boarding { width:min(100%,1120px,150dvh) }
+  .casting .row { margin-bottom:5px }
+  .cast-choice .played-by { height:32px;font-size:.88rem }
+  .seats li { min-height:48px }
+  .guest-book .setting { min-height:42px }
+  .guest-book .difficulty { min-height:48px }
+  .start-case .primary,.start-case>b { min-height:48px }
+  .waiting .room-links button { min-height:37px }
+}
+@media (max-width:1099px) {
+  .lobby { --pad:16px }
+  .seats ol { gap:0 9px }
+  .seats li { gap:5px }
+  .seat-face { width:32px }
+  .seat-number { font-size:1rem }
+  .seats li button { min-width:36px }
+  .seats .identity b { font-size:.94rem }
+  .seats .identity small { font-size:.77rem }
+  .guest-book .game-settings { padding-left:15px }
+  .guest-book .setting { font-size:.91rem }
+  .cast-choice .played-by { font-size:.87rem }
+  .lobby .shuffle { font-size:.9rem }
+  .copy-ticket>span { padding-inline:12px!important }
+}
+@media (max-width:969px) {
+  .station.waiting .boarding { width:min(100%,800px) }
+  .invite-block { padding-right:54px }
+  .station.waiting #header .plain span { display:none }
+  .cast-choice .played-by { height:32px }
+  .seats ol { grid-template-columns:minmax(0,1fr) }
+  .seats li { gap:8px;min-height:51px }
+  .guest-book { grid-template-columns:minmax(0,1.25fr) minmax(244px,1fr) }
+  .seat-face { width:36px }
+  .seats li button { min-width:42px }
+  .guest-book .setting { min-height:52px }
+  .start-case .primary,.start-case>b { width:47%;font-size:1.03rem }
+}
+@media (max-width:719px) {
+  .station.waiting #app { padding-inline:max(4vw,env(safe-area-inset-left)) max(4vw,env(safe-area-inset-right));align-items:start }
+  .station.waiting .boarding { width:min(100%,515px) }
+  .station.waiting #app::before { height:90dvh;mask-image:linear-gradient(black 60%,transparent) }
+  .invite-block { display:grid;justify-content:stretch;padding-right:0;gap:14px }
+  .waiting-title { gap:8px;justify-content:flex-start;padding-right:45px }
+  .waiting-title .gem { width:29px }
+  .waiting-title h1 { font-size:clamp(25px,7.5vw,38px) }
+  button.copy-ticket:not([hidden]) { justify-content:space-between }
+  .copy-ticket>span+span { font-size:.86rem }
+  .copy-ticket .room-code { font-size:23px }
+  .casting h2,.seats h2,.guest-book legend { font-size:1.26rem }
+  .casting .row { gap:6px }
+  .casting .shuffle { font-size:.83rem;gap:5px;line-height:1.22;min-width:32% }
+  .cast-list { grid-template-columns:repeat(3,minmax(0,1fr));gap:13px 10px }
+  .cast-choice .played-by { font-size:.82rem }
+  .casting .row { margin-bottom:7px }
+  .casting .painting strong { font-size:1.2rem }
+  .guest-book { display:block;padding:12px 17px 20px }
+  .guest-book .game-settings { border:none;margin-top:15px;padding:0 }
+  .guest-book .setting { min-height:48px }
+  .seats li { min-height:50px }
+  .start-case { display:grid;grid-template-columns:1fr;text-align:center;gap:9px }
+  .start-case .primary,.start-case>b { width:100% }
+  .waiting .room-links { justify-content:center }
+  .trade { flex-wrap:wrap;gap:6px 12px;padding-top:12px }
+  .trade span { width:100% }
+}
+@media (max-width:370px) {
+  .waiting-title h1 { font-size:23px }
+  .casting h2 { font-size:1.08rem }
+  .casting .shuffle { font-size:.76rem }
+  .copy-ticket>span+span { padding-inline:9px!important;font-size:.8rem }
+}

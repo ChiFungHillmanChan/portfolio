@@ -1,0 +1,290 @@
+/* The two covers sit on the same felt. Keep this screen separate from
+   the selected board's lobby so neither game's controls show through. */
+.choosing-board {
+  min-height:100svh;
+  background:
+    repeating-linear-gradient(45deg,transparent 0 2px,#c7ffd004 2px 3px),
+    repeating-linear-gradient(-45deg,transparent 0 2px,#00000009 2px 3px),
+    radial-gradient(ellipse at 48% 36%,#174b45,#092c2c 56%,#041b20);
+}
+.choosing-board #header {
+  position:absolute;top:max(10px,env(safe-area-inset-top));right:max(4vw,env(safe-area-inset-right));
+}
+.choosing-board .open-settings { min-height:44px;font-size:1rem }
+.choosing-board #app {
+  display:grid;place-items:center;min-height:100svh;
+  padding:max(62px,env(safe-area-inset-top)) max(5vw,env(safe-area-inset-right)) max(30px,env(safe-area-inset-bottom)) max(5vw,env(safe-area-inset-left));
+}
+.board-picker { width:min(1260px,100%,159svh);min-width:0 }
+.board-picker h1 {
+  display:flex;gap:.6em;align-items:center;justify-content:center;text-align:center;
+  color:#ffe4ac;font:700 clamp(32px,4vw,60px)/1.13 var(--serif);text-shadow:0 3px 4px #001614;
+  margin-bottom:clamp(30px,6svh,70px);
+}
+.board-picker h1::before,.board-picker h1::after {
+  content:'';height:9px;width:min(16vw,155px);
+  background:linear-gradient(90deg,transparent,#dcb774);
+  clip-path:polygon(0 41%,88% 41%,88% 59%,0 59%,0 41%,90% 41%,95% 0,100% 50%,95% 100%,90% 59%,0 59%);
+}
+.board-picker h1::after { transform:rotate(180deg) }
+.board-boxes { display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:clamp(20px,4vw,60px) }
+button.board-box {
+  --edge:#ba995d;--base:#0e2e41;--side:#071b27;
+  display:flex;flex-direction:column;gap:0;position:relative;isolation:isolate;
+  background:var(--base);border:1px solid var(--edge);border-radius:9px;
+  transform:rotate(-1.15deg);box-shadow:0 2px #2d251c,0 5px var(--side),0 6px #856d43,0 10px var(--side),0 12px 8px #0005,0 20px 42px #0007;
+  transition:transform .18s,box-shadow .18s;
+}
+button.board-box.featured-studio { --base:#781a18;--side:#390d0e;transform:rotate(1.15deg) }
+button.board-box:disabled { opacity:1;cursor:not-allowed }
+.board-box:disabled .box-cover>img:first-child { filter:saturate(.74) brightness(.78) }
+.box-spine .coming-soon {
+  display:inline-flex;align-items:center;gap:.38em;white-space:nowrap;
+  background:#ffe2a1;color:#501918;border-radius:.24em;padding:.28em .56em;
+  box-shadow:0 2px 0 #44100e,inset 0 0 0 1px #fff3c6;
+  font:750 max(11px,.72em)/1.15 system-ui,sans-serif;
+}
+.box-spine .coming-soon .icon { width:1em;height:1em;color:inherit }
+.box-cover { display:block;position:relative;aspect-ratio:1.5;width:100%;overflow:hidden;border-radius:8px 8px 0 0 }
+.box-cover>img:first-child {
+  position:absolute;inset:0;width:100%;height:100%;object-fit:cover;
+}
+.box-cover::after {
+  position:absolute;content:'';inset:0;pointer-events:none;
+  box-shadow:inset 0 0 0 5px #040e1a66,inset 0 0 0 6px #f7d79885,inset 0 0 20px #04121550;
+}
+.manor-logo {
+  position:absolute;inset:6% auto auto 0;width:46%;display:grid;justify-items:center;gap:.15em;
+  font:normal small-caps min(3.65vw,50px,6.2svh)/.9 var(--serif);color:#ffe4aa;
+  text-shadow:0 2px #92632a,0 3px 5px #010e1f,0 0 14px #001626;
+}
+.manor-logo .gem { width:.87em }
+.manor-logo:lang(zh-HK) { font-weight:700;line-height:1.1 }
+.studio-logo { width:100%;height:auto;display:block;mix-blend-mode:screen }
+.box-cover .studio-logo {
+  position:absolute;width:39%;top:9%;left:3%;transform:rotate(-6deg);
+}
+.box-spine {
+  width:100%;padding:clamp(12px,2.2svh,23px) 5%;display:flex;align-items:center;justify-content:space-between;
+  border-top:2px solid var(--edge);color:#ffebc6;font:700 clamp(17px,1.8vw,26px)/1.2 var(--serif);
+  text-align:left;gap:10px;box-shadow:inset 0 2px #14101480,inset 0 -3px #080e154d;
+}
+.box-spine .icon { color:#ffda8e }
+.board-box:focus-visible { outline-color:#ffdc97;outline-offset:7px }
+@media (hover:hover) and (prefers-reduced-motion:no-preference) {
+  button.board-box:enabled:hover { transform:translateY(-7px);border-color:#ffeda8 }
+}
+.picker-links {
+  display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:10px 32px;
+  margin-top:clamp(30px,6svh,68px);
+}
+.picker-links a,.picker-links button {
+  color:var(--paper);font-size:1rem;min-height:44px;
+  display:inline-flex;align-items:center;gap:.52em;text-decoration:none;font-weight:600;
+}
+.picker-links a:hover { text-decoration:underline;text-underline-offset:4px }
+.picker-links .icon { color:var(--gold) }
+@media (max-width:720px) and (orientation:portrait) {
+  .choosing-board #app { padding-block:max(48px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-bottom)) }
+  .board-picker { width:min(100%,max(235px,64svh - 184px)) }
+  .board-picker h1 { font-size:clamp(26px,4svh,42px);margin-bottom:2.35svh }
+  .board-boxes { grid-template-columns:100%;gap:max(26px,3.5svh) }
+  .box-spine { padding:10px 5%;font-size:clamp(15px,1.9svh,20px) }
+  .picker-links { margin-top:15px;gap:0 16px }
+  .picker-links .tabletop-notes { margin-top:4px }
+  .picker-links a,.picker-links button { font-size:.9rem }
+  .manor-logo { font-size:min(8vw,4.1svh) }
+}
+@media (max-height:560px) and (orientation:landscape) {
+  .choosing-board #app { padding-block:16px 6px }
+  .board-picker { width:min(100%,161svh) }
+  .board-picker h1 { font-size:clamp(20px,6svh,30px);margin-bottom:16px }
+  .box-spine { padding:7px 5%;font-size:14px }
+  .picker-links { margin-top:15px;gap:0 16px }
+  .picker-links .tabletop-notes { flex:0 1 auto;margin:0 }
+}
+@media (prefers-reduced-motion:reduce) {
+  button.board-box { transition:none }
+}
+
+/* The studio's title and poster are separate, so the control ticket
+   can move underneath them on phones without hiding the cast. */
+:root[data-scene=studio] {
+  --night:#071e20;--paper:#ffedcb;--teal:#07564d;--gold:#f5c269;
+  --ink:#282320;--rule:#c7a266;
+}
+[data-scene=studio] .station #app::before {
+  background-image:url('./studio/poster.webp');background-position:center center;
+}
+[data-scene=studio] .station:not(.room-entry,.waiting) #app::after {
+  background:linear-gradient(90deg,#001919a3,transparent 60%),linear-gradient(0deg,#061e20eb,transparent 23%,transparent 88%,#051e2080);
+}
+[data-scene=studio] .studio-poster h1 {
+  width:min(86%,480px);margin:0 auto;transform:rotate(-4deg);mix-blend-mode:screen;
+}
+[data-scene=studio] .studio-poster p {
+  color:#ffefc1;line-height:1.4;text-shadow:0 2px 3px #000,0 0 6px #001b1d;
+}
+[data-scene=studio] .ticket .modes .primary,[data-scene=studio] .ticket [type=submit] {
+  background:linear-gradient(#b33820,#972016);box-shadow:0 3px #661b12;
+}
+[data-scene=studio] .ticket .primary:enabled:hover { background:#bf4327 }
+[data-scene=studio] :is(.brand,.waiting-title) .gem { display:none }
+[data-scene=studio] :is(.brand,.waiting-title)::before {
+  content:'吉';display:inline-grid;place-items:center;color:#ffdf8e;background:#a22219;
+  width:1.55em;height:1.55em;transform:rotate(-6deg);border:1px solid #e6a44e;
+  font:bold 1em/1 'Weibei TC',var(--serif);
+}
+@media (min-width:900px) and (min-height:561px) {
+  [data-scene=studio] .station:not(.room-entry,.waiting) #app {
+    grid-template-columns:40% 60%;grid-template-rows:auto auto;align-content:center;gap:clamp(22px,4vh,52px) 0;
+    padding:70px 0 35px;min-height:100svh;
+  }
+  [data-scene=studio] .station:not(.room-entry,.waiting) #app::before {
+    background-position:60% 40%;height:100%;background-size:cover;
+  }
+  [data-scene=studio] .station .studio-poster {
+    position:static;width:min(88%,455px);justify-self:center;grid-column:1;
+  }
+  [data-scene=studio] .station .studio-poster p { margin-top:16px }
+  [data-scene=studio] .station:not(.room-entry,.waiting) .boarding {
+    width:min(86%,420px);grid-column:1;margin:0;gap:10px;
+  }
+}
+@media (max-width:899px) and (min-height:561px) {
+  [data-scene=studio] .station:not(.room-entry,.waiting):not(:has(#entry)) #app {
+    display:block;padding-top:clamp(215px,63vw,51svh);padding-bottom:max(16px,env(safe-area-inset-bottom));
+  }
+  [data-scene=studio] .station:not(.room-entry,.waiting):not(:has(#entry)) #app::before,
+  [data-scene=studio] .station:not(.room-entry,.waiting):not(:has(#entry)) #app::after {
+    height:clamp(255px,72vw,58svh);background-position:60% 10%;
+  }
+  [data-scene=studio] .station:not(.room-entry,.waiting):not(:has(#entry)) #app::after {
+    background:linear-gradient(0deg,var(--night),transparent 24%,transparent 84%,#05181885);
+  }
+  [data-scene=studio] .station:not(.room-entry,.waiting):not(:has(#entry)) .studio-poster {
+    position:absolute;top:max(48px,env(safe-area-inset-top));left:2%;width:40%;
+  }
+  [data-scene=studio] .station:not(.room-entry,.waiting):not(:has(#entry)) .boarding {
+    width:min(90%,444px);margin:auto;
+  }
+  [data-scene=studio] .studio-poster p { display:none }
+}
+
+/* Card close-ups stay independent of the street painting. */
+[data-scene=studio] .art-people { background-image:url('./studio/people.webp') }
+[data-scene=studio] .art-weapons { background-image:url('./studio/weapons.webp') }
+[data-scene=studio] .art-locations { background-image:url('./studio/locations.webp') }
+[data-scene=studio] .p0 { --pawn:#e64145 }
+[data-scene=studio] .p1 { --pawn:#21b283 }
+[data-scene=studio] .p2 { --pawn:#af62db }
+[data-scene=studio] .p3 { --pawn:#4187e8 }
+[data-scene=studio] .p4 { --pawn:#f5ca43 }
+[data-scene=studio] .p5 { --pawn:#ff802f }
+[data-scene=studio] .evidence-0 { --band:#9e201f }
+[data-scene=studio] .evidence-1 { --band:#075842;--letter:#fff4d8 }
+[data-scene=studio] .evidence-2 { --band:#633178;--letter:#fff4d8 }
+[data-scene=studio] .evidence-3 { --band:#234d87 }
+[data-scene=studio] .evidence-4 { --band:#f4be41;--letter:#302214 }
+[data-scene=studio] .evidence-5 { --band:#b74710 }
+[data-scene=studio] .room-art.studio-backdrop { width:max(104cqw,156cqh);aspect-ratio:1.5 }
+.studio-backdrop>.art { width:100%;height:100% }
+[data-scene=studio] .illustration { overflow:hidden }
+[data-scene=studio] .illustration .art-locations { width:150%;left:-25%;aspect-ratio:1.5 }
+[data-scene=studio] .clue.evidence-10 { --band:#71281b }
+
+/* The live orthographic view owns the rooms, paving and risers. The
+   compact fallback uses a matching overhead render of this model. */
+[data-scene=studio] #table { background:#0a2431 }
+[data-scene=studio] .playing .board-space .pan:not(.enlarged) { inset:0 }
+[data-scene=studio] #table.flat .studio-estate {
+  background:url('./studio/sets.webp') center / 100% 100% no-repeat;
+}
+[data-scene=studio] #table .studio-estate {
+  box-shadow:inset 0 0 0 .24cqw #dca665,inset 0 0 6cqw .6cqw #09081c88;
+}
+[data-scene=studio] #table:is(.walking,.inside-set):not(.flat) > :not(canvas,.studio-estate) {
+  visibility:hidden;pointer-events:none;
+}
+[data-scene=studio] #table.turn-focus:not(.flat) :is(.room-label,.portal) {
+  visibility:hidden;
+}
+[data-scene=studio] #table.walking .studio-estate {
+  background:rgba(9,11,23,var(--passage-fade,0));
+}
+.surface .skip-walk {
+  display:none;position:absolute;bottom:10px;right:10px;z-index:3;
+  border-radius:20px;padding:9px 14px;min-height:40px;font-size:14px;
+  background:#140e1ecf;color:#fff1c1;border:1px solid #efc17d;
+}
+.surface:has(#table.walking) .skip-walk { display:inline-flex }
+/* After the walk, use the room painting and the shared suggestion layout
+   for choosing cards, showing a reply and reviewing the evidence. */
+[data-scene=studio] .selecting .studio-backdrop { filter:blur(1.6px) }
+[data-scene=studio] #table .square {
+  width:4.6%;height:4.6%;border-radius:50%;outline:none;background:none;
+}
+[data-scene=studio] #table .square::before {
+  width:74%;height:74%;background:#00927d81;border:.22cqw solid #a2fff0;
+  box-shadow:inset 0 0 0 .32cqw #087764,0 0 .38cqw .07cqw #040d13;
+}
+[data-scene=studio] #table .square:is(.trail,:hover,:focus-visible)::before {
+  width:84%;height:84%;background:#ffe34d;border-color:#fff5ba;
+  box-shadow:inset 0 0 0 .23cqw #ba5408,0 0 .5cqw .2cqw #582811;
+}
+[data-scene=studio] #table .square[aria-pressed=true]::before {
+  background:#ba2316;border:.5cqw solid #fff7a4;box-shadow:0 0 0 .28cqw #521610;
+}
+[data-scene=studio] #table .room-label.studio-set { box-shadow:none;background:none;border:0;overflow:visible;padding-bottom:.36cqw }
+[data-scene=studio] #table .room-label.studio-set .route-tag {
+  position:absolute;top:.22cqw;right:.32cqw;border:1px solid #e7be79;
+  border-radius:.41em;font-size:clamp(10px,1.94cqw,18px);line-height:1.08;
+  padding:.21em .38em;box-shadow:0 .22cqw .35cqw #130c14b8;
+}
+[data-scene=studio] #table .room-label.studio-set[data-range=near] .route-tag {
+  border-color:#befcdb;color:#fafff9;background:#006457;
+}
+[data-scene=studio] #table .room-label.studio-set span {
+  background:linear-gradient(#7c2921,#46130e);border:1px solid #ffce75;color:#fff3cc;
+  box-shadow:0 .26cqw 0 .1cqw #321211,0 .37cqw .75cqw #04020a;
+  border-radius:.55cqw;padding:.15em .38em;letter-spacing:.02em;
+}
+[data-scene=studio] #table .room-label.studio-set:is(.open,[aria-current=location]) span {
+  color:#411705;background:linear-gradient(#fff7bc,#ffc058);border-color:#ffffdc;
+  box-shadow:0 0 0 .28cqw #7a3b11,0 0 1.7cqw .45cqw #ffd236;
+}
+[data-scene=studio] #table .room-label.studio-set:is([aria-pressed=true],:enabled:hover,:focus-visible) span {
+  color:#fff;background:#006155;border-color:#fff6ac;box-shadow:0 0 0 .26cqw #083934,0 0 1cqw .5cqw #71ffdf;
+}
+[data-scene=studio] #table .room-label:lang(zh-HK) span {
+  font-family:'Weibei TC','STKaiti','PingFang HK',serif;font-size:clamp(11px,2.82cqw,26px);
+}
+[data-scene=studio] #table .room-label.studio-set:lang(en) span { font-size:min(2.7cqw,25px);padding-inline:.32em;letter-spacing:0 }
+[data-scene=studio] #table .portal { z-index:1;width:3.38%;height:3.38%;font-size:2.4cqw }
+[data-scene=studio] #table .portal:is([data-id="0"],[data-id="8"]):disabled { background:#7e241d }
+[data-scene=studio] #table .portal:is([data-id="2"],[data-id="6"]):disabled { background:#083b4d }
+[data-scene=studio] .board-frame>[data-action=move] { bottom:3px }
+[data-scene=studio] .face small { font:700 .72em var(--serif);vertical-align:middle }
+
+/* Keep the rolling invitation off the cinema's nameplate. The whole
+   table still handles the tap, including the water beside the pier. */
+[data-scene=studio] .roll-invitation {
+  top:auto;bottom:1%;transform:translateX(-50%);
+  display:flex;align-items:center;gap:2.5cqw;
+  padding:1.9cqw 3.2cqw 1.9cqw 2.7cqw;
+  background:linear-gradient(#a22d24,#601911);
+  border:.28cqw solid #ffe7a6;border-radius:5cqw;
+  box-shadow:inset 0 0 0 .42cqw #640f16,0 .4cqw 0 #2b1115,0 .56cqw 1.5cqw #0b0d19;
+}
+[data-scene=studio] .roll-invitation::after {
+  content:attr(data-label);font:700 clamp(14px,3.35cqw,26px)/1 var(--serif);color:#ffefb5;
+}
+[data-scene=studio] .dice-pair { gap:1.7cqw;filter:drop-shadow(.14cqw .5cqw .45cqw #120d1aa1) }
+[data-scene=studio] .ivory-die { --side:4.65cqw;--dot:#761914 }
+
+/* Give the final steps through the door the full width of the table.
+   Leave a manually enlarged board alone so its scroll position survives. */
+[data-scene=studio] .playing .game .board-space .surface .board-frame:has(.pan:not(.enlarged) #table.inside-set:not(.flat)),
+[data-scene=studio] .pan:not(.enlarged) #table.inside-set:not(.flat) {
+  width:100%;height:100%;aspect-ratio:auto;
+}

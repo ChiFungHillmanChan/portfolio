@@ -1,0 +1,133 @@
+/* The same sprite works for a small player marker and for the large card. */
+.art { display:block;width:38px;height:38px;background-repeat:no-repeat }
+.art-people { background-image:url('./people.webp') }
+.art-weapons { background-image:url('./weapons.webp') }
+.art-locations { background-image:url('./locations.webp') }
+.actions .art {
+  flex:none;width:36px;height:36px;border-radius:4px;
+  box-shadow:0 0 0 1px #eac17c;
+}
+
+.hand { margin-bottom:18px }
+.hand .plain { color:var(--teal);text-decoration:underline;text-underline-offset:3px }
+.cards {
+  --gap:8px;
+  display:flex;flex-wrap:wrap;justify-content:center;gap:var(--gap);
+  width:100%;max-width:391px;margin:10px auto 0;
+}
+.cards .clue { flex:0 0 calc((100% - 2 * var(--gap)) / 3) }
+.hand .cards:has(> :nth-child(4):last-child) { max-width:258px }
+.hand .cards:has(> :nth-child(4):last-child) .clue { flex-basis:calc((100% - var(--gap)) / 2) }
+
+/* Each portrait keeps its pawn colour. Weapons and rooms use matching bands. */
+.evidence-0 { --band:#88202a }
+.evidence-1 { --band:#edb644;--letter:#301b04 }
+.evidence-2 { --band:#f6ead3;--letter:#3b281f }
+.evidence-3 { --band:#114d35 }
+.evidence-4 { --band:#173c76 }
+.evidence-5 { --band:#53244c }
+.clue.c1 { --band:#542c20 }
+.clue.c2 { --band:#103f43 }
+.clue,button.clue:not([hidden]) {
+  container-type:inline-size;
+  display:grid;grid-template-rows:auto 1fr;grid-template-columns:minmax(0,1fr);
+  justify-items:stretch;align-items:stretch;gap:0;position:relative;min-width:0;
+  overflow:hidden;padding:0;text-align:center;
+  background:var(--band,#132d3b);border:1px solid #4f321b;border-radius:7px;
+  color:var(--letter,#fff7df);
+  box-shadow:0 1px 0 1px #d0a565,0 3px 6px #301a0c38;
+}
+.illustration {
+  width:100%;aspect-ratio:1;position:relative;
+}
+.illustration .art { position:absolute;inset:0;width:100%;height:100% }
+.illustration::after {
+  content:'';position:absolute;inset:3px 3px 0;pointer-events:none;
+  border:1px solid #ffe3a67a;border-bottom:0;border-radius:3px 3px 0 0;
+}
+.card-name {
+  position:relative;display:grid;place-items:center;
+  font:700 .9rem/1.1 var(--serif);font-size:clamp(.76rem,14.5cqi,1.05rem);
+  padding:.35em 3px .26em;min-height:2.5em;
+  border-top:2px solid #e7bc70;
+  background:linear-gradient(100deg,#0002,transparent 36% 64%,#0002);
+  overflow-wrap:anywhere;text-wrap:balance;hyphens:auto;
+}
+.card-name::before {
+  content:'';position:absolute;left:50%;top:-1px;width:.41em;height:.41em;
+  transform:translate(-50%,-50%) rotate(45deg);
+  background:#ffe1a0;border:1px solid #89581c;
+}
+button.clue:hover { box-shadow:0 0 0 2px #af7021,0 5px 10px #4024114d }
+button.clue:focus-visible { z-index:1;outline-offset:1px }
+.clue.cback {
+  --band:#112f40;
+  aspect-ratio:3/4;place-items:center;grid-template-rows:1fr;
+  outline:1px solid #d7ad69;outline-offset:-5px;
+  background-image:repeating-linear-gradient(45deg,#d7ad6926 0 1px,transparent 1px 8px),
+    repeating-linear-gradient(-45deg,#d7ad6926 0 1px,transparent 1px 8px);
+}
+.cback::before {
+  content:'';width:26cqi;height:26cqi;transform:rotate(45deg);
+  background:var(--band);border:4px double #d7ad69;
+}
+.inspect { width:min(266px,100%);margin:20px auto }
+.inspect .clue { border-radius:11px;box-shadow:0 3px 0 #bd9253,0 8px 14px #412d1733 }
+.inspect .illustration::after { inset:7px 7px 0;border-radius:5px 5px 0 0 }
+.inspect .card-name { font-size:clamp(1.2rem,10cqi,1.65rem) }
+.card-history { margin-top:18px;text-align:center }
+.panel .cards,dialog .cards { max-width:334px;margin:12px auto }
+.log .cards { --gap:7px;max-width:299px;margin:8px auto 10px }
+.log .card-name { font-size:clamp(.76rem,14.5cqi,.88rem) }
+:lang(en) .evidence-14 .card-name { font-size:clamp(.65rem,13.5cqi,1rem);letter-spacing:-.02em }
+.inspect .evidence-14 .card-name { font-size:1.46rem }
+.log .clue.revealed { box-shadow:0 0 0 2px #ba6e16,0 3px 5px #3b210c44 }
+.seen-mark {
+  position:absolute;right:5px;top:5px;display:grid;place-items:center;
+  width:20px;height:20px;background:#ffda7b;color:#2f2108;border-radius:50%;
+  box-shadow:0 0 0 1px #593709,0 1px 4px #16151280;
+}
+.seen-mark .icon { width:15px;height:15px;stroke-width:3 }
+
+.log-round { margin-top:9px }
+.log-round summary {
+  display:flex;align-items:center;gap:10px;min-height:42px;padding:8px 11px;
+  color:var(--ink);background:#ecdfc3;border-radius:5px;cursor:pointer;
+  font-weight:700;list-style:none;position:sticky;top:0;z-index:2;
+}
+.log-round summary::-webkit-details-marker { display:none }
+.log-round summary::before {
+  content:'';width:7px;height:7px;border:solid currentColor;border-width:2px 2px 0 0;
+  transform:rotate(45deg);
+}
+.log-round[open] summary::before { transform:translateY(-2px) rotate(135deg) }
+.log-round summary small { margin-left:auto;font-weight:550 }
+.log-round[open] summary { color:#fffaf0;background:var(--teal) }
+.log-round summary:focus-visible { outline:3px solid #3db9e6;outline-offset:-3px }
+.log-round p { margin:12px 3px;color:var(--muted);font-size:.87rem }
+.log { list-style:none;padding:0;margin:0;overflow-wrap:anywhere }
+.log li {
+  padding:14px 3px;color:var(--muted);font-size:.88rem;
+  border-bottom:1px solid var(--rule);
+}
+.log .question { display:flex;justify-content:space-between;align-items:baseline;gap:6px }
+.log .question small { white-space:nowrap;font-variant-numeric:tabular-nums }
+.log-event { margin-top:3px }
+.log .passes {
+  margin-top:6px;padding:4px 8px;border-left:3px solid #a37b40;
+  background:#e9d9b760;color:var(--ink);font-size:.84rem;
+}
+.participant { color:var(--ink);font-weight:740;overflow-wrap:anywhere }
+.participant .dot { margin-right:.34em;width:.72em;height:.72em }
+.question .participant { font-size:1rem }
+.log .answer { color:var(--ink) }
+.log strong { color:var(--teal) }
+
+.hand-history {
+  display:flex;align-items:center;justify-content:center;gap:3px;padding:5px 4px;
+  color:#fff4d6;background:#103745;border-top:1px solid #d6b270;
+  font:600 clamp(10px,11cqi,14px)/1.15 system-ui,sans-serif;
+}
+.hand-history .icon { flex:none;width:1em;height:1em;color:#91f0c9 }
+.hand-history bdi { white-space:nowrap;overflow:hidden;text-overflow:ellipsis }
+.hand-history small { color:#ffe2a1 }
