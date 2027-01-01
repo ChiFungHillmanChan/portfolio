@@ -1,4 +1,4 @@
-import { dialog, escape, icon, isStudio, read, save, t } from './ui.js';
+import { caseStorage, dialog, escape, icon, isStudio, t } from './ui.js';
 import { artwork } from './evidence.js';
 
 const deck = [
@@ -138,10 +138,10 @@ function logTurn(s, events) {
 
 // Store only user overrides. A default-open section should close automatically
 // when the next lap starts, even though opening it fires a native toggle event.
-let sections;
+let sections, logStore;
 export function forgetLog() {
   document.removeEventListener('toggle', rememberSection, true);
-  sections = null;
+  sections = logStore = null;
 }
 function rememberSection({ target }) {
   if (!target.matches('details[data-log-round]')) return;
@@ -150,13 +150,14 @@ function rememberSection({ target }) {
   if ((sections.open[round] ?? defaultOpen) === target.open) return;
   if (target.open === defaultOpen) delete sections.open[round];
   else sections.open[round] = target.open;
-  if (!sections.temporary) save('log-sections', sections);
+  if (!sections.temporary) logStore.save('log-sections', sections);
 }
 
 export function activity(s) {
   if (!sections || sections.game !== s.gameId) {
     const temporary = s.phase === 'finished';
-    const stored = temporary ? null : read('log-sections');
+    logStore = caseStorage(s);
+    const stored = temporary ? null : logStore.read('log-sections');
     sections = stored?.game === s.gameId && stored?.open ? stored : { game: s.gameId, open: {}, temporary };
   }
   // Native toggle events do not bubble. The same capture listener is reused.

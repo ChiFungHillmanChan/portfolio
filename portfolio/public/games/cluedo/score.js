@@ -193,7 +193,7 @@ export function listenForPlayback() {
   window.addEventListener('pageshow', play);
   document.addEventListener('click', event => {
     if (event.target.closest('[data-action="settings"], #settings')) return;
-    if (event.target.closest('[data-action="solo"], [data-action="friends"], #entry [type="submit"], [data-action="start"]') ||
+    if (event.target.closest('[data-action="solo"], [data-action="resume-solo"], [data-action="friends"], #entry [type="submit"], [data-action="start"]') ||
         (document.body.classList.contains('playing') && (!player || context?.state !== 'running'))) {
       if (!loading) prepareEffects();
       music.start();

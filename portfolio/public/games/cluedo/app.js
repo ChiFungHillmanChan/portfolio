@@ -2,10 +2,11 @@ import { $, clearCase, dialog, escape, gem, icon, notify, read, refreshDialog, s
 import { configure, gameSettings, preferences, showSettings, soloSetup } from './settings.js';
 import { lobby, lobbyClick } from './lobby.js';
 import { canPlay, connection, gameOrigin, invite } from './connection.js';
+import { requestTicket } from './room-check.js';
 import { enablePan, placeMoveControl, gameView, gameClick, gameChange, renderJournal, resetTable, revealCentre } from './game.js';
 import { TURN_FOCUS_MS, walkDuration } from './map.js';
 import { effects } from './score.js';
-import { singlePlayer } from './solo.js';
+import { singlePlayer, SOLO_KEY } from './solo.js';
 import { finalAccuser, newMiss, playAccusation } from './accusation.js';
 import { opening, shouldOpen } from './opening.js';
 import { cardStrip, forgetLog } from './cards.js';
@@ -35,6 +36,8 @@ const roomParam = new URL(location.href).searchParams.get('room');
 const codeFromURL = roomParam?.toUpperCase() || '';
 const production = location.origin === gameOrigin;
 let hostKey = production && new URLSearchParams(location.hash.slice(1)).get('host');
+let privateAccess = false;
+let verifying = false;
 if (hostKey) history.replaceState(null, '', location.pathname + location.search);
 const entry = {
   scene: null,
@@ -46,6 +49,17 @@ let busy = false;
 let botStep, boardModule, intro, accusationFilm, openingMiss;
 let flatOnly = false;
 const solo = singlePlayer(update, finished);
+let pendingSolo;
+function syncSolo() {
+  if (state?.solo && state.phase !== 'finished') solo.current();
+  else if (!state && !entry.friends && !busy) draw();
+}
+window.addEventListener('storage', event => {
+  if (!event.key || event.key === SOLO_KEY) syncSolo();
+});
+window.addEventListener('pageshow', event => {
+  if (event.persisted) syncSolo();
+});
 const send = action => {
   if (state?.phase !== 'finished') (state?.solo ? solo : room).send(action);
 };
@@ -300,6 +314,17 @@ function stationBack() {
   </button>`;
 }
 
+function continueSolo() {
+  if (state || entry.friends) return '';
+  const saved = solo.saved();
+  if (!saved || (entry.scene && saved.scene !== entry.scene)) return '';
+  const name = saved.scene === 'studio' ? t('Lucky Break', '大吉利是') : t('Midnight Express', '午夜特快');
+  const round = Number(saved.round) || 1;
+  return `<button class="resume-room resume-solo" data-action="resume-solo">${icon('record')}
+    <span>${t('Continue solo game', '繼續單人遊戲')}
+      <small>${name} · ${t(`Turn ${round}`, `第 ${round} 回合`)}</small></span>${icon('arrow')}</button>`;
+}
+
 function draw(changedCharacter = false) {
   const resume = entry.returnTo ? `<button class="resume-room" data-action="resume">${icon('ticket')}
     ${t('Return to room', '返回房間')} <b>${entry.returnTo}</b> ${icon('arrow')}</button>` : '';
@@ -307,7 +332,7 @@ function draw(changedCharacter = false) {
     document.body.className = 'choosing-board';
     document.title = boardHeading();
     $('#header').innerHTML = settingsButton();
-    app.innerHTML = boardPicker(resume);
+    app.innerHTML = boardPicker(continueSolo() + resume);
     return;
   }
   const playing = state && state.phase !== 'lobby';
@@ -332,6 +357,7 @@ function draw(changedCharacter = false) {
   app.innerHTML = playing ? gameView(state) : `
     ${entry.scene || !canPlay ? poster(entry.scene) : ''}
     <div class="boarding">
+      ${continueSolo()}
       ${resume}
       ${state ? lobby(state, changedCharacter) : `<div class="ticket">${entry.friends ? entryForm() : modes()}</div>`}
       ${state ? `<div class="room-links"><button class="plain" data-action="leave">${t('Leave room', '離開房間')}</button>
@@ -457,7 +483,7 @@ function entryForm() {
 }
 
 function nameKeyHint() {
-  return (entry.join ? !entry.code : production && !hostKey) ? 'next' : 'go';
+  return (entry.join ? !entry.code : privateAccess && !hostKey) ? 'next' : 'go';
 }
 
 function submitLabel() {
@@ -470,10 +496,12 @@ function roomAccess() {
     <div class="input">${icon('key')}<input id="code" required maxlength="6" pattern="[A-Za-z]{6}"
       autocomplete="off" autocapitalize="characters" autocorrect="off" spellcheck="false" enterkeyhint="go"
       value="${entry.code}" placeholder="${t('6-letter code', '六個英文字母')}"></div>`;
-  if (production && !hostKey) return `<label for="host-key">${t('Host key', '房主密碼')}</label>
+  const switchAccess = production && !hostKey ? `<button class="host-switch" type="button" data-action="host-access">
+    ${privateAccess ? t('Use verification', '改用驗證') : t('Use host key', '使用房主密碼')}</button>` : '';
+  if (production && !hostKey && privateAccess) return `<span class="access-label"><label for="host-key">${t('Host key', '房主密碼')}</label>${switchAccess}</span>
     <div class="input">${icon('lock')}<input id="host-key" type="password" required maxlength="80"
       autocomplete="off" enterkeyhint="go" placeholder="${t('Private host key', '輸入私人房主密碼')}"></div>`;
-  return `<span>${t('Room code', '房間編號')}</span><div class="room-issued">${icon('ticket')}
+  return `<span class="access-label">${t('Room code', '房間編號')}${switchAccess}</span><div class="room-issued">${icon('ticket')}
     ${t('Generated when you open', '建立房間後自動產生')}</div>`;
 }
 
@@ -517,8 +545,8 @@ function rules() {
       '只有你能查看筆記。紅線劃去已知有人持有的卡牌，紅圈標出同類中唯一可能的答案。自動標記會參考哪些玩家沒有相符的卡牌，以及你看過的卡牌。選擇「?」或「!」後，可選一個或多個玩家編號。在手機上重複點按方格可切換標記。點按卡名可依次劃去、圈起或清除標記。'),
     t('Roll and move first. At the end of your turn, choose End turn or Final accusation. A wrong accusation eliminates you. In a friends game, only you see the answer. You lose your turns and only show cards when asked. A correct accusation or being the last player wins. The room closes at the end. Review the board and log in this tab until you leave or refresh.',
       '擲骰並移動後，才可選擇「結束回合」或「最後指控」。指控錯誤即會出局，不能再移動或提問，但仍須按要求出示卡牌。多人遊戲只會向出局者公開答案。指控正確或成為最後一位未出局的玩家即可勝出。遊戲結束後房間會立即關閉，棋盤及紀錄只保留在此分頁，離開或重新整理後便會清除。'),
-    t('If you disconnect, reopen the game in the same browser and choose Return to room. A room closes when everyone leaves or after 60 minutes without play. If everyone loses connection together, reconnect within 15 seconds.',
-      '斷線後，請使用同一個瀏覽器重新開啟遊戲，按「返回房間」。所有人離開或連續 60 分鐘無人行動，房間便會關閉。若所有玩家同時斷線，至少一人須在 15 秒內重新連線。')
+    t('Reopen in the same browser and choose Return to room. An idle lobby closes after 10 minutes with only the host or 15 minutes with guests. Games close after 60 minutes without play. If everyone disconnects, reconnect within 2 minutes.',
+      '斷線後，使用同一個瀏覽器按「返回房間」。只有房主的等候室閒置 10 分鐘、有其他玩家時閒置 15 分鐘就會關閉。遊戲開始後，連續 60 分鐘無人行動便會關房。若全部人斷線，請在 2 分鐘內重新連線。')
   ];
   return [t('How to play', '玩法'), `<ol>${steps.map(step => `<li>${step}</li>`).join('')}</ol>`];
 }
@@ -542,9 +570,10 @@ app.addEventListener('keydown', event => {
     next.focus();
   }
 });
-app.addEventListener('submit', event => {
+app.addEventListener('submit', async event => {
   if (event.target.id !== 'entry') return;
   event.preventDefault();
+  if (busy || verifying) return;
   const { name, size, join, code } = entry;
   if (!join && (!entry.scene || !playableHere(entry.scene))) return;
   if (!name.trim()) {
@@ -552,10 +581,23 @@ app.addEventListener('submit', event => {
     $('#name').reportValidity();
     return;
   }
-  if (join && room.resume(code)) return;
-  if (!join && $('#host-key')) hostKey = $('#host-key').value.trim();
-  room.open(join ? code : 'new', join ? { type: 'join', name } :
-    { type: 'create', name, size, hostKey, settings: preferences(), scene: entry.scene });
+  if (join) {
+    if (!room.resume(code)) room.open(code, { type: 'join', name });
+    return;
+  }
+  const action = { type: 'create', name, size, settings: preferences(), scene: entry.scene };
+  if (production && !hostKey && !privateAccess) {
+    verifying = true;
+    try {
+      action.ticket = await requestTicket();
+    } finally {
+      verifying = false;
+    }
+    if (!action.ticket || !event.target.isConnected || entry.join) return;
+  } else {
+    action.hostKey = $('#host-key')?.value.trim() || hostKey;
+  }
+  room.open('new', action);
 });
 
 document.addEventListener('click', async event => {
@@ -605,6 +647,12 @@ document.addEventListener('click', async event => {
       $(previous ? `.board-box[data-id="${previous}"]` : '.picker-links [data-action=join]')?.focus({ preventScroll: true });
       break;
     }
+    case 'resume-solo':
+      if (!state && !busy && !solo.resume()) {
+        draw();
+        notify(t('No saved solo game found.', '找不到單人遊戲存檔。'));
+      }
+      break;
     case 'solo': dialog(soloSetup); break;
     case 'solo-start': {
       const size = Number($('[name=solo-size]:checked').value);
@@ -613,8 +661,32 @@ document.addEventListener('click', async event => {
         autoMarks: $('#solo-auto-marks').checked,
         showHistory: $('#solo-show-history').checked
       };
+      const saved = solo.saved();
+      if (saved) {
+        pendingSolo = { size, settings, scene: entry.scene, id: saved.id };
+        dialog(() => [t('Replace your saved game?', '取代單人遊戲存檔？'),
+          `<p>${t('Starting a new game will replace your unfinished solo game and its notes.',
+            '開始新遊戲會取代尚未完成的單人遊戲及筆記。')}</p>
+          <div class="review-actions">
+            <button class="secondary" data-action="close">${t('Keep saved game', '保留存檔')}</button>
+            <button class="primary" data-action="replace-solo">${t('Replace saved game', '取代存檔')}</button>
+          </div>`, { settings: false }]);
+      } else {
+        $('#modal').close();
+        solo.start(size, settings, entry.scene);
+      }
+      break;
+    }
+    case 'replace-solo': {
+      if (!pendingSolo || state || busy) break;
+      const { size, settings, scene, id } = pendingSolo;
+      pendingSolo = null;
       $('#modal').close();
-      solo.start(size, settings, entry.scene);
+      if (!solo.start(size, settings, scene, id)) {
+        draw();
+        notify(t('Your saved game changed. Please check it before starting again.',
+          '存檔已更新，請先查看再開始新遊戲。'));
+      }
       break;
     }
     case 'modes':
@@ -627,6 +699,13 @@ document.addEventListener('click', async event => {
       entry.friends = true;
       entry.join = !hostKey;
       draw();
+      break;
+    case 'host-access':
+      if (busy || verifying || entry.join) break;
+      privateAccess = !privateAccess;
+      $('.room-access').innerHTML = roomAccess();
+      $('#name').setAttribute('enterkeyhint', nameKeyHint());
+      ($('#host-key') || $('.host-switch')).focus();
       break;
     case 'retry': room.reconnect(); break;
     case 'resume':
@@ -680,8 +759,15 @@ document.addEventListener('click', async event => {
         break;
       }
       if (state.solo) {
-        dialog(() => [t('Leave this case?', '離開本局遊戲？'), `<p>${t('Your single-player game will end.', '本局單人遊戲將會結束。')}</p>
-          <button class="primary" data-action="confirm-exit">${t('End game', '結束遊戲')}</button>`]);
+        dialog(() => [t('End this game?', '結束本局遊戲？'), `<p>${solo.savedHere ?
+          t('Ending this game deletes its save and notes. To continue later, just close this tab.',
+            '結束遊戲會清除本局存檔及筆記。想稍後繼續，只需直接關閉此分頁。') :
+          t('This browser can’t save your progress. Keep this tab open to continue.',
+            '此瀏覽器無法儲存進度。要繼續遊戲，請保持此分頁開啟。')}</p>
+          <div class="review-actions">
+            <button class="secondary" data-action="close">${t('Stay', '留下')}</button>
+            <button class="primary" data-action="confirm-exit">${t('End game', '結束遊戲')}</button>
+          </div>`, { settings: false }]);
         break;
       }
       dialog(() => [t('Exit this game?', '離開遊戲？'), `<p>${othersOnline() ?
@@ -723,4 +809,4 @@ configure(() => {
 }, () => state, send);
 draw();
 if (canPlay && entry.code) room.resume(entry.code);
-else if (new URL(location.href).searchParams.has('solo')) solo.resume();
+else if (roomParam === null && !hostKey && new URL(location.href).searchParams.has('solo')) solo.resume();

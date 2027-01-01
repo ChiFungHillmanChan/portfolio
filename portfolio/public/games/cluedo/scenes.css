@@ -87,6 +87,10 @@ button.board-box:disabled {
 }
 .picker-links a:hover { text-decoration:underline;text-underline-offset:4px }
 .picker-links .icon { color:var(--gold) }
+.resume-solo { text-align:left;line-height:1.25 }
+.resume-solo small { display:block;margin-top:3px;font-size:.85em;color:var(--gold);font-weight:500 }
+.resume-solo .icon { color:var(--gold) }
+.resume-solo span { min-width:0;overflow-wrap:anywhere }
 @media (max-width:720px) and (orientation:portrait) {
   .choosing-board #app { padding-block:max(48px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-bottom)) }
   .board-picker { width:min(100%,max(235px,64svh - 184px)) }

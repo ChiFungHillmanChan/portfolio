@@ -2,7 +2,7 @@
 
 [Open the game](https://cluedo.hillmanchan.com/) or its [portfolio entry](https://hillmanchan.com/project/26). The dedicated Cloudflare Worker serves the contents of `portfolio/public/games/cluedo/` and handles private rooms. Both the regular portfolio and the interactive room link to this same deployment. A standalone static copy supports single player and sends multiplayer users to the dedicated site.
 
-See the [Cantonese guide for players](game-night.zh-HK.md) or the [timestamped visual review](reference.md) of the reference recording.
+See the [Cantonese guide for players](game-night.zh-HK.md), [public launch and rollback guide](public-rooms.zh-HK.md), [usage estimates](cloudflare-cost.zh-HK.md) or [timestamped visual review](reference.md).
 
 ## Playing on a computer or iPad
 
@@ -13,7 +13,7 @@ To host, choose a board, then **Play with friends** → **Create room**. **Join 
 - **Midnight Express** uses the original Ashwick Manor map.
 - **Lucky Break** (大吉利是) uses a Hong Kong film studio. Two flights of winding steps link nine hillside sets. Cross the garden terrace, red carpet or waterfront to switch sides. Brass diamonds mark entrances. The fire stairs connect the Mahjong Den and Rooftop. The goods lift connects Karaoke and the Fish Stall. The studio keeps the move button below the rooms. Follow the detective up the steps and through the folding gate, or use **Skip walk** to go straight to the destination. On arrival the room illustration fills the suggestion screen. Choose a suspect and a weapon, then review all three cards. **Board** returns to the overview.
 
-1. **Single player** opens a local case setup. Choose 3–6 players, including yourself and 2–5 computer detectives. The game remembers the size, difficulty and two notebook switches for next time. Start the game to deal. **Play with friends** opens one room ticket. Switching **Create room** and **Join room** keeps the same tabs, name field and submit area. Your name, seat count and guest code stay in the draft. A typed host key is cleared when you switch away. Use the existing private host pass or enter the host key when creating a room. Choose 3–6 seats including yourself. Give friends only the six-letter room code or the invite link. Each person should use a separate tab or device. Computer players can fill empty seats.
+1. **Single player** opens a local case setup. Choose 3–6 players, including yourself and 2–5 computer detectives. To pause, close the tab or browser. Reopen the same site in the same browser profile and select **Continue solo game**. Confirming **End game** clears the save. **Play with friends** offers **Create room** and **Join room**. When public hosting is enabled, complete the Turnstile check to create a room. Private hosts can select **Use host key**. Choose 3–6 seats including yourself. Give friends only the six-letter room code or the invite link. Each person should use a separate tab or device. Computer players can fill empty seats.
 2. Each person draws a different character on joining. In the waiting room, tap an available portrait or open seat, or use **Random character** or **Random seat**. You can exchange with a computer immediately. A friend must accept a swap request. The current portraits stay assigned when the host starts. After the opening film and deal, the shared wheel chooses the first player. Play then follows the numbered seats. The gear stays in the upper right throughout the opening, the wheel and the game. **Skip intro** takes you to the deal. **Skip deal** takes you directly to the wheel.
 3. One person, one weapon and one room are hidden. The remaining 18 cards are dealt. The notebook marks your own cards and crosses their names out in red. Each portrait carries a card count. Tap your portrait on the left to see your hand. **Case log** is just below it. You can hide it on your device in **Settings** without changing other players’ views or automatic marks. On phones use the bottom navigation. Tap any card in your hand or the case log to inspect it.
 4. Each turn starts with a close-up of the active player. The camera pauses and eases back over 1.85 seconds in total. Tap the board anywhere to roll both dice and move up to the total. The ✓, gold outline and step count identify rooms you can enter this turn. Tap a distant room to preview the route, the shortfall and your actual stopping square. Double-click or double-tap the same destination to confirm the preview. You can also use the move button in the centre of the board or next to the board controls on a smaller screen. **Stop in corridor** commits only the steps you have. Occupied corridor tiles block movement. People can share rooms. The camera follows your pawn, then returns to its previous view. Use the magnifier for manual zoom. On phones, a room picker lists the rooms by distance.
@@ -50,29 +50,30 @@ Use Node 24 and Wrangler 4 from the repository root. A plain static server suppo
 npx wrangler dev --local --ip 127.0.0.1 --port 8787 --var LOCAL_TEST:1 --config infrastructure/cloudflare/cluedo/wrangler.jsonc
 ```
 
-Open [the local game](http://127.0.0.1:8787/) in separate browser contexts. `LOCAL_TEST` permits loopback room creation without a key. Never deploy this flag. For smoke tests, use a separate instance on port 8794 with isolated storage, leaving any existing games undisturbed.
+Open [the local game](http://127.0.0.1:8787/) in separate browser contexts. `LOCAL_TEST` permits loopback room creation without a key. Never deploy this flag.
 
-```sh
-npx wrangler dev --local --ip 127.0.0.1 --port 8794 --var LOCAL_TEST:1 --persist-to ./output/cluedo-test-state --config infrastructure/cloudflare/cluedo/wrangler.jsonc
-```
-
-The DOM tests use jsdom from the installed portfolio dependencies. The 3D tests run the supplied Three.js scene graph with a simulated GPU and animation clock. Use a second terminal to run checks.
+The DOM tests use jsdom from the installed portfolio dependencies. The 3D tests use a simulated GPU and animation clock. With Wrangler cached locally, the standalone socket suite starts an isolated Miniflare worker on a temporary port and shuts it down afterward. No separate server is needed for these checks.
 
 ```sh
 ~/bin/heavy node --test infrastructure/cloudflare/cluedo/*.test.mjs
-~/bin/heavy env CLUEDO_TEST_PORT=8794 node --test infrastructure/cloudflare/cluedo/rooms.smoke.mjs
+~/bin/heavy npx --offline --package=wrangler -- node --test infrastructure/cloudflare/cluedo/rooms.local.mjs
 ~/bin/heavy npx wrangler deploy --dry-run --config infrastructure/cloudflare/cluedo/wrangler.jsonc
+```
+
+To run the socket suite against a separate Wrangler instance instead, use an available port 8794 with isolated storage. Run the second command in another terminal.
+
+```sh
+npx wrangler dev --local --ip 127.0.0.1 --port 8794 --var LOCAL_TEST:1 --persist-to ./output/cluedo-test-state --config infrastructure/cloudflare/cluedo/wrangler.jsonc
+~/bin/heavy env CLUEDO_TEST_PORT=8794 node --test infrastructure/cloudflare/cluedo/rooms.smoke.mjs
 ```
 
 ## Runtime and storage
 
-See the [Cantonese usage estimate for 100 multiplayer games and 100,000 solo players](cloudflare-cost.zh-HK.md).
-
-- `engine.js` and `map.js` are shared by local and private games. In single player the tab runs the engine and keeps the current deal in session storage so refresh can resume it. No room, WebSocket or server write is needed. A verdict or confirmed exit removes that deal.
-- Production room requests must target and originate from `https://cluedo.hillmanchan.com`. The Worker routes WebSocket upgrades under `/api/rooms/` to a SQLite-backed Durable Object. The existing `HOST_KEY` secret protects room creation. The private launch fragment is removed before share links are built.
-- Up to five active rooms, including lobbies, can exist at once. A room has one record with a bounded history of up to 256 entries. Each socket gets its own player view. Other hands, private answers and seat tokens are never included in the public view.
+- `engine.js` and `map.js` are shared by both modes. Solo play saves one unfinished case, including notes, locally per browser profile and origin. The home page offers to continue the case and `?solo` attempts to resume it directly. An invitation opens the multiplayer flow. A verdict or confirmed exit clears the save. Private browsing, unavailable storage and clearing site data can prevent recovery. Solo play needs no room, WebSocket or server write.
+- Production room requests use `https://cluedo.hillmanchan.com`. Private hosting uses the `HOST_KEY` secret. Optional public hosting requires Turnstile verification and a single-use ticket. Only the room code is shared with guests. The Worker routes WebSocket upgrades to the SQLite-backed `station` Durable Object.
+- At most five rooms, including lobbies, can exist at once. Both hosting paths share a daily limit of 150 new rooms and an estimated write threshold. See the [limits and monitoring guide](public-rooms.zh-HK.md). Each room has one record with a bounded history of up to 256 entries. Each socket gets its own player view. Other hands, private answers and seat tokens are never included in the public view.
 - When a match finishes, the Worker deletes that room's entry from storage and memory, sends only a one-time verdict to connected players, detaches their sessions and closes the sockets. No completed deal is written. A former code cannot resume that match. The game keeps no match archive, leaderboard or replay.
-- A host can close a room from the lobby or **Settings → Exit game → Close room**. The last human to deliberately exit closes the room immediately. After all humans lose their connection together, the last socket gets a 15-second grace period for a reload. Computer seats do not count as connected people. Each game or waiting room also closes after 60 minutes with no accepted game or lobby action. Returning to a seat, inspecting notes or settings, and network heartbeats never extend the deadline. One alarm serves all rooms. Nearby deadlines can reuse an earlier alarm, which checks the actual expiry before clearing anything.
+- A host can close a room from the lobby or **Settings → Exit game → Close room**. A deliberate last exit closes the room immediately. If all humans disconnect unexpectedly, one must reconnect within two minutes or before the idle deadline, whichever comes first. Idle timeouts are 10 minutes for a lobby with just one human, 15 minutes for a lobby with guests and 60 minutes during play. Returning to a seat, inspecting notes or settings, and network heartbeats never extend the deadline.
 - While someone remains connected, a disconnected player can return to the same seat until the game ends or expires. The original tab retries automatically and retains manual notes and log display preferences. On the dedicated site, a first-party return pass contains only a room code and a random seat token for up to one hour, renewed during play. To reopen a closed tab, select **Return to room** in that browser. This recovers the seat and dealt hand, without pencil marks from the discarded tab. A copied invite link never includes the pass. Returning in a second tab disconnects the first.
 - Connected tabs clear the active case and its return pass on completion. An offline tab may retain its local data until it learns the room has expired or the session is discarded. After the film, **Review board** keeps the last positions, each seat’s own hand and notes, its visible rounds and the public result in memory only. **Results** opens the verdict again. This read-only view works in both modes. There is no live room or shared cursor. Leaving, starting over, refreshing or navigating away clears the review for that tab only. The standalone tabletop sheet has independent storage.
 - A visible but quiet tab checks the connection every 30 seconds using Cloudflare's WebSocket auto-response. This does not wake the game logic, write a record or reset inactivity. Reconnection attempts back off to 20 seconds with jitter, pause while offline and resume when the device comes online.
@@ -109,13 +110,13 @@ State saved by an older version of the page still loads (missing fields get defa
 
 ## Publishing
 
-Publishing is independent of the portfolio S3/CloudFront deployment. After approval to deploy and verification of the account plan, run from the repository root with the authorized account authenticated in Wrangler.
+Publishing is independent of the portfolio S3/CloudFront deployment. Follow the [Cantonese operator guide](public-rooms.zh-HK.md) for the deployment variables, secret handling, verification and rollback. The following command uses the checked-in configuration. Only run it after approval to deploy that configuration and verification of the account plan.
 
 ```sh
 ~/bin/heavy npx wrangler deploy --config infrastructure/cloudflare/cluedo/wrangler.jsonc
 ```
 
-The first deployment must also provide `--secrets-file` with a private file defining `HOST_KEY` outside the public directory. Later deployments retain that secret. The first deployment applies the SQLite class migration and associates the configured custom domain. Workers.dev and preview URLs remain disabled. Check the home page, the sheet, a missing path (404) and an invite between two separate clients after publishing.
+The first deployment applies the SQLite class migration and associates the configured custom domain. Workers.dev and preview URLs remain disabled. Keep secrets out of the repository, client bundle and shared links.
 
 ## Board, opening and score
 

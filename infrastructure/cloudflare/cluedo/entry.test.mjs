@@ -84,6 +84,7 @@ test('production invitations only join, then explicit board selection enables a 
   create.click();
   assert.equal(document.activeElement, create);
   assert.equal($('#code'), null);
+  $('#entry [data-action=host-access]').click();
   assert.equal($('#host-key').type, 'password');
   assert.equal(form.checkValidity(), false);
   enter('#host-key', sample);

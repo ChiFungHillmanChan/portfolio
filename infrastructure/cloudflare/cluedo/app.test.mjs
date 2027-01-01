@@ -6,7 +6,7 @@ import test from 'node:test';
 import { read, save } from '../../../portfolio/public/games/cluedo/ui.js';
 import { cardName } from '../../../portfolio/public/games/cluedo/cards.js';
 import { artwork } from '../../../portfolio/public/games/cluedo/evidence.js';
-import { singlePlayer } from '../../../portfolio/public/games/cluedo/solo.js';
+import { singlePlayer, SOLO_KEY } from '../../../portfolio/public/games/cluedo/solo.js';
 import { routes } from '../../../portfolio/public/games/cluedo/map.js';
 import { act, addPlayer, createRoom, verdict, view } from './game.mjs';
 
@@ -20,6 +20,8 @@ const all = selector => [...window.document.querySelectorAll(selector)];
 const downloads = [], sockets = [], sources = [];
 const loops = () => sources.filter(source => source.loop);
 const effects = () => sources.filter(source => !source.loop);
+const soloFile = () => JSON.parse(window.localStorage.getItem(SOLO_KEY));
+const savedGame = () => soloFile()?.game ?? null;
 let reduced = false;
 function click(selector) {
   const button = $(selector);
@@ -164,7 +166,7 @@ test('choosing a board precedes modes, preserves both decks and offers direct co
   action('dismiss-settings');
   assert.equal(cardName(10), 'Rope');
   assert.equal(sockets.length, 0);
-  assert.equal(read('solo'), null);
+  assert.equal(savedGame(), null);
 });
 
 test('two modes and a persistent settings panel work through the film, wheel and local verdict', async t => {
@@ -201,7 +203,7 @@ test('two modes and a persistent settings panel work through the film, wheel and
   assert.equal($('#solo-setup [name=solo-difficulty]:checked').value, 'normal');
   assert.equal($('#solo-auto-marks').checked, false);
   assert.equal($('#solo-show-history').checked, true);
-  assert.equal(read('solo'), null);
+  assert.equal(savedGame(), null);
   assert.equal(downloads.length, 0);
   action('solo-start');
   await setImmediate();
@@ -250,7 +252,7 @@ test('two modes and a persistent settings panel work through the film, wheel and
   click('.square[data-action=target]');
   assert.equal($('[data-action=solve]'), null);
   click('.game [data-action=move]');
-  assert.equal(read('solo').phase, 'review');
+  assert.equal(savedGame().phase, 'review');
   assert.ok($('.finish-turn [data-action=solve]'));
   action('solve');
   assert.equal($('#modal select'), null);
@@ -274,7 +276,7 @@ test('two modes and a persistent settings panel work through the film, wheel and
   // Change the accusation to the answer on this deterministic local deal.
   action('edit-solve');
   click('.case-choice[data-id="0"]');
-  const answer = read('solo').solution;
+  const answer = savedGame().solution;
   for (const id of answer) click(`[data-action=accuse-card][data-id="${id}"]`);
   action('review-solve');
   action('confirm-solve');
@@ -283,7 +285,8 @@ test('two modes and a persistent settings panel work through the film, wheel and
   assert.equal($('#accusation-film video').getAttribute('src'), './accusation.mp4');
   assert.equal($('#accusation-film .case-stamp').textContent, '');
   assert.equal($('#modal .unseal'), null);
-  assert.equal(window.sessionStorage.length, 0, 'discard the deal before showing the film');
+  assert.equal(window.localStorage.getItem(SOLO_KEY), null, 'discard the deal before showing the film');
+  assert.equal(window.sessionStorage.length, 0);
   $('#accusation-film video').onended();
   assert.match($('.case-stamp.solved').textContent, /Case solved/);
   assert.equal($('#modal .unseal'), null);
@@ -438,8 +441,8 @@ test('solo setup survives language and gear changes, locks at deal and leaves ro
   action('solo-start');
   assert.equal($('#modal').open, false);
   assert.equal(all('.wheel .slot').length, 6);
-  assert.equal(read('solo').players.filter(p => p.bot).length, 5);
-  assert.deepEqual(read('solo').settings, { difficulty: 'hard', autoMarks: false, showHistory: false });
+  assert.equal(savedGame().players.filter(p => p.bot).length, 5);
+  assert.deepEqual(savedGame().settings, { difficulty: 'hard', autoMarks: false, showHistory: false });
   completeOpening();
   assert.equal(all('.roster .art').length, 6);
   assert.match($('.mark-mode').textContent, /Auto marks off/);
@@ -447,7 +450,7 @@ test('solo setup survives language and gear changes, locks at deal and leaves ro
   assert.equal($('#settings .game-settings'), null);
   action('exit');
   action('confirm-exit');
-  assert.equal(read('solo'), null);
+  assert.equal(savedGame(), null);
   action('solo');
   assert.equal($('#solo-setup [name=solo-size]:checked').value, '6');
   assert.equal($('#solo-setup [name=solo-difficulty]:checked').value, 'hard');
@@ -1135,7 +1138,7 @@ function startMovement(t, size) {
   });
   seed = 35; // A 12 from the opening square offers both near and far rooms.
   click('.board-roll:not([hidden])');
-  return read('solo');
+  return savedGame();
 }
 
 test('a missed solo accusation announces the actor, hides the solution and resumes the next turn', t => {
@@ -1149,7 +1152,7 @@ test('a missed solo accusation announces the actor, hides the solution and resum
   for (const id of cards) click(`[data-action=accuse-card][data-id="${id}"]`);
   action('review-solve');
   action('confirm-solve');
-  const after = read('solo');
+  const after = savedGame();
   assert.equal(after.gameId, before.gameId);
   assert.ok(after.players[0].out);
   assert.notEqual(after.turn, 0);
@@ -1161,7 +1164,7 @@ test('a missed solo accusation announces the actor, hides the solution and resum
   const clip = $('#accusation-film video');
   clip.onplaying();
   t.mock.timers.tick(2250);
-  assert.deepEqual(read('solo'), after, 'the next player waits for the movie');
+  assert.deepEqual(savedGame(), after, 'the next player waits for the movie');
   clip.onended();
   assert.equal($('.case-stamp.missed').textContent.trim(), 'Wrong accusation');
   t.mock.timers.tick(1300);
@@ -1169,10 +1172,10 @@ test('a missed solo accusation announces the actor, hides the solution and resum
   assert.ok($('.roster li.local-seat.out'));
   assert.equal($('.roster li.active').dataset.seat, String(after.turn));
   t.mock.timers.tick(1949);
-  assert.equal(read('solo').phase, 'roll');
+  assert.equal(savedGame().phase, 'roll');
   t.mock.timers.tick(1);
-  assert.equal(read('solo').phase, 'turn');
-  assert.equal(read('solo').turn, after.turn);
+  assert.equal(savedGame().phase, 'turn');
+  assert.equal(savedGame().turn, after.turn);
 });
 
 test('rolling and writing share their own volume even when the music is muted', async t => {
@@ -1261,7 +1264,7 @@ test('desktop and iPad can combine a mark and player numbers, with a compact pho
   assert.ok(cell.querySelector('.pencil.sketch'));
   for (const i of [3, 1]) click(`.mark-palette [data-number="${i}"]`);
   assert.equal(cell.textContent, '? (1,3)');
-  assert.deepEqual(read('notebook').suspects[id], [1,3]);
+  assert.deepEqual(soloFile().details.notebook.suspects[id], [1,3]);
   click('.mark-palette [data-done]');
   assert.equal($('.mark-palette'), null);
   assert.equal(writes, 3);
@@ -1277,7 +1280,7 @@ test('desktop and iPad can combine a mark and player numbers, with a compact pho
   assert.equal($('.mark-palette'), null);
   assert.equal(cell.dataset.mark, '✓');
   assert.equal(cell.textContent, '✓');
-  assert.ok(!read('notebook').suspects[id]);
+  assert.ok(!soloFile().details.notebook.suspects[id]);
   point('mouse');
   click('.mark-palette [data-value=""]');
   assert.equal(writes, 7);
@@ -1289,10 +1292,10 @@ test('desktop and iPad can combine a mark and player numbers, with a compact pho
     assert.equal(cell.textContent, mark);
     assert.ok(cell.isConnected);
     assert.equal(!!$('.quick-tags'), ['?', '!'].includes(mark));
-    assert.equal(read('notebook')?.marks?.[id], mark || undefined);
+    assert.equal(soloFile().details.notebook?.marks?.[id], mark || undefined);
   }
   assert.equal(writes, 12);
-  assert.deepEqual(read('solo'), before);
+  assert.deepEqual(savedGame(), before);
 });
 
 for (const [kind, selector, phase] of [
@@ -1309,7 +1312,7 @@ for (const [kind, selector, phase] of [
     const path = routes(self.pos, Infinity, others.map(p => p.pos)).get(goal);
     const expected = path.slice(0, before.die);
     clickTarget(target, 1);
-    assert.equal(read('solo').move, null);
+    assert.equal(savedGame().move, null);
     assert.equal(target.getAttribute('aria-pressed'), 'true');
     assert.ok($('.game [data-action=move]:enabled'));
     if (path.length > before.die) {
@@ -1318,7 +1321,7 @@ for (const [kind, selector, phase] of [
       assert.equal($('.square[aria-pressed=true]').dataset.id, String(expected.at(-1)));
     }
     clickTarget(target, 2);
-    const after = read('solo');
+    const after = savedGame();
     assert.equal(after.phase, phase);
     assert.equal(after.players[0].pos, expected.at(-1));
     assert.deepEqual(after.move.path, expected);
@@ -1330,7 +1333,7 @@ test('a second click on another target previews the new choice without moving', 
   const before = startMovement(t);
   clickTarget($('.room-label[data-range=near]'), 1);
   clickTarget($('.room-label[data-range=far]'), 2);
-  assert.equal(read('solo').move, null);
+  assert.equal(savedGame().move, null);
   assert.ok($('.room-label[data-range=far][aria-pressed=true]'));
   const corridor = $('.square[data-action=target][aria-pressed=false]');
   clickTarget(corridor, 1);
@@ -1339,9 +1342,9 @@ test('a second click on another target previews the new choice without moving', 
   clickTarget(different, 2);
   assert.equal(different.getAttribute('aria-pressed'), 'true');
   assert.equal($('.room-label[aria-pressed=true]'), null);
-  assert.deepEqual(read('solo'), before);
+  assert.deepEqual(savedGame(), before);
   click('.game [data-action=move]');
-  assert.equal(read('solo').players[0].pos, Number(different.dataset.id));
+  assert.equal(savedGame().players[0].pos, Number(different.dataset.id));
 });
 
 test('a touch browser can send two single-click events, but slow taps and checking the hand do not confirm', t => {
@@ -1349,13 +1352,13 @@ test('a touch browser can send two single-click events, but slow taps and checki
   const target = $('.room-label[data-range=near]');
   clickTarget(target, 1, 1000);
   clickTarget(target, 1, 2000);
-  assert.equal(read('solo').move, null);
+  assert.equal(savedGame().move, null);
   click('.roster [data-action=hand]');
   click('#modal [data-action=close]');
   clickTarget(target, 1, 2200);
-  assert.equal(read('solo').move, null);
+  assert.equal(savedGame().move, null);
   clickTarget(target, 1, 2400);
-  assert.equal(read('solo').move.to, Number(target.dataset.id));
+  assert.equal(savedGame().move.to, Number(target.dataset.id));
 });
 
 test('one confirmation button follows a preview between the desktop board, zoom and compact controls', t => {
@@ -1375,18 +1378,18 @@ test('one confirmation button follows a preview between the desktop board, zoom 
   click('.magnify');
   assert.equal($('.panel [data-action=move]'), next);
   assert.equal(all('.game [data-action=move]').length, 1);
-  assert.equal(read('solo').move, null);
+  assert.equal(savedGame().move, null);
 });
 
 test('skipping a suggestion keeps the turn open for a final accusation without asking anyone', t => {
   const before = startMovement(t);
   click('.room-label[data-range=near]');
   click('.game [data-action=move]');
-  assert.equal(read('solo').phase, 'suggest');
+  assert.equal(savedGame().phase, 'suggest');
   assert.equal($('[data-action=solve], [data-action=end]'), null);
   click('.draft [data-action=choose]');
   click('[data-action=skip-suggestion]');
-  const after = read('solo');
+  const after = savedGame();
   assert.equal(after.phase, 'review');
   assert.equal(after.turn, before.turn);
   assert.equal(after.turnNumber, before.turnNumber);
@@ -1399,7 +1402,7 @@ test('skipping a suggestion keeps the turn open for a final accusation without a
   assert.ok($('#modal[open] .accusation'));
   assert.equal($('#modal [data-action=settings]'), null);
   click('#modal [data-action=close]');
-  assert.equal(read('solo').phase, 'review');
+  assert.equal(savedGame().phase, 'review');
 });
 
 test('a draft can pause before confirmation and the on-board end turn clears the result', t => {
@@ -1423,15 +1426,15 @@ test('a draft can pause before confirmation and the on-board end turn clears the
   assert.equal($('.draft').dataset.step, '1');
   click('.draft [data-id="6"]');
   t.mock.timers.tick(45000);
-  assert.equal(read('solo').phase, 'suggest');
+  assert.equal(savedGame().phase, 'suggest');
   assert.equal($('.draft .primary').textContent.trim(), '確認提問');
   click('.draft .primary');
-  if (read('solo').phase === 'show') t.mock.timers.tick(1300);
-  assert.equal(read('solo').phase, 'review');
+  if (savedGame().phase === 'show') t.mock.timers.tick(1300);
+  assert.equal(savedGame().phase, 'review');
   assert.ok($('.surface .inquiry .reconstruction'));
   click('.surface .finish-turn [data-action=end]');
-  assert.equal(read('solo').phase, 'roll');
-  assert.notEqual(read('solo').turn, 0);
+  assert.equal(savedGame().phase, 'roll');
+  assert.notEqual(savedGame().turn, 0);
   assert.equal($('.inquiry'), null);
   assert.equal($('.roster .response-mark'), null);
   action('settings');
@@ -1447,19 +1450,23 @@ test('studio solo, resume and changing back to the original board use the correc
   action('solo');
   action('solo-start');
   assert.equal($('#opening video'), null);
-  assert.equal(read('solo').scene, 'studio');
+  assert.equal(savedGame().scene, 'studio');
   completeOpening();
   assert.equal(all('.studio-set').length, 9);
   assert.equal($('.room-label[data-id="4"] span').textContent, '電影廠大堂');
-  let restored;
-  assert.equal(singlePlayer(s => { restored = s; }).resume(), true);
-  assert.equal(restored.scene, 'studio');
-  assert.equal(restored.gameId, read('solo').gameId);
+  const original = savedGame();
+  assert.equal(singlePlayer(() => {}).resume(), true);
+  window.dispatchEvent(new window.StorageEvent('storage', { key: SOLO_KEY }));
+  assert.ok($('.modes'));
+  action('resume-solo');
+  assert.equal($('#opening').open, false);
+  assert.equal(savedGame().scene, 'studio');
+  assert.equal(savedGame().gameId, original.gameId);
   seed = 35;
   click('.board-roll');
   click('.room-label.open');
   click('.game [data-action=move]');
-  const room = read('solo').players[0].pos;
+  const room = savedGame().players[0].pos;
   const backdrop = $('.inquiry .room-art.studio-backdrop .art-locations');
   assert.ok(backdrop);
   const reference = document.createElement('div');

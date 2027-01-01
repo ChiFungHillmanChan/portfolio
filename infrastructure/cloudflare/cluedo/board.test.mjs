@@ -6,7 +6,7 @@ import { gameView, gameClick, gameChange, revealCentre } from '../../../portfoli
 import { deduce } from '../../../portfolio/public/games/cluedo/notebook.js';
 import { read, save } from '../../../portfolio/public/games/cluedo/ui.js';
 import { wheel } from '../../../portfolio/public/games/cluedo/opening.js';
-import { singlePlayer } from '../../../portfolio/public/games/cluedo/solo.js';
+import { singlePlayer, SOLO_KEY } from '../../../portfolio/public/games/cluedo/solo.js';
 import { mapFor, PASSAGE, STARTS, TILES, routes } from '../../../portfolio/public/games/cluedo/map.js';
 
 // Use the same DOM implementation as the portfolio's React test suite.
@@ -403,7 +403,7 @@ test('an eliminated solo player can resume, show cards and watch the remaining d
   assert.ok(result && !result.won);
   assert.ok(answered > 0);
   assert.equal(result.solution.length, 3);
-  assert.equal(window.sessionStorage.getItem('midnight:solo'), null);
+  assert.equal(window.localStorage.getItem(SOLO_KEY), null);
   assert.equal(local().resume(), false);
   game.start();
   assert.notEqual(state.gameId, id);
@@ -417,7 +417,8 @@ test('resuming a studio playtest moves only obsolete street positions without re
   let state;
   const local = () => singlePlayer(s => { state = s; }, assert.fail);
   local().start(3, {}, 'studio');
-  const game = read('solo');
+  const { game } = JSON.parse(window.localStorage.getItem(SOLO_KEY));
+  window.localStorage.removeItem(SOLO_KEY);
   game.players.forEach((p, i) => Object.assign(p, { character: [5, 0, 3][i], pos: [9, 4, 608][i] }));
   Object.assign(game, {
     turn: 1, phase: 'suggest', die: 4, dice: [2, 2],
@@ -434,8 +435,10 @@ test('resuming a studio playtest moves only obsolete street positions without re
   expected.move = null;
   assert.equal(local().resume(), true);
   assert.deepEqual(state.players.map(p => p.pos), expected.players.map(p => p.pos));
-  assert.deepEqual(read('solo'), expected);
-  assert.deepEqual(read('notebook'), notes);
+  assert.deepEqual(JSON.parse(window.localStorage.getItem(SOLO_KEY)).game, expected);
+  assert.deepEqual(state.caseStore.read('notebook'), notes);
+  assert.equal(read('solo'), null);
+  assert.equal(read('notebook'), null);
   assert.equal(restoreBoard(expected), false);
 });
 
@@ -478,7 +481,7 @@ test('every solo size and AI level restores its own hand and locked preferences'
       assert.deepEqual(state.hand, hand);
       assert.ok(state.players.every(p => !('hand' in p || 'token' in p)));
       restored.exit();
-      assert.equal(window.sessionStorage.getItem('midnight:solo'), null);
+      assert.equal(window.localStorage.getItem(SOLO_KEY), null);
     }
   }
   assert.throws(() => local().start(6, { difficulty: 'impossible' }), { reason: 'invalid' });

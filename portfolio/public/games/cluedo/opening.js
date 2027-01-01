@@ -1,5 +1,5 @@
 import { dealCards } from './deal.js';
-import { $, escape, gem, read, save, settingsButton, t, title } from './ui.js';
+import { $, caseStorage, escape, gem, read, settingsButton, t, title } from './ui.js';
 import { cardName } from './cards.js';
 import { artwork } from './evidence.js';
 import { localPlayback, releaseMovie, startMovie } from './movies.js';
@@ -223,7 +223,7 @@ export function opening(s, onDone) {
     rotor.removeEventListener('animationend', stopped);
     // Only the final position may have a winner. This also means a reload
     // during the spin cannot silently bypass the first-player draw.
-    save('opening', s.gameId);
+    caseStorage(s).save('opening', s.gameId);
     draw.querySelectorAll('.slot')[s.players.indexOf(first)].classList.add('winner');
     draw.classList.add('landed');
     translate();
@@ -339,5 +339,5 @@ export function opening(s, onDone) {
 
 export function shouldOpen(s) {
   return s?.phase === 'roll' && s.turnNumber === 1 && s.first != null &&
-    s.first === s.turn && read('opening') !== s.gameId;
+    s.first === s.turn && caseStorage(s).read('opening') !== s.gameId;
 }

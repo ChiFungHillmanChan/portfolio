@@ -5,6 +5,12 @@
   "compatibility_date": "2026-09-12",
   "workers_dev": false,
   "preview_urls": false,
+  "vars": { "PUBLIC_ROOMS": "1" },
+  "ratelimits": [
+    { "name": "CREATE_LIMIT", "namespace_id": "4251", "simple": { "limit": 5, "period": 60 } },
+    { "name": "SOCKET_LIMIT", "namespace_id": "4252", "simple": { "limit": 60, "period": 60 } }
+  ],
+  "observability": { "enabled": true, "logs": { "invocation_logs": false } },
   "routes": [
     { "pattern": "cluedo.hillmanchan.com", "custom_domain": true }
   ],

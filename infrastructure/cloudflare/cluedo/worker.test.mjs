@@ -834,24 +834,25 @@ test('computer players solve from private clues while an eliminated host watches
   }
 });
 
-test('only the dedicated game origin can open or join rooms, and all codes share one admission limit', () => {
-  const env = { ROOMS: { getByName: key => ({ fetch: url => ({ key, url }) }) } };
+test('only the dedicated game origin can open or join rooms, and all codes share one admission limit', async () => {
+  const limiter = { limit: async () => ({ success: true }) };
+  const env = { SOCKET_LIMIT: limiter, CREATE_LIMIT: limiter, ROOMS: { getByName: key => ({ fetch: url => ({ key, url }) }) } };
   const site = 'https://cluedo.hillmanchan.com';
   const portfolio = 'https://hillmanchan.com';
   const route = (path, origin, target = site) => worker.fetch(new Request(target + path, {
-    headers: { Origin: origin, Upgrade: 'websocket' },
+    headers: { Origin: origin, Upgrade: 'websocket', 'CF-Connecting-IP': '192.0.2.10' },
   }), env);
-  assert.equal(route('/api/rooms/new', 'https://example.com').status, 403);
-  assert.equal(route('/api/rooms/new', portfolio, 'https://example.com').status, 403);
-  assert.equal(route('/api/rooms/bad', site).status, 404);
+  assert.equal((await route('/api/rooms/new', 'https://example.com')).status, 403);
+  assert.equal((await route('/api/rooms/new', portfolio, 'https://example.com')).status, 403);
+  assert.equal((await route('/api/rooms/bad', site)).status, 404);
   for (const other of [portfolio, 'https://www.hillmanchan.com', 'https://cluedo.workers.dev',
     'http://cluedo.hillmanchan.com', 'http://127.0.0.1:8787', 'https://cluedo.hillmanchan.com.example.com']) {
-    assert.equal(route('/api/rooms/new', other).status, 403);
-    assert.equal(route('/api/rooms/ABCDEF', other, other).status, 403);
-    assert.equal(route('/api/rooms/ABCDEF', site, other).status, 403);
+    assert.equal((await route('/api/rooms/new', other)).status, 403);
+    assert.equal((await route('/api/rooms/ABCDEF', other, other)).status, 403);
+    assert.equal((await route('/api/rooms/ABCDEF', site, other)).status, 403);
   }
-  assert.deepEqual(route('/api/rooms/ABCDEF', site), { key: 'station', url: 'https://room/ABCDEF' });
-  const created = route('/api/rooms/new?code=ABCDEF', site);
+  assert.deepEqual(await route('/api/rooms/ABCDEF', site), { key: 'station', url: 'https://room/ABCDEF' });
+  const created = await route('/api/rooms/new?code=ABCDEF', site);
   assert.equal(created.key, 'station');
   assert.match(created.url, /^https:\/\/room\/[A-HJ-NP-Z]{6}\/new$/);
   const loopback = 'http://127.0.0.1:8787';
@@ -859,22 +860,23 @@ test('only the dedicated game origin can open or join rooms, and all codes share
   for (const local of [1, '1']) {
     env.LOCAL_TEST = local;
     for (const origin of [loopback, rewritten]) {
-      assert.equal(route('/api/rooms/new', origin, origin).key, 'station');
+      assert.equal((await route('/api/rooms/new', origin, origin)).key, 'station');
     }
-    assert.equal(route('/api/rooms/new', loopback, rewritten).status, 403);
-    assert.equal(route('/api/rooms/new', rewritten, loopback).status, 403);
-    assert.equal(route('/api/rooms/new', site).status, 403);
-    assert.equal(route('/api/rooms/new', portfolio, portfolio).status, 403);
+    assert.equal((await route('/api/rooms/new', loopback, rewritten)).status, 403);
+    assert.equal((await route('/api/rooms/new', rewritten, loopback)).status, 403);
+    assert.equal((await route('/api/rooms/new', site)).status, 403);
+    assert.equal((await route('/api/rooms/new', portfolio, portfolio)).status, 403);
   }
 });
 
 function station(env = { LOCAL_TEST: '1' }) {
   const sockets = [];
   const records = new Map();
+  const metadata = new Map();
   const storage = {
     kv: {
-      list: () => structuredClone(records).entries(),
-      put: (key, value) => records.set(key, structuredClone(value)),
+      list: () => structuredClone([...records, ...metadata]),
+      put: (key, value) => (key === '!station' ? metadata : records).set(key, structuredClone(value)),
       delete: key => records.delete(key),
     },
     setAlarm(time) { this.due = time; },
@@ -900,10 +902,177 @@ function station(env = { LOCAL_TEST: '1' }) {
     return socket;
   }
   return {
-    storage, records, pending, open, server,
+    storage, records, metadata, pending, open, server,
     wake() { server = new TrainRoom(ctx, env); return server; },
   };
 }
+
+function issueTicket(server, ticket) {
+  return server.fetch(new Request('https://room/public-ticket', {
+    method: 'POST', headers: { 'X-Room-Ticket': ticket },
+  }));
+}
+
+test('public tickets require an explicit opt-in, survive hibernation and admit just one host', async t => {
+  let now = 100000;
+  t.mock.method(Date, 'now', () => now);
+  const ticket = crypto.randomUUID();
+  const create = { type: 'create', name: 'A', size: 3, ticket };
+  const disabled = station();
+  assert.equal((await issueTicket(disabled.server, ticket)).status, 403);
+  const { server, wake, open, records, metadata } = station({ PUBLIC_ROOMS: '1' });
+  assert.equal((await issueTicket(server, 'bad')).status, 400);
+  assert.equal((await open(create, true)).messages[0].reason, 'verification');
+  const response = await issueTicket(server, ticket);
+  assert.deepEqual(await response.json(), { ticket });
+  assert.equal(records.size, 0);
+  now += 89999;
+  wake();
+  const [host, duplicate] = await Promise.all([open(create, true), open(create, true, 'SECOND')]);
+  assert.equal(host.messages[0].type, 'session');
+  assert.equal(duplicate.messages[0].reason, 'verification');
+  assert.equal(records.size, 1);
+  assert.equal(metadata.get('!station').admitted, 1);
+  assert.equal(JSON.stringify([[...records], [...metadata], host.attachment, host.messages]).includes(ticket), false);
+  wake();
+  assert.equal((await open(create, true, 'SECOND')).messages[0].reason, 'verification');
+});
+
+test('unclaimed tickets expire at 90 seconds and do not occupy lobbies or leak quota', async t => {
+  let now = 100000;
+  t.mock.method(Date, 'now', () => now);
+  const { server, wake, open, records, storage, metadata } = station({ PUBLIC_ROOMS: '1' });
+  const ticket = crypto.randomUUID();
+  for (let i = 0; i < 36; i++) {
+    assert.equal((await issueTicket(server, i ? crypto.randomUUID() : ticket)).status, 200);
+  }
+  assert.equal((await issueTicket(server, crypto.randomUUID())).status, 429);
+  assert.equal(records.size, 0);
+  assert.equal(storage.due, now + 90000);
+  now += 90000;
+  const restored = wake();
+  await restored.alarm();
+  assert.equal(metadata.get('!station').tickets.length, 0);
+  assert.equal(metadata.get('!station').admitted, 0);
+  const create = { type: 'create', size: 3, name: 'Guest', ticket };
+  assert.equal((await open(create, true)).messages[0].reason, 'verification');
+  assert.equal((await issueTicket(restored, crypto.randomUUID())).status, 200);
+});
+
+test('a failed public handshake burns the ticket without charging a room', async () => {
+  const { server, wake, open, metadata } = station({ PUBLIC_ROOMS: '1' });
+  const ticket = crypto.randomUUID();
+  await issueTicket(server, ticket);
+  const create = { type: 'create', size: 3, name: '', ticket };
+  assert.equal((await open(create, true)).messages[0].reason, 'invalid');
+  assert.equal(metadata.get('!station').admitted, 0);
+  wake();
+  assert.equal((await open({ ...create, name: 'A' }, true)).messages[0].reason, 'verification');
+});
+
+test('successful creates share the 150-room UTC quota across releases, auth methods and wakes', async t => {
+  let now = Date.UTC(2027, 0, 1, 23, 59, 59);
+  t.mock.method(Date, 'now', () => now);
+  const hostKey = crypto.randomUUID();
+  const { open, wake, metadata, records, server } = station({ HOST_KEY: hostKey, PUBLIC_ROOMS: '1' });
+  const create = { type: 'create', name: 'A', size: 3, hostKey };
+  assert.equal((await open({ ...create, name: '' }, true)).messages[0].reason, 'invalid');
+  for (let i = 0; i < 149; i++) {
+    const host = await open(create, true);
+    assert.equal(host.messages[0].type, 'session');
+    await server.webSocketMessage(host, '{"type":"close"}');
+  }
+  const ticket = crypto.randomUUID();
+  assert.equal((await issueTicket(server, ticket)).status, 200);
+  const host = await open({ ...create, hostKey: undefined, ticket }, true);
+  const restored = wake();
+  assert.equal(metadata.get('!station').admitted, 150);
+  assert.equal((await open(create, true, 'SECOND')).messages[0].reason, 'dailyLimit');
+  assert.equal((await issueTicket(restored, crypto.randomUUID())).status, 429);
+  assert.equal((await open({ type: 'join', name: 'Guest' })).messages[0].type, 'session');
+  await restored.webSocketMessage(host, '{"type":"bot"}');
+  assert.equal(records.get('ABCDEF').players.length, 3);
+  now += 1000;
+  assert.equal((await open(create, true, 'SECOND')).messages[0].type, 'session');
+  assert.equal(metadata.get('!station').admitted, 1);
+});
+
+test('the write estimate follows room saves, survives deletes and warns once per UTC threshold', async t => {
+  let now = Date.UTC(2027, 0, 1, 23, 59, 59);
+  t.mock.method(Date, 'now', () => now);
+  const warning = t.mock.method(console, 'warn', () => {});
+  const { open, wake, records, metadata, storage } = station({ LOCAL_TEST: '1', PUBLIC_ROOMS: '1' });
+  const create = { type: 'create', size: 3, name: 'A' };
+  const host = await open(create, true);
+  const action = '{"type":"configure","settings":{"showHistory":false}}';
+  const put = t.mock.method(storage.kv, 'put');
+  for (const threshold of [50000, 70000, 90000]) {
+    metadata.get('!station').writes = threshold - 1;
+    const restored = wake();
+    put.mock.resetCalls();
+    await restored.webSocketMessage(host, action);
+    assert.equal(put.mock.callCount(), 1, 'no additional row per move');
+    assert.equal(records.get('ABCDEF').stationWrites, threshold);
+    const next = wake();
+    await next.webSocketMessage(host, action);
+    assert.equal(records.get('ABCDEF').stationWrites, threshold + 1);
+    if (threshold >= 70000) {
+      assert.equal((await open(create, true, 'SECOND')).messages[0].reason, 'dailyLimit');
+      assert.equal((await issueTicket(next, crypto.randomUUID())).status, 429);
+    }
+  }
+  assert.equal(warning.mock.callCount(), 3);
+  await wake().webSocketMessage(host, '{"type":"close"}');
+  assert.equal(records.size, 0);
+  assert.ok(metadata.get('!station').writes > 90000);
+  wake();
+  assert.equal((await open(create, true)).messages[0].reason, 'dailyLimit');
+  now += 1000;
+  assert.equal((await open(create, true)).messages[0].type, 'session');
+  assert.ok(metadata.get('!station').writes < 10);
+});
+
+test('throttled seat messages neither write nor extend idle expiry, even after a wake and reconnect', async t => {
+  let now = 100000;
+  t.mock.method(Date, 'now', () => now);
+  const { open, wake, records, storage, server } = station();
+  const host = await open({ type: 'create', name: 'A', size: 3 }, true);
+  const action = '{"type":"configure","settings":{"autoMarks":true}}';
+  for (let i = 0; i < 32; i++) await server.webSocketMessage(host, action);
+  const saved = records.get('ABCDEF');
+  const put = t.mock.method(storage.kv, 'put');
+  const next = wake();
+  const returned = await open({ type: 'resume', token: host.messages[0].token });
+  now += 499;
+  await next.webSocketMessage(returned, action);
+  assert.equal(returned.messages.at(-1).reason, 'rateLimited');
+  assert.equal(put.mock.callCount(), 0);
+  assert.deepEqual(records.get('ABCDEF'), saved);
+  now++;
+  await next.webSocketMessage(returned, action);
+  assert.equal(returned.messages.at(-1).type, 'state');
+  await next.webSocketMessage(returned, '{"type":"close"}');
+  assert.equal(records.size, 0);
+});
+
+test('lobby inactivity depends on human guests, then switches to one hour on start', async t => {
+  let now = 100000;
+  t.mock.method(Date, 'now', () => now);
+  const { server, open, records } = station();
+  const host = await open({ type: 'create', name: 'A', size: 3 }, true);
+  const expiry = () => records.get('ABCDEF').idleAt;
+  assert.equal(expiry(), now + 600000);
+  now += 100;
+  await server.webSocketMessage(host, '{"type":"bot"}');
+  assert.equal(expiry(), now + 600000);
+  const guest = await open({ type: 'join', name: 'Guest' });
+  assert.equal(expiry(), now + 900000);
+  await server.webSocketMessage(guest, '{"type":"leave"}');
+  assert.equal(expiry(), now + 600000);
+  await server.webSocketMessage(host, '{"type":"bot"}');
+  await server.webSocketMessage(host, '{"type":"start"}');
+  assert.equal(expiry(), now + 3600000);
+});
 
 test('the host chooses a board once and everyone returns to that board after hibernation', async () => {
   const { open, records, server, wake } = station();
@@ -1230,7 +1399,8 @@ test('one alarm releases only expired rooms and restores normal expiry after a r
   // A resume doesn't count as play. A still expires first even if the two
   // creations happened in different milliseconds on the host machine.
   assert.equal(records.get('AAAAAA').expiresAt, originalExpiry);
-  assert.equal(storage.due, originalExpiry);
+  // The 2-minute reconnect alarm may fire early after the player returns.
+  assert.ok(storage.due <= originalExpiry);
   assert.ok(storage.due < records.get('BBBBBB').expiresAt);
   server.rooms.get('BBBBBB').expiresAt = 0;
   await server.alarm();
@@ -1253,7 +1423,6 @@ test('a burst of game actions shares an alarm and an early wake never deletes a 
   const { server, open, storage, records } = station();
   const setAlarm = t.mock.method(storage, 'setAlarm');
   const players = [await open({ type: 'create', size: 3, name: 'A' }, true)];
-  const due = storage.due;
   for (const name of ['B', 'C']) {
     now += 100;
     players.push(await open({ type: 'join', name }));
@@ -1261,9 +1430,10 @@ test('a burst of game actions shares an alarm and an early wake never deletes a 
   now += 500;
   await server.webSocketMessage(players[0], '{"type":"start"}');
   const room = server.rooms.get('ABCDEF');
+  const due = storage.due;
   now += 9200;
   await server.webSocketMessage(players[room.first], '{"type":"roll"}');
-  assert.equal(setAlarm.mock.callCount(), 1);
+  assert.equal(setAlarm.mock.callCount(), 2, 'short lobby expiry is replaced on starting play');
   assert.equal(storage.due, due);
   now = due;
   await server.alarm();
@@ -1273,7 +1443,7 @@ test('a burst of game actions shares an alarm and an early wake never deletes a 
   await server.alarm();
   assert.equal(records.size, 0);
   assert.equal(server.due, Infinity);
-  assert.equal(setAlarm.mock.callCount(), 2);
+  assert.equal(setAlarm.mock.callCount(), 3);
 });
 
 test('a six-person game survives long absences without resets, then closes exactly one idle hour after the last action', async t => {
@@ -1355,10 +1525,13 @@ test('all humans leaving closes immediately, bots cannot keep the room alive, an
   const expires = records.get('ABCDEF').idleAt;
   b.close(4007);
   await server.webSocketClose(b, 4007);
-  assert.equal(storage.due, now + 15000);
-  now += 8000;
+  assert.equal(storage.due, now + 120000);
+  now += 119000;
   const c = await open({ type: 'resume', token: b.messages[0].token });
   assert.equal(records.get('ABCDEF').expiresAt, expires);
+  now += 1000;
+  await server.alarm();
+  assert.equal(storage.due, expires);
   now = expires - 5000;
   c.close(1006);
   await server.webSocketClose(c, 1006);
@@ -1369,7 +1542,7 @@ test('all humans leaving closes immediately, bots cannot keep the room alive, an
   const d = await create();
   d.close(1006);
   await server.webSocketClose(d, 1006);
-  now += 15000;
+  now += 120000;
   await server.alarm();
   assert.equal(records.size, 0);
   assert.equal(server.due, Infinity);

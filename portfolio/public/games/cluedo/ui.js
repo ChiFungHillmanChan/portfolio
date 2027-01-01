@@ -22,6 +22,11 @@ export function save(key, value, store = 'sessionStorage') {
   return true;
 }
 
+// Room notes belong to one tab. A solo view supplies a private store for
+// its own notes, so opening a room cannot overwrite the saved investigation.
+const tabCase = { read, save };
+export const caseStorage = state => state.caseStore ?? tabCase;
+
 // A tab can be offline when a room closes. An expired reconnect must also
 // discard that case's notes without touching preferences or other games.
 export function clearCase(gameId) {

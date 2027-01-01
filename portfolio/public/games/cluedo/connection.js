@@ -1,5 +1,6 @@
 import { clearCase, notify, read, save, t } from './ui.js';
 import { playableHere } from './availability.js';
+import { RoomError } from './engine.js';
 
 // Only the room code travels in a link. Each tab keeps its own seat.
 export const invite = code => new URL('?room=' + code, location.href).href;
@@ -9,6 +10,9 @@ export const canPlay = [gameOrigin, 'http://127.0.0.1:8787', 'http://127.0.0.1:8
 
 const reasons = {
   capacity: '五個房間均在使用中。請加入現有房間或稍後再試。',
+  dailyLimit: '今日開房名額已滿。你仍可加入房間或玩單人遊戲，香港時間早上 8 時重設。',
+  verification: '驗證失敗或已過期，請再試。',
+  rateLimited: '操作太頻密，請稍候再試。',
   hostKey: '房主密碼有誤。請使用房主專用連結或重新輸入密碼。',
   invalid: '請檢查名稱、人數及設定。',
   missing: '找不到房間，請核對房間編號。',
@@ -26,6 +30,11 @@ const reasons = {
   busy: '請稍後再試。',
   failed: '房間暫時未能連線，請稍後再試。'
 };
+
+export function roomError(reason) {
+  if (!Object.hasOwn(reasons, reason)) reason = 'failed';
+  return t(new RoomError(reason).message || 'Unable to connect. Please try again.', reasons[reason]);
+}
 
 const WATCH_MS = 30000;
 const RESPONSE_MS = 9000;

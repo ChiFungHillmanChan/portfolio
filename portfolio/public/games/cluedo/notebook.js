@@ -1,4 +1,4 @@
-import { $, dialog, escape, handSize, icon, read, refreshDialog, save, seatsFromMe, t } from './ui.js';
+import { $, caseStorage, dialog, escape, handSize, icon, refreshDialog, seatsFromMe, t } from './ui.js';
 import { artwork } from './evidence.js';
 import { cardName, group } from './cards.js';
 import { CARD_IDS, deduce, markKey } from './deduction.js';
@@ -58,7 +58,7 @@ function seatIcon(p, index) {
 }
 
 function sheet(s, previous) {
-  const stored = s.phase === 'finished' ? s.finalNotes : read('notebook');
+  const stored = s.phase === 'finished' ? s.finalNotes : caseStorage(s).read('notebook');
   const sameGame = stored?.game === s.gameId && (stored.seat == null || stored.seat === s.me);
   const manual = sameGame ? stored.marks || {} : {};
   const names = sameGame ? stored.names || {} : {};
@@ -323,7 +323,7 @@ export function noteClick(s, action, id, event) {
   const player = players.find(p => p.id === seat);
   const selector = `button[data-action="mark"][data-id="${id}"]`;
   function record() {
-    save('notebook', { game: s.gameId, seat: s.me, marks: manual, names, suspects });
+    caseStorage(s).save('notebook', { game: s.gameId, seat: s.me, marks: manual, names, suspects });
     updateRows(card, summary(group(card)));
     document.dispatchEvent(new window.CustomEvent('midnight:write'));
   }

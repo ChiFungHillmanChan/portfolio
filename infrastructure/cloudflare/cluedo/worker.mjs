@@ -1,11 +1,15 @@
 import { act, addPlayer, boardAvailable, check, createRoom, restoreBoard, roomCode, RoomError, transferHost, verdict, view } from './game.mjs';
+import { StationLedger } from './station.mjs';
+import { issueTicket, publicConfig, throttle } from './admission.mjs';
 
 const IDLE_LIMIT = 60 * 60 * 1000;
 // An interrupted connection or a page refresh can briefly remove the last
 // socket. An explicit last exit closes the room immediately.
-const RECONNECT_LIMIT = 15 * 1000;
+const RECONNECT_LIMIT = 2 * 60 * 1000;
 const MAX_ROOMS = 5;
 const HANDSHAKE_LIMIT = 30 * 1000;
+const MESSAGE_BURST = 32;
+const REFILL_MS = 500;
 // Recheck an early wake against each room's real expiry. A short run of rolls
 // and suggestions can then share an alarm instead of rewriting it every step.
 const ALARM_SLACK = 15 * 60 * 1000;
@@ -14,21 +18,30 @@ const LOCAL_ORIGINS = ['http://127.0.0.1:8787', 'http://127.0.0.1:8794', 'http:/
 const isLocal = env => env.LOCAL_TEST === 1 || env.LOCAL_TEST === '1';
 
 export default {
-  fetch(request, env) {
+  async fetch(request, env) {
     const url = new URL(request.url);
-    const match = /^\/api\/rooms\/(new|[A-Z]{6})$/.exec(url.pathname);
-    if (!match) return new Response('Not found', { status: 404 });
-    if (request.method !== 'GET' || request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
-      return new Response('WebSocket required', { status: 426 });
-    }
     // Local Wrangler can rewrite both loopback origins to the HTTP custom domain.
     const allowed = isLocal(env) ? LOCAL_ORIGINS.includes(url.origin) : url.origin === GAME_ORIGIN;
+    if (url.pathname === '/api/rooms/config' && request.method === 'GET' && allowed) {
+      return publicConfig(env);
+    }
+    const match = /^\/api\/rooms\/(new|[A-Z]{6})$/.exec(url.pathname);
+    if (!match && url.pathname !== '/api/rooms/ticket') return new Response('Not found', { status: 404 });
     if (!allowed || request.headers.get('Origin') !== url.origin) {
       return new Response('Forbidden', { status: 403 });
+    }
+    if (url.pathname === '/api/rooms/ticket') return issueTicket(request, env);
+    if (request.method !== 'GET' || request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
+      return new Response('WebSocket required', { status: 426 });
     }
 
     // Only this router may choose a new room code. Do not forward cookies to the room.
     const creating = match[1] === 'new';
+    if (!isLocal(env)) {
+      const limited = await throttle(request, env.SOCKET_LIMIT, 'socket') ||
+        (creating && await throttle(request, env.CREATE_LIMIT, 'open'));
+      if (limited) return limited;
+    }
     const code = creating ? roomCode() : match[1];
     const endpoint = 'https://room/' + code + (creating ? '/new' : '');
     // Every code must share the same admission decision, even across edge locations.
@@ -57,6 +70,24 @@ function parse(message) {
   return action;
 }
 
+function idleLimit(room) {
+  if (room.phase !== 'lobby') return IDLE_LIMIT;
+  const hasGuest = room.players.some(p => !p.bot && p.id !== room.host);
+  return (hasGuest ? 15 : 10) * 60 * 1000;
+}
+
+// A burst of 32 actions, replenished at two per second. The attachment
+// survives hibernation. A successful move also carries the rate state into
+// the existing room write so a new socket cannot bypass the limit.
+function takeMessage(ws, seat) {
+  const now = Date.now();
+  const next = Math.max(seat.refillAt ?? now, now) + REFILL_MS;
+  if (next > now + MESSAGE_BURST * REFILL_MS) return false;
+  seat.refillAt = next;
+  ws.serializeAttachment(seat);
+  return true;
+}
+
 export class TrainRoom {
   constructor(ctx, env = {}) {
     this.ctx = ctx;
@@ -64,8 +95,9 @@ export class TrainRoom {
     // Liveness probes must not wake a hibernating room, write a record or
     // extend the game clock. All game actions still go through act().
     ctx.setWebSocketAutoResponse?.(new WebSocketRequestResponsePair('ping', 'pong'));
-    // One SQLite record per code, at most five. No separate counter to drift.
+    // One station row and one row per live room. Count rooms directly.
     this.rooms = new Map(ctx.storage.kv.list());
+    this.ledger = new StationLedger(ctx.storage.kv, this.rooms);
     this.due = this.nextExpiry();
     for (const room of this.rooms.values()) {
       if (room.phase === 'finished') {
@@ -73,19 +105,22 @@ export class TrainRoom {
         continue;
       }
       let changed = restoreBoard(room);
-      if (!Number.isFinite(room.idleAt)) {
-        // A running legacy game gets at most one more hour under the new policy.
-        room.idleAt = Math.min(room.expiresAt, Date.now() + IDLE_LIMIT);
-        room.expiresAt = room.idleAt;
+      const limit = Date.now() + idleLimit(room);
+      if (!Number.isFinite(room.idleAt) || room.idleAt > limit) {
+        // Cap legacy lobbies without extending an existing reconnect deadline.
+        room.idleAt = Math.min(room.idleAt ?? room.expiresAt, limit);
+        room.expiresAt = Math.min(room.expiresAt, room.idleAt);
         changed = true;
       }
-      if (changed) ctx.storage.kv.put(room.code, room);
+      if (changed) this.ledger.save(room);
     }
     this.scheduleAlarm();
   }
 
   fetch(request) {
-    const [, code, mode] = new URL(request.url).pathname.split('/');
+    const { pathname } = new URL(request.url);
+    if (pathname === '/public-ticket') return this.issueTicket(request);
+    const [, code, mode] = pathname.split('/');
     const now = Date.now();
     let waiting = 0;
     // Bound abandoned handshakes without a timer keeping the room awake.
@@ -100,6 +135,35 @@ export class TrainRoom {
     server.serializeAttachment({ code, creating: mode === 'new', deadline: now + HANDSHAKE_LIMIT });
     if (waiting >= 36) reject(server, new RoomError('busy'), true);
     return new Response(null, { status: 101, webSocket: client });
+  }
+
+  checkCapacity() {
+    this.ledger.checkBudget();
+    check(this.rooms.size < MAX_ROOMS, 'capacity');
+  }
+
+  // The outer Worker alone can call this internal endpoint, after verifying
+  // Turnstile. Tickets grant a single admission attempt, never a reserved room.
+  async issueTicket(request) {
+    const headers = { 'Cache-Control': 'no-store' };
+    if (this.env.PUBLIC_ROOMS !== '1' || request.method !== 'POST') {
+      return Response.json({ reason: 'verification' }, { status: 403, headers });
+    }
+    const ticket = request.headers.get('X-Room-Ticket');
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(ticket)) {
+      return Response.json({ reason: 'invalid' }, { status: 400, headers });
+    }
+    this.expireRooms();
+    try {
+      this.checkCapacity();
+      this.ledger.issue(ticket);
+    } catch (error) {
+      if (!(error instanceof RoomError)) throw error;
+      await this.scheduleAlarm();
+      return Response.json({ reason: error.reason }, { status: 429, headers });
+    }
+    await this.scheduleAlarm();
+    return Response.json({ ticket }, { headers });
   }
 
   sessions(room, exclude) {
@@ -122,11 +186,11 @@ export class TrainRoom {
     const lostOffer = room.players.some(p => p.offer && (!online.has(p.id) || !online.has(p.offer.to)));
     transferHost(room, online);
     const now = Date.now();
-    if (activity) room.idleAt = now + IDLE_LIMIT;
+    if (activity) room.idleAt = now + idleLimit(room);
     room.expiresAt = connected.size ? room.idleAt :
       Math.min(room.idleAt, expiresAt ?? Infinity, now + RECONNECT_LIMIT);
     if (activity || lostOffer || room.host !== host || room.expiresAt !== expiresAt) {
-      this.ctx.storage.kv.put(room.code, room);
+      this.ledger.save(room);
     }
     for (const [ws, player] of connected) {
       send(ws, { ...view(room, player, online), idleAt: room.idleAt });
@@ -145,14 +209,23 @@ export class TrainRoom {
     if (attachment.creating) {
       check(action.type === 'create');
       const { HOST_KEY } = this.env;
-      check(isLocal(this.env) ||
-        (typeof HOST_KEY === 'string' && HOST_KEY.length > 0 && action.hostKey === HOST_KEY), 'hostKey');
-      check(this.rooms.size < MAX_ROOMS, 'capacity');
-      check(!room, 'busy');
-      room = createRoom(code, action.size, action.settings, action.scene);
-      this.requireBoard(room);
-      player = addPlayer(room, action.name);
-      // No await between checking capacity, validating the host and claiming the slot.
+      const privateHost = typeof HOST_KEY === 'string' && HOST_KEY.length > 0 && action.hostKey === HOST_KEY;
+      const publicHost = this.env.PUBLIC_ROOMS === '1' && this.ledger.consume(action.ticket);
+      const needsTicket = this.env.PUBLIC_ROOMS === '1' && !action.hostKey;
+      check(isLocal(this.env) || privateHost || publicHost, needsTicket ? 'verification' : 'hostKey');
+      // No await between consuming a ticket, checking capacity and claiming
+      // the slot. A failed attempt still consumes the ticket but no room.
+      try {
+        this.checkCapacity();
+        check(!room, 'busy');
+        room = createRoom(code, action.size, action.settings, action.scene);
+        this.requireBoard(room);
+        player = addPlayer(room, action.name);
+      } catch (error) {
+        if (publicHost) this.ledger.checkpoint();
+        throw error;
+      }
+      this.ledger.admit();
       this.rooms.set(code, room);
     } else {
       check(room, 'missing');
@@ -165,13 +238,14 @@ export class TrainRoom {
         check(player, 'expired');
         for (const [old, previous] of this.sessions(room)) {
           if (previous === player) {
+            player.refillAt = old.deserializeAttachment().refillAt ?? player.refillAt;
             old.serializeAttachment(null);
             old.close(4001, 'Reconnected elsewhere');
           }
         }
       }
     }
-    ws.serializeAttachment({ code, token: player.token });
+    ws.serializeAttachment({ code, token: player.token, refillAt: player.refillAt });
     send(ws, { type: 'session', code, token: player.token });
     return room;
   }
@@ -181,7 +255,9 @@ export class TrainRoom {
     const attachment = ws.deserializeAttachment();
     if (!attachment || ws.readyState !== 1) return this.scheduleAlarm();
     try {
+      const allowed = !attachment.token || takeMessage(ws, attachment);
       const action = parse(message);
+      check(allowed || action.type === 'leave' || action.type === 'close', 'rateLimited');
       let room;
       if (attachment.token) {
         room = this.rooms.get(attachment.code);
@@ -197,6 +273,7 @@ export class TrainRoom {
         // An already-connected preview can still leave or close its room.
         if (action.type !== 'leave') this.requireBoard(room);
         act(room, player, action, new Set(Array.from(connected.values(), p => p.id)));
+        player.refillAt = attachment.refillAt;
         if (action.type === 'leave') {
           ws.serializeAttachment(null);
           send(ws, { type: 'left' });
@@ -236,7 +313,7 @@ export class TrainRoom {
 
   release(room, expired = false) {
     this.rooms.delete(room.code);
-    this.ctx.storage.kv.delete(room.code);
+    this.ledger.remove(room);
     for (const [ws, player] of this.sessions(room)) {
       ws.serializeAttachment(null);
       if (room.phase === 'finished') {
@@ -251,19 +328,21 @@ export class TrainRoom {
 
   expireRooms() {
     const now = Date.now();
+    this.ledger.expireTickets(now);
     for (const room of this.rooms.values()) {
       if (room.expiresAt <= now) this.release(room, true);
     }
   }
 
   nextExpiry() {
-    return Math.min(...Array.from(this.rooms.values(), room => room.expiresAt));
+    return Math.min(...this.ledger.tickets.values(), ...Array.from(this.rooms.values(), room => room.expiresAt));
   }
 
   scheduleAlarm() {
     const next = this.nextExpiry();
     if (this.due === next || (next > this.due && next - this.due < ALARM_SLACK)) return;
     this.due = next;
+    this.ledger.checkpoint(1); // Include the alarm, conservatively counting cancellation too.
     return next === Infinity ? this.ctx.storage.deleteAlarm() : this.ctx.storage.setAlarm(next);
   }
 

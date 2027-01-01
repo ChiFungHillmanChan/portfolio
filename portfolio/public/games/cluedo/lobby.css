@@ -61,6 +61,13 @@
   height:var(--field-height);min-height:var(--field-height);
 }
 #entry .room-field input { font-size:16px }
+#entry .room-field .access-label { display:flex;align-items:center;justify-content:space-between;gap:5px;flex-wrap:wrap }
+#entry .host-switch {
+  background:none;border:0;padding:6px 0;margin:-6px 0;font-size:.85rem;font-weight:600;
+  color:var(--teal);text-decoration:underline;text-underline-offset:3px;
+}
+.room-check .challenge { display:grid;justify-items:center;margin-top:16px }
+.room-check .challenge:empty { margin-top:0 }
 #entry .room-issued {
   display:flex;align-items:center;gap:10px;padding-inline:14px;font-size:.94rem;
   background:#f4e7c9;color:#415950;border:1px dashed #bca576;border-radius:6px;

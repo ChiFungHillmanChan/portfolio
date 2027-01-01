@@ -23,7 +23,7 @@ function destination(state, avoid = []) {
 
 async function connect(t, room, hello, rejection) {
   const socket = new WebSocket(`ws://${host}/api/rooms/${room}`, {
-    headers: { Origin: `http://${host}` },
+    headers: { Origin: process.env.CLUEDO_TEST_ORIGIN || `http://${host}` },
   });
   let ownsRoom = false;
   const messages = on(socket, 'message', { close: ['close'], signal: t.signal });
