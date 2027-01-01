@@ -30,13 +30,15 @@ function placeZoomControl() {
 }
 phoneLayout.addEventListener?.('change', placeZoomControl);
 matchMedia('(min-width:970px) and (min-aspect-ratio:6/5)').addEventListener?.('change', placeMoveControl);
-const codeFromURL = new URL(location.href).searchParams.get('room')?.toUpperCase() || '';
+// The portfolio can link to an empty guest form before a code is entered.
+const roomParam = new URL(location.href).searchParams.get('room');
+const codeFromURL = roomParam?.toUpperCase() || '';
 const production = location.origin === gameOrigin;
 let hostKey = production && new URLSearchParams(location.hash.slice(1)).get('host');
 if (hostKey) history.replaceState(null, '', location.pathname + location.search);
 const entry = {
   scene: null,
-  friends: !!codeFromURL || !!hostKey, join: !!codeFromURL, size: 3, name: '',
+  friends: roomParam !== null || !!hostKey, join: roomParam !== null, size: 3, name: '',
   code: /^[A-Z]{6}$/.test(codeFromURL) ? codeFromURL : ''
 };
 let state = null;
@@ -50,6 +52,8 @@ const send = action => {
 const room = connection(update, (value, rejoining) => {
   busy = value;
   app.inert = value;
+  const back = $('#header .station-back');
+  if (back) back.disabled = value;
   const notice = $('#reconnecting');
   notice.hidden = !value || !rejoining;
   if (!notice.hidden) notice.innerHTML = `<span>${t('Reconnecting to your seat…', '正在重新連線，返回你的座位…')}</span>
@@ -289,6 +293,13 @@ function selectScene(scene) {
   else delete document.documentElement.dataset.scene;
 }
 
+function stationBack() {
+  const backToModes = entry.friends && !!entry.scene;
+  return `<button class="station-back" data-action="${backToModes ? 'modes' : 'boards'}" ${busy ? 'disabled' : ''}>
+    <span aria-hidden="true">‹</span> ${backToModes ? t('Back to game modes', '返回遊戲模式') : boardHeading()}
+  </button>`;
+}
+
 function draw(changedCharacter = false) {
   const resume = entry.returnTo ? `<button class="resume-room" data-action="resume">${icon('ticket')}
     ${t('Return to room', '返回房間')} <b>${entry.returnTo}</b> ${icon('arrow')}</button>` : '';
@@ -311,6 +322,7 @@ function draw(changedCharacter = false) {
     entry.friends && canPlay ? 'station room-entry' : 'station';
   document.title = (state?.code ? state.code + ' · ' : '') + (entry.scene ? title() : t('Join a room', '加入房間'));
   $('#header').innerHTML = `
+    ${state ? '' : stationBack()}
     ${playing ? `<div class="brand">${gem} ${title()}</div>
       ${state.solo || state.phase === 'finished' ? '' : `<button class="plain code" data-action="copy">${state.code} ${icon('copy')}</button>`}
       <span class="round-phone">${t(`Turn ${state.round}`, `第 ${state.round} 回合`)}</span>
@@ -318,14 +330,12 @@ function draw(changedCharacter = false) {
         aria-label="${t('View players', '查看玩家')}">${icon('users')} ${state.players.length}</button>` : ''}
     ${settingsButton()}`;
   app.innerHTML = playing ? gameView(state) : `
-    ${poster(entry.scene)}
+    ${entry.scene || !canPlay ? poster(entry.scene) : ''}
     <div class="boarding">
       ${resume}
       ${state ? lobby(state, changedCharacter) : `<div class="ticket">${entry.friends ? entryForm() : modes()}</div>`}
       ${state ? `<div class="room-links"><button class="plain" data-action="leave">${t('Leave room', '離開房間')}</button>
-        ${closeRoomButton()}</div>` :
-        entry.friends && entry.scene ? `<button class="plain" data-action="modes">‹ ${t('Back to game modes', '返回遊戲模式')}</button>` :
-        `<button class="plain" data-action="boards">‹ ${boardHeading()}</button>`}
+        ${closeRoomButton()}</div>` : ''}
     </div>`;
   const pages = $('.lobby-pages');
   if (pages && trades === pages.querySelector('.trade')?.textContent) pages.scrollTop = lobbyScroll;
@@ -390,7 +400,7 @@ function modes() {
     <p>${t('Play against 2–5 AI detectives.', '與 2 至 5 位電腦偵探較量。')}</p>
     <div class="perforation"></div>
     <button class="secondary" data-action="friends">${icon('users')} ${t('Play with friends', '與朋友同玩')}</button>
-    <p>${t('Create a room or join with a code.', '建立房間或輸入房間編號加入。')}</p>
+    <p>${t('Create a room or join with a code.', '建立房間，或用編號加入朋友的房間。')}</p>
   </div>`;
 }
 
@@ -400,18 +410,19 @@ function closeRoomButton() {
 }
 
 function entryForm() {
-  const { name, code, join, size } = entry;
+  const { name, code, join, size, scene } = entry;
   if (!canPlay) {
-    const url = gameOrigin + '/' + (code ? '?room=' + code : '');
+    const url = gameOrigin + '/' + (!scene || code ? '?room=' + code : '');
+    if (!scene) return `<a class="primary" href="${url}">${t('Join room', '加入房間')} ${icon('arrow')}</a>`;
     return `<h2>${t('Play with 3–6 detectives', '3 至 6 人連線推理')}</h2>
       <p class="dedicated">${t('Open or join a game on cluedo.hillmanchan.com.', '請前往 cluedo.hillmanchan.com 建立或加入房間。')}</p>
       <a class="primary" href="${url}">${t('Play online', '連線遊戲')} ${icon('arrow')}</a>`;
   }
   return `<form id="entry" data-mode="${join ? 'join' : 'create'}">
-    <div class="tabs" role="group" aria-label="${t('Room', '房間')}">
+    ${scene ? `<div class="tabs" role="group" aria-label="${t('Room', '房間')}">
       <button type="button" data-action="create" aria-pressed="${!join}">${t('Create room', '建立房間')}</button>
       <button type="button" data-action="join" aria-pressed="${join}">${t('Join room', '加入房間')}</button>
-    </div>
+    </div>` : `<h2 class="join-heading">${t('Join room', '加入房間')}</h2>`}
     <div class="seat-form">
       <div class="room-field">
         <label for="name">${t('Your name', '你的名稱')}</label>
@@ -421,7 +432,7 @@ function entryForm() {
       <div class="room-field room-access">${roomAccess()}</div>
     </div>
     <div class="room-details">
-      <fieldset class="host-details" ${join ? 'disabled inert' : ''}>
+      ${scene ? `<fieldset class="host-details" ${join ? 'disabled inert' : ''}>
         <fieldset class="room-count"><legend>${t('Number of players', '玩家人數')}</legend>
           <div class="numbers">${[3, 4, 5, 6].map(n => `<label><input type="radio" name="size" value="${n}"
             ${n === size ? 'checked' : ''}><span>${n}</span></label>`).join('')}</div>
@@ -429,12 +440,13 @@ function entryForm() {
         ${gameSettings(null)}
         <button type="button" class="entry-options" data-action="settings">
           ${t('Game settings', '遊戲設定')} <span>${t('Normal', '普通')}</span> ${icon('arrow')}</button>
-      </fieldset>
+      </fieldset>` : ''}
       <div class="guest-details" ${join ? '' : 'inert'}>
         <b>${t('3–6 players', '3 至 6 人')}</b>
         <div class="guest-cast" aria-hidden="true">${Array.from({ length: 6 }, (_, i) =>
           `<span class="p${i}">${artwork(i)}</span>`).join('')}</div>
-        <p>${t('Switch seats or characters in the lobby.', '加入房間後，可以更換座位或角色。')}</p>
+        <p>${scene ? t('Switch seats or characters in the lobby.', '加入房間後，可以更換座位或角色。') :
+          t('You’ll play on the host’s board.', '加入房間後，將使用房主選擇的棋盤。')}</p>
       </div>
     </div>
     <div class="room-submit">
@@ -468,13 +480,7 @@ function roomAccess() {
 // Keep the ticket, name, tab focus and submit target in place. A credential
 // stays in its own control and never becomes a guest code or a saved draft.
 function switchRoomForm(form, join) {
-  if (busy || entry.join === join) return;
-  // A direct invitation may have bypassed board selection. Use the
-  // default board for a new room, never a locally chosen board when joining.
-  if (!join && !entry.scene) {
-    selectScene('manor');
-    document.title = title();
-  }
+  if (busy || !entry.scene || entry.join === join) return;
   entry.join = join;
   form.dataset.mode = join ? 'join' : 'create';
   for (const tab of form.querySelectorAll('.tabs button')) {
@@ -540,6 +546,7 @@ app.addEventListener('submit', event => {
   if (event.target.id !== 'entry') return;
   event.preventDefault();
   const { name, size, join, code } = entry;
+  if (!join && (!entry.scene || !playableHere(entry.scene))) return;
   if (!name.trim()) {
     $('#name').setCustomValidity(t('Enter your name', '請輸入你的名稱'));
     $('#name').reportValidity();
@@ -595,7 +602,7 @@ document.addEventListener('click', async event => {
       entry.code = '';
       history.replaceState(null, '', location.pathname);
       draw();
-      $(previous ? `.board-box[data-id="${previous}"]` : '.board-box')?.focus({ preventScroll: true });
+      $(previous ? `.board-box[data-id="${previous}"]` : '.picker-links [data-action=join]')?.focus({ preventScroll: true });
       break;
     }
     case 'solo': dialog(soloSetup); break;
@@ -614,6 +621,7 @@ document.addEventListener('click', async event => {
       entry.friends = entry.join = false;
       history.replaceState(null, '', location.pathname);
       draw();
+      $('.modes [data-action=friends]')?.focus({ preventScroll: true });
       break;
     case 'friends':
       entry.friends = true;
@@ -630,6 +638,7 @@ document.addEventListener('click', async event => {
       break;
     case 'create':
     case 'join':
+      if (action === 'create' && !entry.scene) break;
       if (button.closest('#entry')) {
         switchRoomForm(button.form, action === 'join');
         break;

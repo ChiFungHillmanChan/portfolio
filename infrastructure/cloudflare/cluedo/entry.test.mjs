@@ -6,7 +6,7 @@ import test from 'node:test';
 const { JSDOM } = createRequire(new URL('../../../portfolio/package.json', import.meta.url))('jsdom');
 const html = readFileSync(new URL('../../../portfolio/public/games/cluedo/index.html', import.meta.url), 'utf8');
 
-test('one production ticket keeps the draft and isolates host and guest fields', async t => {
+test('production invitations only join, then explicit board selection enables a shared host and guest ticket', async t => {
   // An empty in-memory DOM at the public origin exercises the password form.
   // No scripts, resources or connections are loaded from the network.
   const { window } = new JSDOM(html, { url: 'https://cluedo.hillmanchan.com/?room=GARDEN' });
@@ -35,6 +35,40 @@ test('one production ticket keeps the draft and isolates host and guest fields',
     $(id).value = value;
     $(id).dispatchEvent(new window.Event('input', { bubbles: true }));
   };
+  const guestOnly = () => {
+    assert.equal(document.documentElement.dataset.scene, undefined);
+    assert.ok($('#entry[data-mode=join] #code'));
+    assert.match($('#header [data-action=boards]').textContent, /選擇棋盤/);
+    assert.match($('#entry h2').textContent, /加入房間/);
+    assert.equal($('#entry .tabs, [data-action=create], .host-details, #host-key'), null);
+    assert.match($('#entry [type=submit]').textContent, /加入房間/);
+  };
+  guestOnly();
+  assert.equal($('#code').value, 'GARDEN');
+  enter('#name', 'Guest');
+  $('#entry [type=submit]').click();
+  assert.equal(calls.length, 1);
+  const invitation = calls.shift();
+  invitation.onopen();
+  assert.equal(invitation.url, 'wss://cluedo.hillmanchan.com/api/rooms/GARDEN');
+  assert.deepEqual(invitation.request, { type: 'join', name: 'Guest' });
+  invitation.reject('missing');
+  guestOnly();
+  assert.equal($('#code').value, 'GARDEN');
+  $('#header [data-action=boards]').click();
+  assert.equal(location.search, '');
+  assert.ok($('.board-box[data-id=studio]').disabled);
+  const joinRoom = $('.picker-links [data-action=join]');
+  assert.equal(joinRoom.textContent.trim(), '加入房間');
+  joinRoom.click();
+  guestOnly();
+  assert.equal($('#code').value, '');
+  $('#header [data-action=boards]').click();
+  $('.board-box[data-id=manor]').click();
+  assert.match($('#header [data-action=boards]').textContent, /選擇棋盤/);
+  $('.modes [data-action=friends]').click();
+  assert.ok($('#header [data-action=modes]'));
+  assert.equal($('[data-action=boards]'), null);
   const form = $('#entry');
   const who = $('#name');
   const submit = $('#entry [type=submit]');
@@ -43,7 +77,7 @@ test('one production ticket keeps the draft and isolates host and guest fields',
   const draft = 'A <friend>';
   const sample = 'example-only';
   assert.ok(form);
-  assert.equal($('#code').value, 'GARDEN');
+  enter('#code', 'GARDEN');
   assert.equal($('#host-key'), null);
   enter('#name', draft);
   create.focus();
@@ -92,6 +126,7 @@ test('one production ticket keeps the draft and isolates host and guest fields',
   assert.equal(calls[1].url, 'wss://cluedo.hillmanchan.com/api/rooms/new');
   const request = calls[1].request;
   assert.equal(request.type, 'create');
+  assert.equal(request.scene, 'manor');
   assert.equal(request.size, 5);
   assert.equal(request.hostKey, sample);
   assert.equal(request.name, draft);

@@ -27,7 +27,7 @@ export function boardPicker(resume) {
     </div>
     <div class="picker-links">
       ${resume}
-      <button class="plain" data-action="join">${icon('users')}${t('Join with a code', '輸入房間編號加入')}</button>
+      <button class="plain" data-action="join">${icon('users')}${t('Join room', '加入房間')}</button>
       <p class="tabletop-notes">
         ${t('Playing on a physical board and need notes?', '使用實體棋盤時，需要記錄線索嗎？')}
         <a href="./notes.html">${icon('book')} ${t('Tabletop note sheet', '實體棋盤紀錄表')}</a>

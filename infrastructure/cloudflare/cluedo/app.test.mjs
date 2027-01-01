@@ -122,28 +122,41 @@ test('choosing a board precedes modes, preserves both decks and offers direct co
   assert.match($('.tabletop-notes').textContent, /Playing on a physical board and need notes\?/);
   assert.equal($('.tabletop-notes a').getAttribute('href'), './notes.html');
   assert.equal($('.tabletop-notes a').textContent.trim(), 'Tabletop note sheet');
+  assert.equal($('.picker-links [data-action=join]').textContent.trim(), 'Join room');
   action('join');
-  assert.ok($('#code'));
-  const form = $('#entry');
-  action('create');
-  assert.equal($('#entry'), form);
-  assert.equal(document.documentElement.dataset.scene, 'manor');
-  action('join');
-  assert.equal($('#entry'), form);
+  assert.ok($('#entry[data-mode=join] #code'));
+  assert.ok($('#header [data-action=boards]'));
+  assert.ok($('#entry h2'));
+  assert.equal($('#entry .tabs, [data-action=create], .host-details, #host-key'), null);
+  assert.equal(document.documentElement.dataset.scene, undefined);
+  // A stale tab must not silently select the manor for a guest.
+  const stale = document.createElement('button');
+  stale.type = 'button';
+  stale.dataset.action = 'create';
+  $('#entry').append(stale);
+  stale.click();
+  stale.remove();
+  assert.ok($('#entry[data-mode=join] #code'));
+  assert.equal(document.documentElement.dataset.scene, undefined);
   action('boards');
   click('.board-box[data-id="studio"]');
   assert.equal(document.title, 'Lucky Break');
+  assert.ok($('#header [data-action=boards]'));
+  assert.equal(all('[data-action=boards]').length, 1);
   assert.equal(cardName(10), 'Imperial Sword');
   action('settings');
   change('#language', 'zh-HK');
   action('dismiss-settings');
   assert.equal(document.title, '大吉利是');
+  assert.match($('#header [data-action=boards]').textContent, /選擇棋盤/);
   assert.deepEqual(Array.from({ length: 21 }, (_, id) => cardName(id)), [
     '十三姨', '大隻強', '喪標', '光頭王', '收租婆', '的士陳',
     '攞你命三千', '摺凳', '拖鞋', '血滴子', '尚方寶劍', '含笑半步癲',
     '麻雀館', '茶餐廳', '卡拉OK', '古裝客棧', '電影廠大堂', '夜總會', '海鮮檔', '武館', '唐樓天台'
   ]);
   action('boards');
+  assert.equal($('#header [data-action=boards]'), null);
+  assert.equal($('.picker-links [data-action=join]').textContent.trim(), '加入房間');
   assert.match($('.tabletop-notes').textContent, /使用實體棋盤時，需要記錄線索嗎？/);
   assert.equal($('.tabletop-notes a').textContent.trim(), '實體棋盤紀錄表');
   action('settings');
@@ -160,6 +173,7 @@ test('two modes and a persistent settings panel work through the film, wheel and
   assert.deepEqual(all('.board-box').map(b => b.dataset.id), ['manor', 'studio']);
   assert.equal($('.modes'), null);
   click('.board-box[data-id="manor"]');
+  assert.ok($('#header [data-action=boards]'));
   assert.deepEqual(all('.modes button').map(b => b.dataset.action), ['solo', 'friends']);
   assert.equal(downloads.length, 0);
   action('settings');
