@@ -270,6 +270,17 @@ test('projects exclude Coming Soon and preserve request-access demos', () => {
   expect(screen.getByRole('link', { name: /Request demo access/i }).getAttribute('href')).toMatch(/^\/contact\?project=Hong\+Kong\+Teacher\+System/);
 });
 
+test('Midnight Express opens the full game on its dedicated room server from Games', () => {
+  setup();
+  fireEvent.click(screen.getByRole('button', { name: 'View projects' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Games' }));
+  fireEvent.click(screen.getByRole('button', { name: 'About Midnight Express · 午夜特快' }));
+  const play = screen.getByRole('link', { name: /Play game/ });
+  expect(play).toHaveAttribute('href', 'https://cluedo.hillmanchan.com/');
+  expect(play).toHaveAttribute('target', '_blank');
+  expect(screen.getByRole('link', { name: /Full project page/ })).toHaveAttribute('href', '/project/26');
+});
+
 test('project detail and back navigation preserve a meaningful keyboard focus', () => {
   setup();
   fireEvent.click(screen.getByRole('button', { name: 'View projects' }));

@@ -210,6 +210,26 @@
         ]
     },
     {
+        "id": 26,
+        "title": "Midnight Express · 午夜特快",
+        "shortDescription": "The lights go out at Ashwick Manor. Who did it, with which weapon, and in which room? Play solo or investigate with friends in a private room.",
+        "fullDescription": "I built Midnight Express for the kind of game night where everyone brings a laptop, phone or iPad. Pick a character, spin for first turn and follow the clues through nine rooms. When a friend disproves your theory, only the two of you see the card. The notebook rules out cards in red and highlights the last possibility in yellow. A shared rules engine runs solo cases in the browser and three-to-six-player rooms on Cloudflare. Each player can reconnect to their own seat, and the server clears the case when play ends. The game is available in English and Hong Kong Cantonese.",
+        "image": "midnight_express.webp",
+        "url": "https://cluedo.hillmanchan.com/",
+        "category": "game",
+        "sourceCode": "no-source-code",
+        "demoUrl": "https://cluedo.hillmanchan.com/",
+        "liveDemo": "no-demo",
+        "technologies": [
+            "JavaScript",
+            "Three.js",
+            "Blender",
+            "Web Audio",
+            "WebSockets",
+            "Cloudflare Durable Objects"
+        ]
+    },
+    {
         "id": 23,
         "title": "Rubik’s Cube Practice",
         "shortDescription": "An interactive Rubik’s Cube trainer with 119 CFOP cases, animated move-by-move playback, and guided lessons in English and Traditional Chinese.",
